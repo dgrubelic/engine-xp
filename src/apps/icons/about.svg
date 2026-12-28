@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Drawn for Engine XP (no third-party artwork). -->
+  <defs>
+    <radialGradient id="g" cx="35%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#8ec5ff"/>
+      <stop offset="1" stop-color="#1450c8"/>
+    </radialGradient>
+  </defs>
+  <circle cx="16" cy="16" r="14" fill="url(#g)" stroke="#0b3a99" stroke-width="1.5"/>
+  <circle cx="16" cy="9.5" r="2.2" fill="#fff"/>
+  <path d="M13 13.5h4.5v9H19.5v2.5h-7v-2.5h2v-6.5H13z" fill="#fff"/>
+</svg>

@@ -1,0 +1,331 @@
+import { describe, expect, test } from 'vitest';
+import {
+  KEEP_VISIBLE,
+  KEEP_VISIBLE_LEFT,
+  MIN_SIZE,
+  TITLE_BAR_CONTROLS_WIDTH,
+  TITLE_BAR_HEIGHT,
+  displayRect,
+  initialState,
+  resizeRect,
+  stackOrder,
+  wmReducer,
+  type WindowSpec,
+  type WmAction,
+  type WmState,
+} from './windowStore';
+
+const viewport = { width: 1280, height: 800 };
+const notepad: WindowSpec = {
+  appId: 'notepad',
+  title: 'Notepad',
+  defaultSize: { width: 480, height: 320 },
+};
+const about: WindowSpec = {
+  appId: 'about',
+  title: 'About',
+  defaultSize: { width: 400, height: 300 },
+  singleInstance: true,
+};
+
+function run(...actions: WmAction[]): WmState {
+  return actions.reduce(wmReducer, initialState(viewport));
+}
+
+function win(state: WmState, id: string) {
+  const found = state.windows.find((w) => w.id === id);
+  if (!found) throw new Error(`no window ${id}`);
+  return found;
+}
+
+describe('open', () => {
+  test('opens a window at its default size, in front and active', () => {
+    const state = run({ type: 'open', spec: notepad });
+
+    expect(state.windows).toHaveLength(1);
+    const w = win(state, 'w1');
+    expect(w).toMatchObject({ appId: 'notepad', title: 'Notepad', minimized: false });
+    expect(w.rect).toMatchObject({ width: 480, height: 320 });
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('opens several windows of the same app, cascaded, newest in front', () => {
+    const state = run({ type: 'open', spec: notepad }, { type: 'open', spec: notepad });
+
+    expect(state.windows.map((w) => w.appId)).toEqual(['notepad', 'notepad']);
+    expect(win(state, 'w2').rect.x).toBeGreaterThan(win(state, 'w1').rect.x);
+    expect(stackOrder(state)).toEqual(['w1', 'w2']);
+    expect(state.activeId).toBe('w2');
+  });
+
+  test('repeat instances get a unique accessible label, reusing freed numbers', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'close', id: 'w2' },
+      { type: 'open', spec: notepad },
+    );
+
+    expect(state.windows.map((w) => w.label)).toEqual(['Notepad', 'Notepad (3)', 'Notepad (2)']);
+    expect(state.windows.every((w) => w.title === 'Notepad')).toBe(true);
+  });
+
+  test('a single-instance app focuses its existing window instead of opening another', () => {
+    const state = run(
+      { type: 'open', spec: about },
+      { type: 'open', spec: notepad },
+      { type: 'minimize', id: 'w1' },
+      { type: 'open', spec: about },
+    );
+
+    expect(state.windows.filter((w) => w.appId === 'about')).toHaveLength(1);
+    expect(state.activeId).toBe('w1');
+    expect(win(state, 'w1').minimized).toBe(false);
+    expect(stackOrder(state)).toEqual(['w2', 'w1']);
+  });
+
+  test('never opens bigger than the viewport or smaller than the min size', () => {
+    const big = { ...notepad, defaultSize: { width: 5000, height: 5000 } };
+    const small = { ...notepad, defaultSize: { width: 10, height: 10 } };
+    const state = run({ type: 'open', spec: big }, { type: 'open', spec: small });
+
+    const bigRect = win(state, 'w1').rect;
+    expect(bigRect.x + bigRect.width).toBeLessThanOrEqual(viewport.width);
+    expect(bigRect.y + bigRect.height).toBeLessThanOrEqual(viewport.height);
+    expect(win(state, 'w2').rect).toMatchObject(MIN_SIZE);
+  });
+});
+
+describe('focus and z-order', () => {
+  test('focusing a back window brings it to the front and keeps the others in order', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'focus', id: 'w1' },
+    );
+
+    expect(stackOrder(state)).toEqual(['w2', 'w3', 'w1']);
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('focusing the active front window changes nothing', () => {
+    const before = run({ type: 'open', spec: notepad });
+
+    expect(wmReducer(before, { type: 'focus', id: 'w1' })).toBe(before);
+  });
+
+  test('focusing an unknown window changes nothing', () => {
+    const before = run({ type: 'open', spec: notepad });
+
+    expect(wmReducer(before, { type: 'focus', id: 'nope' })).toBe(before);
+  });
+});
+
+describe('move', () => {
+  test('moves a window', () => {
+    const state = run({ type: 'open', spec: notepad }, { type: 'move', id: 'w1', x: 300, y: 200 });
+
+    expect(win(state, 'w1').rect).toMatchObject({ x: 300, y: 200 });
+  });
+
+  test('cannot be dragged fully off screen in any direction', () => {
+    const left = run({ type: 'open', spec: notepad }, { type: 'move', id: 'w1', x: -9999, y: -50 });
+    const right = run(
+      { type: 'open', spec: notepad },
+      { type: 'move', id: 'w1', x: 9999, y: 9999 },
+    );
+
+    const l = win(left, 'w1').rect;
+    expect(l.x + l.width).toBe(KEEP_VISIBLE_LEFT + TITLE_BAR_CONTROLS_WIDTH);
+    expect(l.y).toBe(0);
+    const r = win(right, 'w1').rect;
+    expect(r.x).toBe(viewport.width - KEEP_VISIBLE);
+    expect(r.y).toBe(viewport.height - TITLE_BAR_HEIGHT);
+  });
+
+  test('off the left edge, a draggable part of the title bar stays visible besides the buttons', () => {
+    const wide = { ...notepad, defaultSize: { width: 520, height: 320 } };
+    const state = run(
+      { type: 'open', spec: wide },
+      { type: 'move', id: 'w1', x: -456, y: 100 },
+      { type: 'toggleMaximize', id: 'w1' },
+      { type: 'toggleMaximize', id: 'w1' },
+    );
+
+    const r = win(state, 'w1').rect;
+    expect(r.x).toBe(KEEP_VISIBLE_LEFT + TITLE_BAR_CONTROLS_WIDTH - 520);
+    // Visible width minus the buttons leaves at least KEEP_VISIBLE_LEFT px to grab.
+    expect(r.x + r.width - TITLE_BAR_CONTROLS_WIDTH).toBeGreaterThanOrEqual(KEEP_VISIBLE_LEFT);
+  });
+
+  test('a window narrower than the left keep-visible part cannot go off the left edge', () => {
+    const narrow = { ...notepad, defaultSize: { width: 200, height: 200 } };
+    const state = run({ type: 'open', spec: narrow }, { type: 'move', id: 'w1', x: -100, y: 0 });
+
+    expect(win(state, 'w1').rect.x).toBe(0);
+  });
+
+  test('a maximised window does not move', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'toggleMaximize', id: 'w1' },
+      { type: 'move', id: 'w1', x: 300, y: 200 },
+    );
+
+    expect(win(state, 'w1').rect).toMatchObject({ x: 24, y: 24 });
+  });
+});
+
+describe('resize', () => {
+  test('resizes but never below the min size', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'resize', id: 'w1', rect: { x: 24, y: 24, width: 50, height: 40 } },
+    );
+
+    expect(win(state, 'w1').rect).toMatchObject(MIN_SIZE);
+  });
+
+  test('an app can ask for a bigger min size', () => {
+    const spec = { ...notepad, minSize: { width: 300, height: 200 } };
+    const state = run(
+      { type: 'open', spec },
+      { type: 'resize', id: 'w1', rect: { x: 24, y: 24, width: 50, height: 40 } },
+    );
+
+    expect(win(state, 'w1').rect).toMatchObject({ width: 300, height: 200 });
+  });
+
+  test('dragging the left or top edge keeps the opposite edge in place, also at min size', () => {
+    const start = { x: 100, y: 100, width: 400, height: 300 };
+
+    expect(resizeRect(start, 'w', -50, 0, MIN_SIZE)).toEqual({ ...start, x: 50, width: 450 });
+    expect(resizeRect(start, 'nw', 1000, 1000, MIN_SIZE)).toEqual({
+      x: 500 - MIN_SIZE.width,
+      y: 400 - MIN_SIZE.height,
+      ...MIN_SIZE,
+    });
+    expect(resizeRect(start, 'se', 20, 10, MIN_SIZE)).toEqual({
+      ...start,
+      width: 420,
+      height: 310,
+    });
+  });
+
+  test('the top edge cannot be dragged above the screen', () => {
+    const start = { x: 100, y: 100, width: 400, height: 300 };
+
+    expect(resizeRect(start, 'n', 0, -500, MIN_SIZE)).toEqual({ ...start, y: 0, height: 400 });
+  });
+});
+
+describe('minimise', () => {
+  test('hides the window and activates the next window in front', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'minimize', id: 'w2' },
+    );
+
+    expect(win(state, 'w2').minimized).toBe(true);
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('focusing a minimised window restores it', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'minimize', id: 'w1' },
+      { type: 'focus', id: 'w1' },
+    );
+
+    expect(win(state, 'w1').minimized).toBe(false);
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('minimising the only window leaves nothing active', () => {
+    const state = run({ type: 'open', spec: notepad }, { type: 'minimize', id: 'w1' });
+
+    expect(state.activeId).toBeNull();
+  });
+});
+
+describe('maximise and restore', () => {
+  test('maximise fills the viewport, restore brings back the old rect', () => {
+    const maxed = run(
+      { type: 'open', spec: notepad },
+      { type: 'move', id: 'w1', x: 300, y: 200 },
+      { type: 'toggleMaximize', id: 'w1' },
+    );
+    const restored = wmReducer(maxed, { type: 'toggleMaximize', id: 'w1' });
+
+    expect(displayRect(win(maxed, 'w1'), viewport)).toEqual({ x: 0, y: 0, ...viewport });
+    expect(displayRect(win(restored, 'w1'), viewport)).toEqual({
+      x: 300,
+      y: 200,
+      width: 480,
+      height: 320,
+    });
+  });
+
+  test('maximising a back window also brings it to the front', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'toggleMaximize', id: 'w1' },
+    );
+
+    expect(stackOrder(state)).toEqual(['w2', 'w1']);
+    expect(state.activeId).toBe('w1');
+  });
+});
+
+describe('close', () => {
+  test('removes the window and activates the next window in front', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'focus', id: 'w2' },
+      { type: 'close', id: 'w2' },
+    );
+
+    expect(state.windows.map((w) => w.id)).toEqual(['w1', 'w3']);
+    expect(state.activeId).toBe('w3');
+  });
+
+  test('closing a back window keeps the active one', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: notepad },
+      { type: 'close', id: 'w1' },
+    );
+
+    expect(state.activeId).toBe('w2');
+  });
+
+  test('a closed single-instance app opens a fresh window next time', () => {
+    const state = run(
+      { type: 'open', spec: about },
+      { type: 'close', id: 'w1' },
+      { type: 'open', spec: about },
+    );
+
+    expect(state.windows.map((w) => w.id)).toEqual(['w2']);
+  });
+});
+
+describe('viewport changes', () => {
+  test('a smaller viewport pulls windows back so they stay reachable', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'move', id: 'w1', x: 1000, y: 700 },
+      { type: 'setViewport', viewport: { width: 640, height: 480 } },
+    );
+
+    const r = win(state, 'w1').rect;
+    expect(r.x).toBe(640 - KEEP_VISIBLE);
+    expect(r.y).toBe(480 - TITLE_BAR_HEIGHT);
+  });
+});

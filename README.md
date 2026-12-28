@@ -1,6 +1,6 @@
 # Engine XP
 
-A Windows XP style desktop in the browser that will host small AI apps (Messenger, Control Panel, ...) running on the visitor's own AI key. Right now it shows a placeholder screen; the desktop shell comes next.
+A Windows XP style desktop in the browser that will host small AI apps (Messenger, Control Panel, ...) running on the visitor's own AI key. Right now it has the window manager with two apps (About and Notepad), opened from a temporary launcher; the desktop, taskbar and Start menu come next.
 
 Static site: Vite + React + TypeScript (strict) with [XP.css](https://github.com/botoxparty/XP.css) (MIT). No server and no secrets.
 
@@ -25,6 +25,12 @@ npm run dev        # dev server on http://localhost:5173
 - `npm test`: Vitest + Testing Library
 
 CI (`.github/workflows/ci.yml`) runs install, audit, lint, typecheck, test and build on every PR and on pushes to `develop` and `main`, and builds and smoke-tests the Docker image.
+
+## Apps and windows
+
+- `src/apps/registry.ts` lists every app (id, name, icon, component, default size, optional min size and `singleInstance`). Adding an app = one entry there plus its component; the shell needs no change.
+- `src/wm/windowStore.ts` is the window state: one pure reducer (open, focus/z-order, move, resize, minimise, maximise/restore, close) with unit tests next to it. `src/wm/Window.tsx` draws a window with XP.css and moves/resizes it with pointer events.
+- `src/launcher/` is a temporary launcher until the taskbar arrives; delete the folder and its line in `src/App.tsx` to remove it.
 
 ## Configuration
 

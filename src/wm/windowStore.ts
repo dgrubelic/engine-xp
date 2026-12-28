@@ -1,0 +1,250 @@
+/**
+ * Window manager state: one pure reducer, no DOM. The provider feeds it the
+ * viewport size, so every rule (min size, "not fully off screen") is testable.
+ */
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+export interface Rect extends Size {
+  x: number;
+  y: number;
+}
+
+/** What the store needs to know about an app to open a window for it. */
+export interface WindowSpec {
+  appId: string;
+  title: string;
+  defaultSize: Size;
+  minSize?: Size;
+  singleInstance?: boolean;
+}
+
+export interface WindowState {
+  id: string;
+  appId: string;
+  title: string;
+  /** Unique accessible name: the title, plus " (2)", " (3)"... for repeat instances. */
+  label: string;
+  /** Normal (restored) position and size; kept while maximised. */
+  rect: Rect;
+  minSize: Size;
+  minimized: boolean;
+  maximized: boolean;
+  /** Stacking order: higher is in front. */
+  z: number;
+}
+
+export interface WmState {
+  /** In opening order (stable, so the DOM never reorders). */
+  windows: WindowState[];
+  activeId: string | null;
+  viewport: Size;
+  nextId: number;
+  nextZ: number;
+}
+
+export type WmAction =
+  | { type: 'open'; spec: WindowSpec }
+  | { type: 'focus'; id: string }
+  | { type: 'move'; id: string; x: number; y: number }
+  | { type: 'resize'; id: string; rect: Rect }
+  | { type: 'minimize'; id: string }
+  | { type: 'toggleMaximize'; id: string }
+  | { type: 'close'; id: string }
+  | { type: 'setViewport'; viewport: Size };
+
+/** Smallest size any window can be resized to (apps may ask for more). */
+export const MIN_SIZE: Size = { width: 200, height: 120 };
+/** Part of a window's width that must stay on screen. */
+export const KEEP_VISIBLE = 64;
+/** Draggable title bar that must stay on screen when a window goes off the left edge. */
+export const KEEP_VISIBLE_LEFT = 140;
+/** Width of the Minimize/Maximize/Close buttons at the right end of the title bar. */
+export const TITLE_BAR_CONTROLS_WIDTH = 80;
+/** Height of the title bar; it must stay reachable so the window can be dragged back. */
+export const TITLE_BAR_HEIGHT = 30;
+const CASCADE_START = 24;
+const CASCADE_STEP = 24;
+const CASCADE_STEPS = 8;
+
+export function initialState(viewport: Size): WmState {
+  return { windows: [], activeId: null, viewport, nextId: 1, nextZ: 1 };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+/**
+ * Keeps the title bar reachable: the whole bar height, KEEP_VISIBLE px across on the
+ * right, and on the left KEEP_VISIBLE_LEFT px of draggable bar besides the buttons.
+ */
+export function clampPosition(rect: Rect, viewport: Size): Rect {
+  const keep = Math.min(KEEP_VISIBLE, rect.width);
+  const minX = Math.min(0, KEEP_VISIBLE_LEFT + TITLE_BAR_CONTROLS_WIDTH - rect.width);
+  return {
+    ...rect,
+    x: clamp(rect.x, minX, viewport.width - keep),
+    y: clamp(rect.y, 0, viewport.height - TITLE_BAR_HEIGHT),
+  };
+}
+
+function uniqueLabel(windows: WindowState[], title: string): string {
+  const used = new Set(windows.map((w) => w.label));
+  if (!used.has(title)) return title;
+  let n = 2;
+  while (used.has(`${title} (${n})`)) n++;
+  return `${title} (${n})`;
+}
+
+function withMinSize(rect: Rect, minSize: Size): Rect {
+  return {
+    ...rect,
+    width: Math.max(rect.width, minSize.width),
+    height: Math.max(rect.height, minSize.height),
+  };
+}
+
+/** Which edges a resize handle moves: any mix of n, s, e, w. */
+export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+
+/**
+ * New rect for dragging `edge` by (dx, dy) from `start`. The opposite edge stays put,
+ * also when the min size stops the drag, and the top edge never goes above the screen.
+ */
+export function resizeRect(start: Rect, edge: Edge, dx: number, dy: number, minSize: Size): Rect {
+  let { x, y, width, height } = start;
+  if (edge.includes('e')) width = Math.max(minSize.width, start.width + dx);
+  if (edge.includes('s')) height = Math.max(minSize.height, start.height + dy);
+  if (edge.includes('w')) {
+    const right = start.x + start.width;
+    x = Math.min(start.x + dx, right - minSize.width);
+    width = right - x;
+  }
+  if (edge.includes('n')) {
+    const bottom = start.y + start.height;
+    y = clamp(start.y + dy, 0, bottom - minSize.height);
+    height = bottom - y;
+  }
+  return { x, y, width, height };
+}
+
+/** Where and how big a window is drawn right now (maximised fills the viewport). */
+export function displayRect(win: WindowState, viewport: Size): Rect {
+  return win.maximized ? { x: 0, y: 0, ...viewport } : win.rect;
+}
+
+/** Window ids from back to front. */
+export function stackOrder(state: WmState): string[] {
+  return [...state.windows].sort((a, b) => a.z - b.z).map((w) => w.id);
+}
+
+function topVisible(windows: WindowState[]): string | null {
+  let top: WindowState | null = null;
+  for (const w of windows) {
+    if (!w.minimized && (!top || w.z > top.z)) top = w;
+  }
+  return top?.id ?? null;
+}
+
+function update(state: WmState, id: string, change: (w: WindowState) => WindowState): WmState {
+  const windows = state.windows.map((w) => (w.id === id ? change(w) : w));
+  return { ...state, windows };
+}
+
+function focus(state: WmState, id: string): WmState {
+  const win = state.windows.find((w) => w.id === id);
+  if (!win) return state;
+  const isTop = win.z === state.nextZ - 1;
+  if (state.activeId === id && isTop && !win.minimized) return state;
+  const next = update(state, id, (w) => ({
+    ...w,
+    minimized: false,
+    z: isTop ? w.z : state.nextZ,
+  }));
+  return { ...next, activeId: id, nextZ: isTop ? state.nextZ : state.nextZ + 1 };
+}
+
+function open(state: WmState, spec: WindowSpec): WmState {
+  if (spec.singleInstance) {
+    const existing = state.windows.find((w) => w.appId === spec.appId);
+    if (existing) return focus(state, existing.id);
+  }
+  const { viewport } = state;
+  const minSize = {
+    width: Math.max(MIN_SIZE.width, spec.minSize?.width ?? 0),
+    height: Math.max(MIN_SIZE.height, spec.minSize?.height ?? 0),
+  };
+  const offset = CASCADE_START + (state.windows.length % CASCADE_STEPS) * CASCADE_STEP;
+  const size = withMinSize(
+    {
+      x: 0,
+      y: 0,
+      width: Math.min(spec.defaultSize.width, viewport.width - offset),
+      height: Math.min(spec.defaultSize.height, viewport.height - offset),
+    },
+    minSize,
+  );
+  const rect = clampPosition({ ...size, x: offset, y: offset }, viewport);
+  const win: WindowState = {
+    id: `w${state.nextId}`,
+    appId: spec.appId,
+    title: spec.title,
+    label: uniqueLabel(state.windows, spec.title),
+    rect,
+    minSize,
+    minimized: false,
+    maximized: false,
+    z: state.nextZ,
+  };
+  return {
+    ...state,
+    windows: [...state.windows, win],
+    activeId: win.id,
+    nextId: state.nextId + 1,
+    nextZ: state.nextZ + 1,
+  };
+}
+
+export function wmReducer(state: WmState, action: WmAction): WmState {
+  switch (action.type) {
+    case 'open':
+      return open(state, action.spec);
+    case 'focus':
+      return focus(state, action.id);
+    case 'move':
+      return update(state, action.id, (w) =>
+        w.maximized
+          ? w
+          : { ...w, rect: clampPosition({ ...w.rect, x: action.x, y: action.y }, state.viewport) },
+      );
+    case 'resize':
+      return update(state, action.id, (w) =>
+        w.maximized
+          ? w
+          : { ...w, rect: clampPosition(withMinSize(action.rect, w.minSize), state.viewport) },
+      );
+    case 'minimize': {
+      const next = update(state, action.id, (w) => ({ ...w, minimized: true }));
+      return state.activeId === action.id ? { ...next, activeId: topVisible(next.windows) } : next;
+    }
+    case 'toggleMaximize': {
+      const next = update(state, action.id, (w) => ({ ...w, maximized: !w.maximized }));
+      return focus(next, action.id);
+    }
+    case 'close': {
+      const windows = state.windows.filter((w) => w.id !== action.id);
+      const activeId = state.activeId === action.id ? topVisible(windows) : state.activeId;
+      return { ...state, windows, activeId };
+    }
+    case 'setViewport':
+      return {
+        ...state,
+        viewport: action.viewport,
+        windows: state.windows.map((w) => ({ ...w, rect: clampPosition(w.rect, action.viewport) })),
+      };
+  }
+}
