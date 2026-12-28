@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    # Builds the same image Coolify builds, so a broken deploy shows up here first.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: docker build -t engine-xp:ci .
+      - name: Serve and fetch the page
+        run: |
+          docker run -d --name web -p 8080:80 engine-xp:ci
+          for _ in $(seq 1 20); do curl -fsS http://localhost:8080/ >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:8080/ | grep -q '<title>Engine XP</title>'
+          curl -fsS http://localhost:8080/robots.txt | grep -q 'Disallow: /'
+      - name: Check caching and security headers
+        run: |
+          set -eu
+          # expect <path> <header line>...: fails if a header is missing
+          expect() {
+            url="http://localhost:8080$1"; shift
+            headers=$(curl -fsSI "$url" | tr -d '\r')
+            for h in "$@"; do
+              printf '%s\n' "$headers" | grep -qiF "$h" || { echo "Missing '$h' on $url"; printf '%s\n' "$headers"; exit 1; }
+            done
+          }
+          common=("X-Content-Type-Options: nosniff" "Referrer-Policy: strict-origin-when-cross-origin" "X-Robots-Tag: noindex")
+          expect / "Cache-Control: no-cache" "${common[@]}"
+          expect /some/spa/route "Cache-Control: no-cache" "${common[@]}"
+          asset=$(curl -fsS http://localhost:8080/ | grep -o '/assets/[^"]*\.js' | head -1)
+          test -n "$asset"
+          expect "$asset" "Cache-Control: public, max-age=31536000, immutable" "${common[@]}"
+          echo "Headers OK"

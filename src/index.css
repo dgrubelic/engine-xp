@@ -1,0 +1,28 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* Plain XP-like blue until the desktop and wallpaper arrive in #4. */
+body {
+  background: #3a6ea5;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.placeholder__window {
+  width: min(320px, 100%);
+}
+
+.placeholder__window .title-bar-text {
+  margin: 0;
+  font-size: inherit;
+}
