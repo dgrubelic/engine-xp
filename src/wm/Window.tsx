@@ -56,6 +56,9 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   function startDrag(e: PointerEvent<HTMLElement>, edge: Edge | null) {
     if (e.button !== 0 || win.maximized) return;
     if (edge === null && onButton(e)) return;
+    // No text selection and no native drag from this press: in WebKit either one swallows
+    // the pointerup, and the window keeps following the mouse with no button held.
+    e.preventDefault();
     try {
       // Keeps the drag going when the pointer leaves the bar (fast moves, touch).
       e.currentTarget.setPointerCapture(e.pointerId);

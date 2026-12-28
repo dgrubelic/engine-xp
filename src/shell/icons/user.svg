@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Drawn for Engine XP (no third-party artwork). -->
+  <defs>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#ff7a3d"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" fill="url(#s)"/>
+  <circle cx="34" cy="14" r="7" fill="#fff4b8"/>
+  <path d="M0 36 C 12 26 24 28 48 34 V48 H0 Z" fill="#3f9a2a"/>
+  <path d="M10 36 l6 -12 l6 12 z" fill="#1f6e1a"/>
+</svg>

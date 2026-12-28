@@ -1,14 +1,35 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { apps } from './apps/registry';
 import { APP_TITLE } from './config';
+import { BOOT_MS } from './shell/Boot';
+import { msToNextMinute } from './shell/time';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
-function openFromLauncher(name: string) {
-  const launcher = screen.getByRole('navigation', { name: 'Apps (temporary)' });
-  fireEvent.click(within(launcher).getByRole('button', { name }));
+function skipBoot() {
+  fireEvent.keyDown(window, { key: 'Enter' });
+  fireEvent.keyUp(window, { key: 'Enter' });
+}
+
+/** Renders the app and goes through boot and welcome to the desktop. */
+function toDesktop() {
+  render(<App />);
+  skipBoot();
+  fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
+}
+
+function startButton() {
+  return screen.getByRole('button', { name: 'start' });
+}
+
+function openFromStart(name: string) {
+  fireEvent.click(startButton());
+  fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 
 function windows(name: string) {
@@ -19,6 +40,11 @@ function onlyWindow(name: string) {
   const all = windows(name);
   expect(all).toHaveLength(1);
   return all[0] as HTMLElement;
+}
+
+function taskbarButton(name: string) {
+  const list = screen.getByRole('list', { name: 'Open windows' });
+  return within(list).getByRole('button', { name });
 }
 
 describe('app registry', () => {
@@ -38,53 +64,261 @@ describe('app registry', () => {
   });
 });
 
-describe('desktop', () => {
-  test('has the page heading and no windows at start', () => {
+describe('boot and welcome', () => {
+  test('boot ends by itself, then the welcome tile has focus', () => {
+    vi.useFakeTimers();
     render(<App />);
+    expect(screen.getByRole('status', { name: 'Starting up' })).toBeTruthy();
 
-    expect(screen.getByRole('heading', { level: 1, name: APP_TITLE })).toBeTruthy();
-    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    act(() => {
+      vi.advanceTimersByTime(BOOT_MS);
+    });
+
+    expect(screen.queryByRole('status', { name: 'Starting up' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Guest' }));
   });
 
-  test('the launcher opens Notepad with a labelled text box and real labelled buttons', () => {
+  test('a click skips the boot screen', () => {
     render(<App />);
-    openFromLauncher('Notepad');
+    fireEvent.pointerDown(window);
+    expect(screen.getByText('To begin, click your user name')).toBeTruthy();
+  });
 
+  test('a key skips on its keyup; a keyup without its keydown does not', () => {
+    render(<App />);
+    fireEvent.keyUp(window, { key: 'Enter' });
+    expect(screen.getByRole('status', { name: 'Starting up' })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.getByRole('status', { name: 'Starting up' })).toBeTruthy();
+    fireEvent.keyUp(window, { key: 'Enter' });
+    expect(screen.queryByRole('status', { name: 'Starting up' })).toBeNull();
+  });
+
+  test('clicking the user tile logs in to an empty desktop with the page heading', () => {
+    toDesktop();
+    expect(screen.getByRole('heading', { level: 1, name: APP_TITLE })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Taskbar' })).toBeTruthy();
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+  });
+});
+
+describe('desktop icons', () => {
+  test('one icon per registered app', () => {
+    toDesktop();
+    const desk = screen.getByRole('list', { name: 'Desktop' });
+    for (const app of apps)
+      expect(within(desk).getByRole('button', { name: app.name })).toBeTruthy();
+  });
+
+  test('click selects, a click on the empty desktop clears it, double-click opens', () => {
+    toDesktop();
+    const icon = within(screen.getByRole('list', { name: 'Desktop' })).getByRole('button', {
+      name: 'Notepad',
+    });
+
+    fireEvent.click(icon);
+    expect(icon.className).toContain('desktop-icon--selected');
+    expect(windows('Notepad')).toHaveLength(0);
+
+    fireEvent.pointerDown(document.querySelector('.desktop-area') as HTMLElement);
+    expect(icon.className).not.toContain('desktop-icon--selected');
+
+    fireEvent.doubleClick(icon);
+    expect(windows('Notepad')).toHaveLength(1);
+  });
+
+  test('Enter on a focused icon opens the app', () => {
+    toDesktop();
+    const icon = within(screen.getByRole('list', { name: 'Desktop' })).getByRole('button', {
+      name: 'About Engine XP',
+    });
+    act(() => icon.focus());
+    expect(icon.className).toContain('desktop-icon--selected');
+
+    fireEvent.keyDown(icon, { key: 'Enter' });
+    expect(document.activeElement).toBe(onlyWindow('About Engine XP'));
+  });
+});
+
+describe('Start menu', () => {
+  test('lists every app plus Log off and Turn off, and focuses the first item', () => {
+    toDesktop();
+    fireEvent.click(startButton());
+
+    expect(startButton().getAttribute('aria-expanded')).toBe('true');
+    const menu = screen.getByRole('menu', { name: 'Start menu' });
+    const names = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(names).toEqual([...apps.map((a) => a.name), 'Log off', 'Turn off']);
+    expect(document.activeElement).toBe(within(menu).getAllByRole('menuitem')[0]);
+  });
+
+  test('the Start button toggles it', () => {
+    toDesktop();
+    fireEvent.click(startButton());
+    fireEvent.click(startButton());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(startButton().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('arrow keys move through the items and wrap', () => {
+    toDesktop();
+    fireEvent.click(startButton());
+    const items = screen.getAllByRole('menuitem');
+
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  test('Esc closes it and returns focus to Start', () => {
+    toDesktop();
+    fireEvent.click(startButton());
+    fireEvent.keyDown(screen.getAllByRole('menuitem')[0] as HTMLElement, { key: 'Escape' });
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(startButton());
+  });
+
+  test('a click outside closes it', () => {
+    toDesktop();
+    fireEvent.click(startButton());
+    fireEvent.pointerDown(document.querySelector('.desktop-area') as HTMLElement);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  test('choosing an app opens it, closes the menu and focuses the window', () => {
+    toDesktop();
+    openFromStart('Notepad');
+
+    expect(screen.queryByRole('menu')).toBeNull();
     const win = onlyWindow('Notepad');
+    expect(document.activeElement).toBe(win);
     expect(within(win).getByRole('textbox', { name: 'Text' })).toBeTruthy();
+  });
+
+  test('Log off closes every window and goes back to welcome; logging in again starts empty', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
+    expect(screen.getAllByRole('region')).toHaveLength(2);
+
+    openFromStart('Log off');
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    expect(screen.getByText('To begin, click your user name')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    expect(screen.getByRole('list', { name: 'Open windows' }).children).toHaveLength(0);
+  });
+
+  test('Turn off shows the goodbye screen, and Start again boots', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('Turn off');
+
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    const again = screen.getByRole('button', { name: 'Start again' });
+    expect(document.activeElement).toBe(again);
+
+    fireEvent.click(again);
+    expect(screen.getByRole('status', { name: 'Starting up' })).toBeTruthy();
+  });
+});
+
+describe('taskbar', () => {
+  test('one button per open window, pressed for the active one', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('Notepad');
+
+    expect(taskbarButton('Notepad').getAttribute('aria-pressed')).toBe('false');
+    expect(taskbarButton('Notepad (2)').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('click focuses a back window; click on the active one minimises; again restores', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
+    const notepad = onlyWindow('Notepad');
+
+    fireEvent.click(taskbarButton('Notepad'));
+    expect(notepad.className).not.toContain('wm-window--inactive');
+    expect(document.activeElement).toBe(notepad);
+
+    fireEvent.click(taskbarButton('Notepad'));
+    expect(notepad.hidden).toBe(true);
+    expect(taskbarButton('Notepad').getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(taskbarButton('Notepad'));
+    expect(notepad.hidden).toBe(false);
+    expect(document.activeElement).toBe(notepad);
+  });
+
+  test('the title-bar Minimize button and the taskbar work together', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
+
+    fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
+    expect(win.hidden).toBe(true);
+
+    fireEvent.click(taskbarButton('Notepad'));
+    expect(win.hidden).toBe(false);
+  });
+
+  test('shows the local time', () => {
+    toDesktop();
+    const clock = document.querySelector('time.taskbar__clock') as HTMLTimeElement;
+    expect(clock.textContent).toMatch(/\d{1,2}.\d{2}/);
+  });
+
+  test('the clock waits for the next full minute', () => {
+    expect(msToNextMinute(new Date(2026, 0, 1, 10, 15, 0, 0))).toBe(60_000);
+    expect(msToNextMinute(new Date(2026, 0, 1, 10, 15, 45, 500))).toBe(14_500);
+  });
+});
+
+describe('windows', () => {
+  test('Notepad has real labelled title-bar buttons', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
     for (const name of ['Minimize', 'Maximize', 'Close']) {
       expect(within(win).getByRole('button', { name }).tagName).toBe('BUTTON');
     }
-    expect(document.activeElement).toBe(win);
   });
 
   test('several Notepads can be open; About stays single-instance', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
-    openFromLauncher('Notepad');
-    openFromLauncher('About Engine XP');
-    openFromLauncher('About Engine XP');
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
+    openFromStart('About Engine XP');
 
-    // Repeat instances get a unique landmark name.
     expect(windows('Notepad')).toHaveLength(1);
     expect(windows('Notepad (2)')).toHaveLength(1);
     expect(windows('About Engine XP')).toHaveLength(1);
   });
 
-  test('About says what it is, that it is not Microsoft, and credits XP.css', () => {
-    render(<App />);
-    openFromLauncher('About Engine XP');
+  test('About says what it is, that it is not Microsoft, and lists the credits', () => {
+    toDesktop();
+    openFromStart('About Engine XP');
 
     const about = onlyWindow('About Engine XP');
     expect(about.textContent).toMatch(/not affiliated with, endorsed or sponsored by Microsoft/);
     expect(within(about).getByRole('link', { name: 'XP.css' })).toBeTruthy();
     expect(about.textContent).toMatch(/MIT licence/);
+    expect(about.textContent).toMatch(/Wallpaper, app and shell icons/);
   });
 
   test('clicking a back window makes it active and puts it in front', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
-    openFromLauncher('About Engine XP');
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
     const notepad = onlyWindow('Notepad');
     const about = onlyWindow('About Engine XP');
     expect(notepad.className).toContain('wm-window--inactive');
@@ -97,13 +331,16 @@ describe('desktop', () => {
   });
 
   test('dragging the title bar moves the window', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
+    toDesktop();
+    openFromStart('Notepad');
     const win = onlyWindow('Notepad');
     const bar = win.querySelector('.title-bar') as HTMLElement;
     const { left, top } = win.style;
 
-    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 100, clientY: 40 });
+    // false = default prevented: no text selection or native drag can start (WebKit).
+    expect(fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 100, clientY: 40 })).toBe(
+      false,
+    );
     fireEvent.pointerMove(bar, { pointerId: 1, clientX: 150, clientY: 90 });
     fireEvent.pointerUp(bar, { pointerId: 1, clientX: 150, clientY: 90 });
 
@@ -112,13 +349,15 @@ describe('desktop', () => {
   });
 
   test('dragging the corner resizes the window', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
+    toDesktop();
+    openFromStart('Notepad');
     const win = onlyWindow('Notepad');
     const corner = win.querySelector('[data-edge="se"]') as HTMLElement;
     const { width, height } = win.style;
 
-    fireEvent.pointerDown(corner, { button: 0, pointerId: 2, clientX: 500, clientY: 400 });
+    expect(
+      fireEvent.pointerDown(corner, { button: 0, pointerId: 2, clientX: 500, clientY: 400 }),
+    ).toBe(false);
     fireEvent.pointerMove(corner, { pointerId: 2, clientX: 530, clientY: 420 });
     fireEvent.pointerUp(corner, { pointerId: 2 });
 
@@ -127,8 +366,8 @@ describe('desktop', () => {
   });
 
   test('double-clicking the title bar maximises and restores', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
+    toDesktop();
+    openFromStart('Notepad');
     const win = onlyWindow('Notepad');
     const bar = win.querySelector('.title-bar') as HTMLElement;
 
@@ -140,32 +379,21 @@ describe('desktop', () => {
     expect(within(win).getByRole('button', { name: 'Maximize' })).toBeTruthy();
   });
 
-  test('minimise hides the window and the launcher brings it back', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
-    const win = onlyWindow('Notepad');
-
-    fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
-    expect(win.hidden).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Restore Notepad' }));
-    expect(win.hidden).toBe(false);
-  });
-
-  test('close removes the window and focus moves to the next one', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
-    openFromLauncher('About Engine XP');
+  test('close removes the window and its taskbar button; focus moves to the next one', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
 
     fireEvent.click(within(onlyWindow('About Engine XP')).getByRole('button', { name: 'Close' }));
 
     expect(windows('About Engine XP')).toHaveLength(0);
+    expect(screen.getByRole('list', { name: 'Open windows' }).children).toHaveLength(1);
     expect(document.activeElement).toBe(onlyWindow('Notepad'));
   });
 
   test('Escape does not close a window', () => {
-    render(<App />);
-    openFromLauncher('Notepad');
+    toDesktop();
+    openFromStart('Notepad');
     const text = within(onlyWindow('Notepad')).getByRole('textbox');
 
     fireEvent.keyDown(text, { key: 'Escape' });

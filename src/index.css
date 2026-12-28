@@ -5,15 +5,19 @@ body,
   margin: 0;
 }
 
-/* Plain XP-like blue until the desktop and wallpaper arrive in #4. */
 body {
-  background: #3a6ea5;
+  background: #000;
   overflow: hidden;
 }
 
+/* Fills the page today; the shell inside sizes from this box, never from `window`. */
 .desktop {
+  --taskbar-height: 30px;
+  --shell-font: Tahoma, 'Segoe UI', Verdana, sans-serif;
   position: fixed;
   inset: 0;
+  overflow: hidden;
+  font-family: var(--shell-font);
 }
 
 .visually-hidden {
@@ -30,9 +34,12 @@ body {
 
 /* ---------- Window manager ---------- */
 
+/* The desktop area above the taskbar; the window manager measures this box. Its own
+   stacking context keeps window z-indexes below the taskbar and Start menu. */
 .wm-layer {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--taskbar-height, 0) 0;
+  z-index: 1;
   pointer-events: none;
 }
 
@@ -60,6 +67,7 @@ body {
 
 .wm-window__bar {
   flex: none;
+  -webkit-user-select: none;
   user-select: none;
   touch-action: none;
 }
@@ -267,32 +275,4 @@ body {
 
 .about__credits li + li {
   margin-top: 4px;
-}
-
-/* ---------- Temporary launcher (remove with src/launcher in #4) ---------- */
-
-.temp-launcher {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  z-index: 100000;
-  padding: 6px;
-  border-radius: 0;
-  max-width: calc(100% - 28px);
-}
-
-.temp-launcher__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.temp-launcher__row + .temp-launcher__row {
-  margin-top: 6px;
-}
-
-.temp-launcher__app {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }

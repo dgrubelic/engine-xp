@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <!-- Engine XP start mark: a simple orb, drawn for Engine XP (no third-party artwork). -->
+  <defs>
+    <radialGradient id="o" cx="35%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#fff9c4"/>
+      <stop offset="0.5" stop-color="#ffc83d"/>
+      <stop offset="1" stop-color="#e2741b"/>
+    </radialGradient>
+  </defs>
+  <circle cx="10" cy="10" r="8" fill="url(#o)" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="10" cy="10" r="3" fill="#fff" opacity="0.85"/>
+</svg>

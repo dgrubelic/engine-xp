@@ -54,6 +54,8 @@ export type WmAction =
   | { type: 'minimize'; id: string }
   | { type: 'toggleMaximize'; id: string }
   | { type: 'close'; id: string }
+  /** Taskbar button: focus the window, or minimise it if it is already the active one. */
+  | { type: 'taskbarClick'; id: string }
   | { type: 'setViewport'; viewport: Size };
 
 /** Smallest size any window can be resized to (apps may ask for more). */
@@ -66,7 +68,9 @@ export const KEEP_VISIBLE_LEFT = 140;
 export const TITLE_BAR_CONTROLS_WIDTH = 80;
 /** Height of the title bar; it must stay reachable so the window can be dragged back. */
 export const TITLE_BAR_HEIGHT = 30;
-const CASCADE_START = 24;
+/** New windows start right of the desktop icon column (6 px padding + 76 px icon). */
+const CASCADE_LEFT = 96;
+const CASCADE_TOP = 24;
 const CASCADE_STEP = 24;
 const CASCADE_STEPS = 8;
 
@@ -178,17 +182,19 @@ function open(state: WmState, spec: WindowSpec): WmState {
     width: Math.max(MIN_SIZE.width, spec.minSize?.width ?? 0),
     height: Math.max(MIN_SIZE.height, spec.minSize?.height ?? 0),
   };
-  const offset = CASCADE_START + (state.windows.length % CASCADE_STEPS) * CASCADE_STEP;
+  const step = (state.windows.length % CASCADE_STEPS) * CASCADE_STEP;
+  const x = CASCADE_LEFT + step;
+  const y = CASCADE_TOP + step;
   const size = withMinSize(
     {
       x: 0,
       y: 0,
-      width: Math.min(spec.defaultSize.width, viewport.width - offset),
-      height: Math.min(spec.defaultSize.height, viewport.height - offset),
+      width: Math.min(spec.defaultSize.width, viewport.width - x),
+      height: Math.min(spec.defaultSize.height, viewport.height - y),
     },
     minSize,
   );
-  const rect = clampPosition({ ...size, x: offset, y: offset }, viewport);
+  const rect = clampPosition({ ...size, x, y }, viewport);
   const win: WindowState = {
     id: `w${state.nextId}`,
     appId: spec.appId,
@@ -240,7 +246,20 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
       const activeId = state.activeId === action.id ? topVisible(windows) : state.activeId;
       return { ...state, windows, activeId };
     }
+    case 'taskbarClick': {
+      const win = state.windows.find((w) => w.id === action.id);
+      if (!win) return state;
+      return state.activeId === win.id && !win.minimized
+        ? wmReducer(state, { type: 'minimize', id: win.id })
+        : focus(state, win.id);
+    }
     case 'setViewport':
+      if (
+        action.viewport.width === state.viewport.width &&
+        action.viewport.height === state.viewport.height
+      ) {
+        return state;
+      }
       return {
         ...state,
         viewport: action.viewport,

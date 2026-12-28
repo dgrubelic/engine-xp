@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <!-- "Green hill" wallpaper drawn for Engine XP (no third-party artwork). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6be0"/>
+      <stop offset="0.45" stop-color="#5a9cf0"/>
+      <stop offset="0.75" stop-color="#a9d2fb"/>
+      <stop offset="1" stop-color="#d9efff"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cc843"/>
+      <stop offset="0.35" stop-color="#4fa424"/>
+      <stop offset="1" stop-color="#2c6e12"/>
+    </linearGradient>
+    <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6db94a"/>
+      <stop offset="1" stop-color="#3f8a26"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.38" cy="0.62" r="0.45">
+      <stop offset="0" stop-color="#b6e86a" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#b6e86a" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <g fill="#fff" filter="url(#soft)">
+    <ellipse cx="300" cy="210" rx="190" ry="44" opacity="0.85"/>
+    <ellipse cx="420" cy="180" rx="120" ry="40" opacity="0.8"/>
+    <ellipse cx="1120" cy="140" rx="230" ry="50" opacity="0.75"/>
+    <ellipse cx="1290" cy="190" rx="150" ry="38" opacity="0.7"/>
+    <ellipse cx="780" cy="330" rx="160" ry="30" opacity="0.55"/>
+  </g>
+  <path d="M0 700 C 300 600 520 640 760 690 S 1300 640 1600 600 V1000 H0 Z" fill="url(#hillBack)"/>
+  <path d="M0 760 C 260 590 640 560 980 640 S 1450 760 1600 740 V1000 H0 Z" fill="url(#hill)"/>
+  <ellipse cx="620" cy="700" rx="520" ry="130" fill="url(#shine)"/>
+</svg>

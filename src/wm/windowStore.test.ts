@@ -54,6 +54,8 @@ describe('open', () => {
 
     expect(state.windows.map((w) => w.appId)).toEqual(['notepad', 'notepad']);
     expect(win(state, 'w2').rect.x).toBeGreaterThan(win(state, 'w1').rect.x);
+    // Right of the desktop icon column.
+    expect(win(state, 'w1').rect.x).toBeGreaterThanOrEqual(96);
     expect(stackOrder(state)).toEqual(['w1', 'w2']);
     expect(state.activeId).toBe('w2');
   });
@@ -174,7 +176,7 @@ describe('move', () => {
       { type: 'move', id: 'w1', x: 300, y: 200 },
     );
 
-    expect(win(state, 'w1').rect).toMatchObject({ x: 24, y: 24 });
+    expect(win(state, 'w1').rect).toMatchObject({ x: 96, y: 24 });
   });
 });
 
@@ -327,5 +329,74 @@ describe('viewport changes', () => {
     const r = win(state, 'w1').rect;
     expect(r.x).toBe(640 - KEEP_VISIBLE);
     expect(r.y).toBe(480 - TITLE_BAR_HEIGHT);
+  });
+});
+
+describe('taskbar button', () => {
+  test('focuses a back window and brings it to the front', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: about },
+      {
+        type: 'taskbarClick',
+        id: 'w1',
+      },
+    );
+    expect(state.activeId).toBe('w1');
+    expect(stackOrder(state)).toEqual(['w2', 'w1']);
+  });
+
+  test('minimises the active window and activates the next one', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'open', spec: about },
+      {
+        type: 'taskbarClick',
+        id: 'w2',
+      },
+    );
+    expect(win(state, 'w2').minimized).toBe(true);
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('restores a minimised window and makes it active', () => {
+    const state = run(
+      { type: 'open', spec: notepad },
+      { type: 'taskbarClick', id: 'w1' },
+      { type: 'taskbarClick', id: 'w1' },
+    );
+    expect(win(state, 'w1').minimized).toBe(false);
+    expect(state.activeId).toBe('w1');
+  });
+
+  test('an unknown window changes nothing', () => {
+    const before = run({ type: 'open', spec: notepad });
+    expect(wmReducer(before, { type: 'taskbarClick', id: 'nope' })).toBe(before);
+  });
+});
+
+describe('desktop area', () => {
+  test('maximise fills the area the shell reports (above the taskbar), not more', () => {
+    const area = { width: 1280, height: 770 };
+    const state = run(
+      { type: 'setViewport', viewport: area },
+      { type: 'open', spec: notepad },
+      { type: 'toggleMaximize', id: 'w1' },
+    );
+    expect(displayRect(win(state, 'w1'), state.viewport)).toEqual({ x: 0, y: 0, ...area });
+  });
+
+  test('a window cannot be dragged below the area (under the taskbar)', () => {
+    const state = run(
+      { type: 'setViewport', viewport: { width: 1280, height: 770 } },
+      { type: 'open', spec: notepad },
+      { type: 'move', id: 'w1', x: 100, y: 5000 },
+    );
+    expect(win(state, 'w1').rect.y).toBe(770 - TITLE_BAR_HEIGHT);
+  });
+
+  test('the same size again keeps the state object (no re-render loop)', () => {
+    const before = run({ type: 'open', spec: notepad });
+    expect(wmReducer(before, { type: 'setViewport', viewport: { ...viewport } })).toBe(before);
   });
 });

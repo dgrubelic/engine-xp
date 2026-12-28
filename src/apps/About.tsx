@@ -12,9 +12,9 @@ export function About({ windowId }: AppProps) {
         <p className="about__name">{APP_TITLE}</p>
       </div>
       <p>
-        {APP_TITLE} is a Windows XP style desktop in your browser, made for fun. Small apps open as
+        {APP_TITLE} is a Windows XP style desktop for your Mac, made for fun. Small apps open as
         windows here; later some of them will be able to use an AI provider that you set up
-        yourself. Your key will stay in your own browser.
+        yourself.
       </p>
       <p>
         {APP_TITLE} is not affiliated with, endorsed or sponsored by Microsoft. Windows and Windows
@@ -44,7 +44,14 @@ export function About({ windowId }: AppProps) {
         <li>
           Title bars use the Trebuchet MS font if your system has it; no file for it is shipped.
         </li>
-        <li>App icons: drawn for {APP_TITLE}.</li>
+        <li>
+          Wallpaper, app and shell icons, boot and welcome screens: drawn for {APP_TITLE} (our own
+          SVG and CSS).
+        </li>
+        <li>
+          Desktop text uses Tahoma, Segoe UI or Verdana if your system has one of them; no font file
+          is shipped.
+        </li>
       </ul>
     </div>
   );
