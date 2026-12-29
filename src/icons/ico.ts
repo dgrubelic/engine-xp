@@ -3,8 +3,8 @@
  * disk, so every header field is checked before use: a bad or odd file gives `null` (the slot
  * falls back to our icon), never an exception or a huge allocation.
  *
- * - `.ico`: pick the frame nearest the size asked for (exact, else the next larger, else the
- *   largest smaller one; more colours first), then decode it ourselves (BMP frames: 1/4/8/24/32
+ * - `.ico`: pick the frame nearest the size asked for among the 256+ colour frames (16-colour
+ *   frames only as a last resort; see `byFit`), then decode it ourselves (BMP frames: 1/4/8/24/32
  *   bit with the AND mask) and re-encode as PNG. PNG frames are checked and passed on.
  * - `.png`: signature and IHDR size checked, bytes passed on.
  *
@@ -66,22 +66,38 @@ function icoEntries(bytes: Uint8Array): Entry[] | null {
     const size = view.getUint32(at + 8, true);
     const offset = view.getUint32(at + 12, true);
     if (size < 1 || offset < 6 + count * 16 || offset + size > bytes.length) continue;
+    const data = bytes.subarray(offset, offset + size);
+    // The frame's own colour depth (the directory field is often 0): PNG frames are true colour.
+    const header = data.length >= 16 ? (data[14] ?? 0) | ((data[15] ?? 0) << 8) : 0;
     entries.push({
       width: bytes[at] || 256,
-      bitCount: view.getUint16(at + 6, true),
-      data: bytes.subarray(offset, offset + size),
+      bitCount: isPng(data) ? 32 : header || view.getUint16(at + 6, true),
+      data,
     });
   }
   return entries;
 }
 
-/** Frames in the order to try for `size`: exact, next larger, largest smaller; more bits first. */
+/**
+ * Frames in the order to try for `size`, so one file gives one picture at every size (#117):
+ *
+ * 1. 256+ colour frames before 16-colour ones (4 bit and less). XP files keep the older
+ *    16-colour art as extra frames, and it can be another drawing: shell32's chat icon has a
+ *    32 px 16-colour monitor with a white bubble, but its XP frames (48/31/16) show a yellow
+ *    bubble. Taking a frame by size alone mixed the two looks across sizes.
+ * 2. Exact size, then one pixel off (XP draws some "32 px" frames at 31), then the next
+ *    larger (scaled down), then the largest smaller one.
+ * 3. More bits first.
+ */
 function byFit(entries: Entry[], size: number): Entry[] {
-  const rank = (e: Entry) => (e.width === size ? 0 : e.width > size ? 1 : 2);
+  const legacy = (e: Entry) => (e.bitCount > 0 && e.bitCount <= 4 ? 1 : 0);
+  const off = (e: Entry) => Math.abs(e.width - size);
+  const rank = (e: Entry) => (off(e) <= 1 ? 0 : e.width > size ? 1 : 2);
   return [...entries].sort(
     (a, b) =>
+      legacy(a) - legacy(b) ||
       rank(a) - rank(b) ||
-      (rank(a) === 1 ? a.width - b.width : b.width - a.width) ||
+      (rank(a) === 0 ? off(a) - off(b) : rank(a) === 1 ? a.width - b.width : b.width - a.width) ||
       b.bitCount - a.bitCount,
   );
 }

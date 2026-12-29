@@ -37,6 +37,28 @@ describe('.ico decoding (generated files only)', () => {
     expect(decoded(small, 48).width).toBe(32);
   });
 
+  test('one picture at every size: 16-colour frames only when nothing else fits (#117)', () => {
+    // Laid out like shell32's chat icon (ICON282): the only exact 32 px frame is the old
+    // 16-colour art (RED, another drawing); the XP art (BLUE) has 48, 31 and 16 px frames.
+    const ico = icoFile([
+      frame(32, RED, 4),
+      frame(16, RED, 4),
+      frame(48, BLUE),
+      frame(31, BLUE),
+      frame(16, BLUE),
+    ]);
+    for (const size of [16, 24, 32]) expect(pixelAt(decoded(ico, size), 5, 5)).toEqual(BLUE);
+    // 32 px takes the 31 px XP frame (one pixel off), not the 48 scaled down.
+    expect(decoded(ico, 32).width).toBe(31);
+    expect(decoded(ico, 24).width).toBe(31);
+    // A directory that says 0 bits: the frame's own header decides.
+    const zeroed = ico.slice();
+    for (let i = 0; i < 5; i++) zeroed[6 + i * 16 + 6] = 0;
+    expect(pixelAt(decoded(zeroed, 32), 5, 5)).toEqual(BLUE);
+    // A file with nothing but 16-colour frames still works.
+    expect(pixelAt(decoded(icoFile([frame(32, RED, 4)]), 16), 5, 5)).toEqual(RED);
+  });
+
   test('more colours win among frames of the same size', () => {
     const ico = icoFile([frame(32, RED, 4), frame(32, BLUE, 32)]);
     expect(pixelAt(decoded(ico, 32), 5, 5)).toEqual(BLUE);
