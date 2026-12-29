@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { KanbanTask, TaskDetail, TaskPlacement } from '../../hermes/board';
+import type { ChatExport, KanbanTask, TaskDetail, TaskPlacement } from '../../hermes/board';
 import { THIS_MAC } from '../../hermes/bridge';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ProjectsSnapshot } from '../../hermes/projects';
@@ -11,7 +11,7 @@ import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { BOARD_POLL_MS, useBoard } from '../chats/useBoard';
 import { apps } from '../registry';
-import { BOARD_APP } from './Board';
+import { BOARD_APP, resetBoardAsk, showOnBoard } from './boardLinks';
 import { bigBoard, task } from './fixtures/bigBoard';
 import { admitted, blockedEvent, detail, run } from './fixtures/taskDetail';
 import { SHOW_DELAY_MS } from './paneModel';
@@ -47,9 +47,27 @@ const SNAPSHOT: ProjectsSnapshot = {
       projects: [],
     },
   ],
-  chats: [],
+  // The chat a task was made in (#94: "Chat it was created in"), in its creator's profile.
+  chats: [
+    {
+      profile: 'pm',
+      id: 'local-creator-chat',
+      title: 'Plan the bakery site',
+      source: 'cli',
+      cwd: '/w/site',
+      gitRepoRoot: null,
+      lastActive: 1_798_540_000,
+      startedAt: 1_798_540_000,
+      pinned: false,
+      projectId: null,
+      folder: '/w/site',
+    },
+  ],
   errors: [],
 };
+
+/** What `sessions export --session-id` answers per chat id (#94's run viewer). */
+const EXPORTS: Record<string, ChatExport> = {};
 
 const BOARD: KanbanTask[] = [
   task(1, {
@@ -143,6 +161,8 @@ function fakeBridge(board: KanbanTask[] = BOARD, shows: Shows = {}): Fake {
               },
         );
       }
+      case 'session_export':
+        return EXPORTS[a.sessionId as string] ?? Promise.reject(new Error('no such chat'));
       case 'kanban_show': {
         const answer = shows[a.taskId as string];
         if (answer && 'reject' in answer) return Promise.reject(answer.reject as Error);
@@ -721,9 +741,9 @@ describe('Board reading pane', () => {
     expect(lines[1]?.textContent).toContain('Waited on staging for 60 min.');
     expect(lines[2]?.textContent).toContain('–now (2 min)');
     expect(lines[2]?.textContent).toContain('coder · running');
-    // The creator's chat (task.session_id) is never a run's chat; no Open chat control yet (#94).
+    // The creator's chat (task.session_id) is never a run's chat, and the desktop does not
+    // know this one: it is not offered (no guess, #94).
     expect(pane().innerHTML).not.toContain('local-creator-chat');
-    expect(within(pane()).queryByRole('button', { name: /chat/i })).toBeNull();
   });
 
   it('parents and children are links that select that task in Board (folder follows)', async () => {
@@ -1088,5 +1108,343 @@ describe('Board reading pane', () => {
     fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'F6', shiftKey: true });
     expect(document.activeElement).toBe(folder(/^Needs you/));
     await settle();
+  });
+});
+
+// ---- Links (#94) ------------------------------------------------------------------------
+
+/** The window manager, read from inside (which windows are open, with which params). */
+let wm: ReturnType<typeof useWindowManager> | null = null;
+function Grab() {
+  const api = useWindowManager();
+  useEffect(() => {
+    wm = api;
+  });
+  return null;
+}
+const windows = (appId: string) => wm?.state.windows.filter((w) => w.appId === appId) ?? [];
+
+/** Opens the reading pane's "Open chat ▾" menu; returns its entries. */
+function openChatMenu(): HTMLElement[] {
+  fireEvent.click(within(pane()).getByRole('button', { name: 'Open chat menu' }));
+  const menu = screen.getByRole('menu', { name: 'Open chat' });
+  return [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+
+/** A task with three runs: one with no chat, one ended, one live; made in a known chat. */
+function threeRuns() {
+  const t3 = { ...(BOARD[2] as KanbanTask), session_id: 'local-creator-chat', created_by: 'pm' };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const shows = {
+    [t3.id]: detail(t3, {
+      runs: [
+        run(1, { status: 'reclaimed', outcome: 'reclaimed' }),
+        run(2, { status: 'crashed', outcome: 'crashed' }),
+        run(3, { status: 'running', outcome: null, started_at: nowSec - 60, ended_at: null }),
+      ],
+      events: [admitted(2, 'local-run-two'), admitted(3, 'local-run-three')],
+    }),
+  };
+  return { t3, shows, board: [t3, ...BOARD.slice(3)] };
+}
+
+/** One live run's chat as `sessions export` gives it (made-up text). */
+const LIVE_CHAT: ChatExport = {
+  title: 'Check deploy script',
+  cwd: '/w/site',
+  endedAt: null,
+  messages: [
+    {
+      role: 'user',
+      content: 'Work kanban task: Check deploy script',
+      toolCalls: [],
+      toolName: null,
+      toolCallId: null,
+      timestamp: 1,
+    },
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'c0', name: 'terminal', arguments: '{"command": "cat deploy.sh"}' }],
+      toolName: null,
+      toolCallId: null,
+      timestamp: 2,
+    },
+    {
+      role: 'tool',
+      content: '{"output": "#!/bin/sh"}',
+      toolCalls: [],
+      toolName: 'terminal',
+      toolCallId: 'c0',
+      timestamp: 3,
+    },
+    {
+      role: 'assistant',
+      content: 'The script assumes Node 18.',
+      toolCalls: [],
+      toolName: null,
+      toolCallId: null,
+      timestamp: 4,
+    },
+  ],
+};
+
+const acpCalls = (f: Fake) => f.calls.filter((c) => c.cmd.startsWith('acp_'));
+
+async function openRunning(t3: KanbanTask) {
+  await renderBoard(<Grab />);
+  fireEvent.click(folder(/^running/));
+  await tick();
+  await select(t3.title);
+}
+
+describe('Board links (#94)', () => {
+  afterEach(() => {
+    wm = null;
+    resetBoardAsk();
+    for (const k of Object.keys(EXPORTS)) delete EXPORTS[k];
+  });
+
+  it('Open chat ▾ lists each run newest first, a run without a chat greyed, then the chat it was made in', async () => {
+    const { t3, shows, board } = threeRuns();
+    fakeBridge(board, shows);
+    await openRunning(t3);
+    const entries = openChatMenu();
+    expect(entries.map((e) => e.textContent)).toEqual([
+      'Run 3 chat (running now)',
+      'Run 2 chat (crashed)',
+      'Run 1 (reclaimed): no chat for this run',
+      'Chat it was created in: \u201cPlan the bakery site\u201d',
+    ]);
+    // No chat: greyed and does nothing (information, never a guess).
+    expect(entries[2]?.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(entries[2] as HTMLElement);
+    expect(windows('chat')).toHaveLength(0);
+    expect(windows('board-run-chat')).toHaveLength(0);
+  });
+
+  it('a LIVE run opens read-only: export only, typing off with the reason, nothing sent', async () => {
+    const { t3, shows, board } = threeRuns();
+    EXPORTS['local-run-three'] = LIVE_CHAT;
+    const fake = fakeBridge(board, shows);
+    await openRunning(t3);
+    // The main part opens the newest run's chat: the live one.
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Open chat' }));
+    for (let i = 0; i < 4; i += 1) await tick();
+    const [viewer] = windows('board-run-chat');
+    expect(viewer?.params).toMatchObject({
+      profile: 'coder',
+      sessionId: 'local-run-three',
+      task: t3.id,
+      run: '3',
+    });
+    expect(fake.calls.filter((c) => c.cmd === 'session_export').map((c) => c.args)).toEqual([
+      { connectionId: THIS_MAC, profile: 'coder', sessionId: 'local-run-three' },
+    ]);
+    const box = document.querySelector('.board-run') as HTMLElement;
+    const log = within(box).getByRole('log', { name: 'Chat with coder (watch only)' });
+    expect(log.textContent).toContain('Guest says:Work kanban task: Check deploy script');
+    expect(log.textContent).toContain('coder says:The script assumes Node 18.');
+    expect(log.querySelector('.chat-tool__title')?.textContent).toBe('terminal');
+    expect(log.querySelector('pre')?.textContent).toContain('cat deploy.sh');
+    expect(log.querySelector('pre')?.textContent).toContain('#!/bin/sh');
+    // Watch only: the box and Send are off; why is real text (no placeholder) tied to the box.
+    const input = within(box).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message coder' });
+    expect(input.disabled).toBe(true);
+    expect(input.placeholder).toBe('');
+    const why = box.querySelector('.board-run__why') as HTMLElement;
+    expect(why.textContent).toBe('The board task is running: this chat is watch only.');
+    expect(input.getAttribute('aria-describedby')).toBe(why.id);
+    // The live region holds the state word only, never the "Read at" clock (#94 fix 1).
+    const live = within(box).getByRole('status');
+    expect(live.textContent).toBe('watch only, read again with the board every 10 s');
+    expect(live.parentElement?.textContent).toMatch(/^Read at \d\d:\d\d:\d\d ·\u00a0watch only/);
+    expect(within(box).getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(
+      true,
+    );
+    fireEvent.keyDown(input, { key: 'Enter' });
+    // Nothing reaches the worker's chat: no ACP call at all (no session/load, no prompt).
+    expect(acpCalls(fake)).toEqual([]);
+    expect(within(box).getByRole('button', { name: 'board task ' + t3.id })).toBeTruthy();
+  });
+
+  it('watch-only is per task: an ENDED run of a task that is not done opens read-only too', async () => {
+    const { t3, shows, board } = threeRuns();
+    EXPORTS['local-run-two'] = { ...LIVE_CHAT, cwd: '/w/site' };
+    const fake = fakeBridge(board, shows);
+    await openRunning(t3);
+    fireEvent.click(openChatMenu()[1] as HTMLElement); // Run 2 chat (crashed)
+    for (let i = 0; i < 6; i += 1) await tick();
+    expect(windows('chat')).toHaveLength(0);
+    const [viewer] = windows('board-run-chat');
+    expect(viewer?.params).toMatchObject({ sessionId: 'local-run-two', run: '2' });
+    expect(acpCalls(fake)).toEqual([]);
+    const box = document.querySelector('.board-run') as HTMLElement;
+    expect(within(box).getByRole<HTMLTextAreaElement>('textbox').disabled).toBe(true);
+    expect(within(box).queryByRole('button', { name: 'Open chat' })).toBeNull();
+  });
+
+  it('a blocked task (may get a new worker) keeps its run chats read-only and says why', async () => {
+    const { t3, shows, board } = threeRuns();
+    const blocked = { ...t3, status: 'blocked' };
+    EXPORTS['local-run-two'] = { ...LIVE_CHAT, cwd: '/w/site' };
+    fakeBridge([blocked, ...board.slice(1)], {
+      [t3.id]: { ...(shows[t3.id] as TaskDetail), task: blocked },
+    });
+    await renderBoard(<Grab />);
+    await select(t3.title);
+    fireEvent.click(openChatMenu()[1] as HTMLElement);
+    for (let i = 0; i < 6; i += 1) await tick();
+    expect(windows('chat')).toHaveLength(0);
+    const box = document.querySelector('.board-run') as HTMLElement;
+    expect(box.querySelector('.board-run__why')?.textContent).toBe(
+      'The board task is blocked, not done: its run chats stay read-only, since the board may give it a new worker.',
+    );
+  });
+
+  /** A done task whose one run has a chat. */
+  function doneRun() {
+    // Finished a minute ago, so its date group (Today) is open.
+    const t6 = {
+      ...(BOARD[5] as KanbanTask),
+      completed_at: Math.floor(Date.now() / 1000) - 60,
+      workspace_kind: 'scratch',
+      workspace_path: null,
+    };
+    const shows = {
+      [t6.id]: detail(t6, { runs: [run(1)], events: [admitted(1, 'local-run-one')] }),
+    };
+    return { t6, shows, board: [...BOARD.slice(0, 5), t6] };
+  }
+
+  async function openDone(t6: KanbanTask) {
+    await renderBoard(<Grab />);
+    fireEvent.click(folder(/^done/));
+    await tick();
+    await select(t6.title);
+  }
+
+  it("a done task's run opens with exactly the cwd Hermes stored and the Project line of it", async () => {
+    const { t6, shows, board } = doneRun();
+    EXPORTS['local-run-one'] = { ...LIVE_CHAT, title: 'Old finished task', cwd: '/w/lab' };
+    const fake = fakeBridge(board, shows);
+    await openDone(t6);
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Open chat' }));
+    for (let i = 0; i < 8; i += 1) await tick();
+    expect(windows('board-run-chat')).toHaveLength(0);
+    const [chat] = windows('chat');
+    expect(chat?.key).toBe(`${THIS_MAC}/coder/local-run-one`);
+    // The task is a scratch one: no folder of its own; the chat's stored cwd is used as is.
+    expect(chat?.params).toMatchObject({
+      profile: 'coder',
+      sessionId: 'local-run-one',
+      cwd: '/w/lab',
+      place: 'home-lab',
+      source: 'kanban',
+      task: t6.id,
+    });
+    expect(fake.calls.filter((c) => c.cmd === 'session_export').map((c) => c.args)).toEqual([
+      { connectionId: THIS_MAC, profile: 'coder', sessionId: 'local-run-one' },
+    ]);
+    // session/load got that folder too (no home fallback, nothing else).
+    await waitFor(() =>
+      expect(fake.calls.find((c) => c.cmd === 'acp_load_session')?.args).toMatchObject({
+        sessionId: 'local-run-one',
+        cwd: '/w/lab',
+      }),
+    );
+    expect(fake.calls.some((c) => c.cmd === 'plugin:path|resolve_directory')).toBe(false);
+    const chip = screen.getByRole('button', { name: `board task ${t6.id}` });
+    expect(chip.closest('.chat-window')).toBeTruthy();
+  });
+
+  it('no cwd stored for the chat: never a guess or the home folder, the read-only viewer opens', async () => {
+    const { t6, shows, board } = doneRun();
+    EXPORTS['local-run-one'] = { ...LIVE_CHAT, cwd: null };
+    const fake = fakeBridge(board, shows);
+    await openDone(t6);
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Open chat' }));
+    for (let i = 0; i < 8; i += 1) await tick();
+    expect(windows('chat')).toHaveLength(0);
+    expect(acpCalls(fake)).toEqual([]);
+    expect(fake.calls.some((c) => c.cmd === 'plugin:path|resolve_directory')).toBe(false);
+    const box = document.querySelector('.board-run') as HTMLElement;
+    expect(box.querySelector('.board-run__why')?.textContent).toBe(
+      'Hermes has no folder stored for this chat, so it can only be read here.',
+    );
+    expect(within(box).queryByRole('button', { name: 'Open chat' })).toBeNull();
+  });
+
+  it('"Chat it was created in" opens the creator\'s chat in its own profile, with its stored cwd', async () => {
+    const { t3, shows, board } = threeRuns();
+    EXPORTS['local-creator-chat'] = { ...LIVE_CHAT, title: 'Plan the bakery site', cwd: '/w/site' };
+    fakeBridge(board, shows);
+    await openRunning(t3);
+    fireEvent.click(openChatMenu()[3] as HTMLElement);
+    for (let i = 0; i < 6; i += 1) await tick();
+    const [chat] = windows('chat');
+    expect(chat?.key).toBe(`${THIS_MAC}/pm/local-creator-chat`);
+    expect(chat?.params).toMatchObject({
+      cwd: '/w/site',
+      place: 'bakery-site',
+      source: 'cli',
+      task: t3.id,
+    });
+  });
+
+  it('no chat at all: no Open chat button, the greyed "no chat for this run" text instead', async () => {
+    const t3 = { ...(BOARD[2] as KanbanTask), session_id: 'local-unknown' };
+    fakeBridge([t3], { [t3.id]: detail(t3, { runs: [run(1, { outcome: 'crashed' })] }) });
+    await openRunning(t3);
+    expect(paneTitle()).toBe(t3.title);
+    expect(within(pane()).queryByRole('button', { name: /Open chat/ })).toBeNull();
+    const text = pane().querySelector('.board__rp-nochat') as HTMLElement;
+    // Information, not a control.
+    expect(text.tagName).toBe('P');
+    expect(text.textContent).toBe('Run 1 (crashed): no chat for this run');
+  });
+
+  it('links from other windows: agent folder, a task selected, a project with Project: set', async () => {
+    fakeBridge();
+    await renderBoard(<Grab />);
+    act(() => showOnBoard(wm?.openApp ?? (() => {}), { kind: 'agent', agent: 'coder' }));
+    for (let i = 0; i < 4; i += 1) await tick();
+    expect(folder(/^coder/).getAttribute('aria-selected')).toBe('true');
+    expect(windows('board')).toHaveLength(1);
+
+    const t2 = BOARD[1] as KanbanTask;
+    fakeBridge(BOARD, { [t2.id]: detail(t2) });
+    act(() => showOnBoard(wm?.openApp ?? (() => {}), { kind: 'task', task: t2.id }));
+    await settle();
+    // writer's task, not in coder's folder: By agent ▸ writer, selected, in the pane.
+    expect(folder(/^writer/).getAttribute('aria-selected')).toBe('true');
+    expect(paneTitle()).toBe(t2.title);
+
+    act(() => showOnBoard(wm?.openApp ?? (() => {}), { kind: 'project', folder: '/w/site' }));
+    for (let i = 0; i < 4; i += 1) await tick();
+    expect(folder(/^bakery-site/).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Project:' }).value).toBe(
+      '/w/site',
+    );
+    // Still the one Board window.
+    expect(windows('board')).toHaveLength(1);
+  });
+
+  it('the Project line opens that desktop folder window; No project stays plain text', async () => {
+    const t1 = BOARD[0] as KanbanTask;
+    const t5 = BOARD[4] as KanbanTask;
+    fakeBridge(BOARD, { [t1.id]: detail(t1), [t5.id]: detail(t5) });
+    await renderBoard(<Grab />);
+    await select('Compare 3 till systems');
+    fireEvent.click(
+      within(pane()).getByRole('button', { name: 'Open project folder bakery-site' }),
+    );
+    await tick();
+    expect(windows('project-folder').map((w) => w.params.folder)).toEqual(['/w/site']);
+    fireEvent.click(folder(/^ready/));
+    await tick();
+    await select('Resize the menu photos');
+    expect(field('Project:')).toContain('No project');
+    expect(within(pane()).queryByRole('button', { name: /Open project folder/ })).toBeNull();
   });
 });

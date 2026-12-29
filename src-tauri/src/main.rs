@@ -121,6 +121,21 @@ async fn kanban_show(
     .await
 }
 
+/// One chat, read-only (`sessions export --session-id`, #94): the Board's viewer for a live
+/// board run's chat, which `session/load` refuses while the worker runs.
+#[tauri::command]
+async fn session_export(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+) -> Result<calls::ChatExport, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::session_export(&h, &profile, &session_id)
+    })
+    .await
+}
+
 /// Which desktop folder each board task belongs to (#91), from the projects the UI already
 /// holds (`projects` snapshot). No Hermes call.
 #[tauri::command]
@@ -839,6 +854,7 @@ fn main() {
             kanban_list,
             kanban_runs,
             kanban_show,
+            session_export,
             board_places,
             board_watch,
             projects,

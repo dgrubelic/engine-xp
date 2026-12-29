@@ -5,7 +5,10 @@ import { HermesGate } from '../../hermes/HermesGate';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
+import { ContextMenu } from '../../shell/ContextMenu';
+import { showOnBoard } from '../board/boardLinks';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
+import { contactMenuItems } from './contactMenu';
 import { AddAgentDialog } from './AddAgentDialog';
 import { PauseAllDialog } from './PauseAllDialog';
 import { usePause } from './usePause';
@@ -122,6 +125,25 @@ function ContactList({ windowId }: { windowId: string }) {
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
   }, []);
+
+  // A contact's right-click menu (#94, `contactMenu.ts`); opens inside `.chats`.
+  const [contactMenu, setContactMenu] = useState<{
+    profile: Profile;
+    at: { x: number; y: number };
+    row: HTMLElement;
+  } | null>(null);
+  const closeContactMenu = useCallback(() => setContactMenu(null), []);
+  function openContactMenu(profile: Profile, row: HTMLElement, point?: { x: number; y: number }) {
+    const box = rootRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const rect = row.getBoundingClientRect();
+    setSelected(profile.name);
+    setContactMenu({
+      profile,
+      row,
+      at: { x: (point?.x ?? rect.left + 24) - box.left, y: (point?.y ?? rect.bottom) - box.top },
+    });
+  }
 
   function openAgent(profile: Profile) {
     openApp('agent', {
@@ -295,6 +317,7 @@ function ContactList({ windowId }: { windowId: string }) {
                       selected={selected === contact.profile.name}
                       onSelect={() => setSelected(contact.profile.name)}
                       onOpen={() => openAgent(contact.profile)}
+                      onMenu={(row, point) => openContactMenu(contact.profile, row, point)}
                     />
                   ))}
                 </ul>
@@ -344,6 +367,26 @@ function ContactList({ windowId }: { windowId: string }) {
         )}
         <SizeGrip />
       </div>
+      {contactMenu && (
+        <ContextMenu
+          label={contactMenu.profile.name}
+          at={contactMenu.at}
+          returnFocus={contactMenu.row}
+          onClose={closeContactMenu}
+          items={contactMenuItems(contactMenu.profile.name, board, {
+            openAgent: () => openAgent(contactMenu.profile),
+            showTasks: () =>
+              showOnBoard(openApp, { kind: 'agent', agent: contactMenu.profile.name }),
+            showTask: (task) => showOnBoard(openApp, { kind: 'task', task }),
+          }).map((item) => ({
+            ...item,
+            onSelect: () => {
+              setContactMenu(null);
+              item.onSelect?.();
+            },
+          }))}
+        />
+      )}
       {confirmPause && (
         <PauseAllDialog
           onClose={() => setConfirmPause(false)}
@@ -376,10 +419,13 @@ interface RowProps {
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
+  /** Right-click (at the pointer) or Shift+F10 / the context-menu key (under the row). */
+  onMenu: (row: HTMLElement, point?: { x: number; y: number }) => void;
 }
 
-/** One contact: click or focus selects, double-click or Enter opens the agent window. */
-function ContactRow({ contact, icon, selected, onSelect, onOpen }: RowProps) {
+/** One contact: click or focus selects, double-click or Enter opens the agent window,
+ * right-click or Shift+F10 opens its menu (#94). */
+function ContactRow({ contact, icon, selected, onSelect, onOpen, onMenu }: RowProps) {
   return (
     <li>
       <button
@@ -388,10 +434,19 @@ function ContactRow({ contact, icon, selected, onSelect, onOpen }: RowProps) {
         onClick={onSelect}
         onFocus={onSelect}
         onDoubleClick={onOpen}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          // A context menu from the keyboard has no pointer position: open under the row.
+          const fromKeys = e.clientX === 0 && e.clientY === 0;
+          onMenu(e.currentTarget, fromKeys ? undefined : { x: e.clientX, y: e.clientY });
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             onOpen();
+          } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+            e.preventDefault();
+            onMenu(e.currentTarget);
           }
         }}
       >

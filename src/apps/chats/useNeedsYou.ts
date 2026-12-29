@@ -10,7 +10,7 @@ import {
   type OpenApproval,
 } from '../chat/openChats';
 import { CHAT_APP } from '../chat/openChatWindow';
-import { BOARD_APP } from '../board/Board';
+import { BOARD_APP } from '../board/boardLinks';
 import { showTaskRequests } from '../board/showTask';
 import {
   approvalItems,

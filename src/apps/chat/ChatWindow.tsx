@@ -21,6 +21,7 @@ import { RESTORED_PARAM } from '../../wm/desktopLayout';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
+import { BoardChip } from '../board/BoardChip';
 import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
 import { chatFor, startChat } from './openChats';
 import { chatTitleTail } from './openChatWindow';
@@ -144,7 +145,9 @@ export function ChatWindow({ windowId, params }: AppProps) {
       <div className="chat-window__head">
         <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
         <div>
-          <p className="chat-window__to">To: {profile}</p>
+          <p className="chat-window__to">
+            To: {profile} {params.task && <BoardChip task={params.task} />}
+          </p>
           <p className="chat-window__where">{where}</p>
         </div>
         {status.replying > 0 && (

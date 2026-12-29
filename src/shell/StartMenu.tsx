@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { BOARD_APP } from '../apps/board/Board';
+import { BOARD_APP } from '../apps/board/boardLinks';
 import { useBoardPeek } from '../apps/chats/useBoard';
 import { useNewProject } from '../apps/newProject/newProjectContext';
 import { THIS_MAC } from '../hermes/bridge';

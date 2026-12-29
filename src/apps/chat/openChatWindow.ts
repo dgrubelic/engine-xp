@@ -21,6 +21,8 @@ export interface ChatToOpen {
   source?: string | null;
   /** Just made with `session/new`: nothing to replay. */
   fresh?: boolean;
+  /** Opened from the Board (#94): the board task (`t_…`) its "board task" chip links back to. */
+  task?: string;
 }
 
 /** Opens (or focuses) the chat's own window: one window per chat (#23). */
@@ -39,6 +41,7 @@ export function openChatWindow(
       ...(chat.cwd ? { cwd: chat.cwd } : {}),
       ...(chat.source ? { source: chat.source } : {}),
       ...(chat.fresh ? { fresh: '1' } : {}),
+      ...(chat.task ? { task: chat.task } : {}),
     },
   });
 }

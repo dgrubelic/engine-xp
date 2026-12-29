@@ -5,6 +5,7 @@
 use crate::hermes::{spawn_hermes, stream_hermes, valid_profile_name, HermesError};
 use crate::profiles::{self, Profile};
 use crate::projects;
+use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
@@ -125,6 +126,171 @@ pub fn sessions_export(hermes: &Path, profile: &str) -> Result<Vec<projects::Row
         "-p", profile, "sessions", "export", "--format", "jsonl", "-",
     ];
     stream_hermes(hermes, &args, EXPORT, projects::read_export)
+}
+
+/// One chat's transcript, as `sessions export --session-id <id>` prints it, cut down to what
+/// the Board's read-only run viewer shows (#94). Hermes's text is kept word for word.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatExport {
+    pub title: Option<String>,
+    /// The working folder Hermes stored for the chat (its `cwd`); null when it has none. The
+    /// Board opens an ended run's chat with exactly this folder: any other cwd in
+    /// `session/load` makes Hermes move the chat there for good (ACP `_resume` ->
+    /// `_move_workspace`), so there is no fallback.
+    pub cwd: Option<String>,
+    /// Hermes's `ended_at` (epoch seconds); null while the chat is still going.
+    pub ended_at: Option<f64>,
+    pub messages: Vec<ExportMessage>,
+}
+
+/// One message of an exported chat (`user`, `assistant`, `tool`, ...), the fields shown.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportMessage {
+    pub role: String,
+    /// The text; parts of a multi-part message joined; null when there is none.
+    pub content: Option<String>,
+    pub tool_calls: Vec<ExportToolCall>,
+    pub tool_name: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub timestamp: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExportToolCall {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// The arguments as Hermes stored them (a JSON text).
+    pub arguments: Option<String>,
+}
+
+/// A chat id Hermes makes (`local-<hex>`, `20261229_103000_ab12cd`, ...): letters, digits,
+/// `-`, `_`, `.`, `:`, starting with a letter or digit, at most 128 chars. Anything else never
+/// reaches an argv.
+pub fn valid_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().enumerate().all(|(i, b)| {
+            b.is_ascii_alphanumeric() || (i > 0 && matches!(b, b'-' | b'_' | b'.' | b':'))
+        })
+}
+
+/// `hermes -p <profile> sessions export --session-id <id> --format jsonl -` (#94): one chat,
+/// read-only, for the Board's run viewer (a live board run's chat, which `session/load`
+/// refuses while its worker runs). Streamed and cut down to [`ChatExport`] on the fly; nothing
+/// is kept or logged. Hermes prints "No session '<id>'. ..." on stdout with exit 1; that text
+/// comes back in `Exit.stdout`, unchanged.
+pub fn session_export(
+    hermes: &Path,
+    profile: &str,
+    session_id: &str,
+) -> Result<ChatExport, HermesError> {
+    if !valid_session_id(session_id) {
+        return Err(HermesError::Spawn {
+            command: "hermes sessions export".into(),
+            message: format!("not a chat id Hermes uses: {session_id:?}"),
+        });
+    }
+    let args = [
+        "-p",
+        profile,
+        "sessions",
+        "export",
+        "--session-id",
+        session_id,
+        "--format",
+        "jsonl",
+        "-",
+    ];
+    let args = checked(profile, &args)?;
+    stream_hermes(hermes, &args, EXPORT, read_chat_export)
+}
+
+/// The first JSON line of a one-chat export as a [`ChatExport`]; Hermes's own text (not JSON)
+/// as [`Unreadable::Text`] (first line, max 2 KB).
+pub fn read_chat_export(
+    reader: &mut dyn std::io::BufRead,
+) -> Result<ChatExport, crate::hermes::Unreadable> {
+    use crate::hermes::Unreadable;
+    let starts_json = match reader.fill_buf() {
+        Ok(buf) => buf
+            .iter()
+            .find(|b| !b.is_ascii_whitespace())
+            .is_some_and(|&b| b == b'{'),
+        Err(e) => return Err(Unreadable::Shape(e.to_string())),
+    };
+    if !starts_json {
+        let mut head = Vec::new();
+        let _ = std::io::BufRead::read_until(
+            &mut std::io::Read::take(&mut *reader, 2048),
+            b'\n',
+            &mut head,
+        );
+        return Err(Unreadable::Text(
+            String::from_utf8_lossy(&head).trim().to_string(),
+        ));
+    }
+    let shape = |e: String| Unreadable::Shape(format!("unexpected export shape: {e}"));
+    let chat: Value = serde_json::Deserializer::from_reader(reader)
+        .into_iter::<Value>()
+        .next()
+        .ok_or_else(|| shape("empty".into()))?
+        .map_err(|e| shape(e.to_string()))?;
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
+    let messages = chat
+        .get("messages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| shape("no messages list".into()))?
+        .iter()
+        .map(|m| ExportMessage {
+            role: text(m.get("role")).unwrap_or_default(),
+            content: content_text(m.get("content")),
+            tool_calls: m
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .map(|calls| {
+                    calls
+                        .iter()
+                        .map(|c| ExportToolCall {
+                            id: text(c.get("id")).or_else(|| text(c.get("call_id"))),
+                            name: text(c.pointer("/function/name")),
+                            arguments: text(c.pointer("/function/arguments")),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            tool_name: text(m.get("tool_name")),
+            tool_call_id: text(m.get("tool_call_id")),
+            timestamp: m.get("timestamp").and_then(Value::as_f64),
+        })
+        .collect();
+    Ok(ChatExport {
+        title: text(chat.get("title")),
+        // Exactly as stored; only a missing or blank one is "none".
+        cwd: text(chat.get("cwd")).filter(|c| !c.trim().is_empty()),
+        ended_at: chat.get("ended_at").and_then(Value::as_f64),
+        messages,
+    })
+}
+
+/// A message's content as text: a string as is, the text parts of a multi-part list joined
+/// with blank lines, anything else as its JSON; null/empty = none.
+fn content_text(v: Option<&Value>) -> Option<String> {
+    let text = match v? {
+        Value::Null => return None,
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|p| match p.get("text").and_then(Value::as_str) {
+                Some(t) => t.to_string(),
+                None => p.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        other => other.to_string(),
+    };
+    (!text.is_empty()).then_some(text)
 }
 
 /// `hermes -p <profile> sessions rename -- <id> <title>`: only from the user's rename. `--` keeps a
@@ -404,6 +570,119 @@ esac"#,
 
     fn argv(h: &Path) -> String {
         std::fs::read_to_string(h.with_extension("argv")).unwrap_or_default()
+    }
+
+    /// One line of `sessions export --session-id <id> --format jsonl -`: the shape Hermes 1.1.0
+    /// printed for a kanban worker chat on the throwaway board (#94), text made up and most
+    /// fields left out.
+    const ONE_CHAT: &str = r#"{"id":"local-5e55a0d1","source":"kanban","title":"Draft the menu page","cwd":"/w/bakery-site","ended_at":null,"messages":[{"role":"user","content":"Work kanban task t_1","tool_calls":null,"tool_name":null,"tool_call_id":null,"timestamp":1798555272.5,"reasoning":"x"},{"role":"assistant","content":"","tool_calls":[{"call_id":"call_s0","function":{"arguments":"{\"command\": \"echo hi\"}","name":"terminal"},"id":"call_s0","type":"function"}],"tool_name":null,"tool_call_id":null,"timestamp":1798555273.1},{"role":"tool","content":"{\"output\": \"hi\"}","tool_calls":null,"tool_name":"terminal","tool_call_id":"call_s0","timestamp":1798555273.3},{"role":"assistant","content":[{"type":"text","text":"Part one."},{"type":"text","text":"Part two."}],"tool_calls":null,"tool_name":null,"tool_call_id":null,"timestamp":null}]}"#;
+
+    #[test]
+    fn session_export_asks_for_one_chat_with_its_id_as_one_arg() {
+        let h = fake_hermes(
+            &tmp("export-one"),
+            &format!("printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\ncat <<'EOF'\n{ONE_CHAT}\nEOF"),
+        );
+        let chat = session_export(&h, "xptest", "local-5e55a0d1").unwrap();
+        assert_eq!(
+            argv(&h),
+            "-p\nxptest\nsessions\nexport\n--session-id\nlocal-5e55a0d1\n--format\njsonl\n-\n--end--\n"
+        );
+        assert_eq!(chat.title.as_deref(), Some("Draft the menu page"));
+        assert_eq!(chat.ended_at, None);
+        assert_eq!(chat.cwd.as_deref(), Some("/w/bakery-site"));
+        let roles: Vec<&str> = chat.messages.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+        assert_eq!(
+            chat.messages[0].content.as_deref(),
+            Some("Work kanban task t_1")
+        );
+        // An empty assistant text with a tool call: no text, the call kept as Hermes stored it.
+        assert_eq!(chat.messages[1].content, None);
+        assert_eq!(
+            chat.messages[1].tool_calls,
+            vec![ExportToolCall {
+                id: Some("call_s0".into()),
+                name: Some("terminal".into()),
+                arguments: Some("{\"command\": \"echo hi\"}".into()),
+            }]
+        );
+        assert_eq!(chat.messages[2].tool_call_id.as_deref(), Some("call_s0"));
+        assert_eq!(chat.messages[2].tool_name.as_deref(), Some("terminal"));
+        assert_eq!(chat.messages[2].timestamp, Some(1798555273.3));
+        assert_eq!(
+            chat.messages[3].content.as_deref(),
+            Some("Part one.\n\nPart two.")
+        );
+    }
+
+    #[test]
+    fn chat_export_cwd_is_none_when_hermes_stored_none_or_a_blank_one() {
+        for (row, want) in [
+            (ONE_CHAT.replace(r#""cwd":"/w/bakery-site","#, ""), None),
+            (ONE_CHAT.replace(r#""/w/bakery-site""#, "null"), None),
+            (ONE_CHAT.replace(r#""/w/bakery-site""#, r#""  ""#), None),
+            (
+                ONE_CHAT.replace("/w/bakery-site", "/w/a b/site "),
+                Some("/w/a b/site "),
+            ),
+        ] {
+            let chat = read_chat_export(&mut row.as_bytes()).unwrap();
+            assert_eq!(chat.cwd.as_deref(), want, "{row}");
+        }
+    }
+
+    #[test]
+    fn session_export_never_spawns_for_a_bad_id_or_profile() {
+        let h = fake("export-bad");
+        for id in [
+            "",
+            "-rf",
+            "--all",
+            "a b",
+            "a/b",
+            "a;b",
+            "a\nb",
+            &"x".repeat(129),
+        ] {
+            match session_export(&h, "xptest", id) {
+                Err(HermesError::Spawn { message, .. }) => {
+                    assert!(message.starts_with("not a chat id"), "{message}");
+                }
+                other => panic!("{id:?}: {other:?}"),
+            }
+        }
+        assert!(matches!(
+            session_export(&h, "-p", "local-1"),
+            Err(HermesError::Spawn { .. })
+        ));
+        assert_eq!(argv(&h), "");
+        assert!(valid_session_id("local-7f93c240ef41"));
+        assert!(valid_session_id("20261229_103000_ab12cd"));
+    }
+
+    #[test]
+    fn session_export_errors_come_back_as_hermes_wrote_them() {
+        // Hermes 1.1.0 on the throwaway profile: this text on stdout, exit 1.
+        let h = fake_hermes(
+            &tmp("export-none"),
+            "echo \"No session 'local-9'. Run: hermes sessions list to find the id.\"; exit 1",
+        );
+        match session_export(&h, "xptest", "local-9") {
+            Err(HermesError::Exit { stdout, code, .. }) => {
+                assert_eq!(
+                    stdout,
+                    "No session 'local-9'. Run: hermes sessions list to find the id."
+                );
+                assert_eq!(code, Some(1));
+            }
+            other => panic!("{other:?}"),
+        }
+        let h = fake_hermes(&tmp("export-shape"), "echo '{\"title\": \"x\"}'");
+        assert!(matches!(
+            session_export(&h, "xptest", "local-9"),
+            Err(HermesError::Parse { .. })
+        ));
     }
 
     #[test]

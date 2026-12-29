@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { acpAgent } from '../hermes/acp';
 import { THIS_MAC } from '../hermes/bridge';
 import { useShowError } from '../hermes/errorContext';
@@ -9,6 +9,10 @@ import { useProjects } from '../hermes/projectsContext';
 import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { lastActiveText } from './agent/agentChats';
+import { showOnBoard } from './board/boardLinks';
+import { isOpen, type BoardItem } from './board/boardModel';
+import { useTaskPlaces } from './board/useTaskPlaces';
+import { useBoardPeek } from './chats/useBoard';
 import { openChatWindow } from './chat/openChatWindow';
 import { useExplorerView } from './explorer/explorerView';
 import { AddressBar, type AddressEntry } from './explorer/AddressBar';
@@ -103,6 +107,14 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   const taskMenu = useDropMenu('Start a new chat here');
   const newProject = useNewProject();
   const folder = snapshot?.folders.find((f) => f.key === params.folder);
+  // "View board tasks (N)" (#94): open board tasks placed in this folder, by the Board's own
+  // rule (#91), from the shared board read (Clippy keeps it going); never a read of its own.
+  const board = useBoardPeek(THIS_MAC);
+  const openTasks = useMemo(() => ((board ?? []) as BoardItem[]).filter((t) => isOpen(t)), [board]);
+  const taskPlaces = useTaskPlaces(snapshot, openTasks, (e) => showError(e, { title: 'Board' }));
+  const boardCount = [...(taskPlaces?.values() ?? [])].filter(
+    (p) => p.folder !== null && p.folder === params.folder,
+  ).length;
 
   // Read Hermes again on open (the store shares a refresh already running).
   useEffect(() => {
@@ -205,6 +217,14 @@ export function ProjectFolder({ windowId, params }: AppProps) {
       showError(e);
     }
   }
+
+  function viewBoardTasks() {
+    showOnBoard(openApp, { kind: 'project', folder: here.key });
+  }
+  const boardTasksItem: ContextMenuItem[] =
+    boardCount > 0
+      ? [{ label: 'Board tasks', separatorBefore: true, onSelect: viewBoardTasks }]
+      : [];
 
   const roots = folderRoots(here);
   const groups = snapshot ? chatGroups(snapshot, here.key) : [];
@@ -414,7 +434,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
             ? [{ label: 'Copy folder path', onSelect: () => copyPath(finderPath) }]
             : [],
         },
-        { label: 'View', items: viewMenu(menuOptions) },
+        { label: 'View', items: [...viewMenu(menuOptions), ...boardTasksItem] },
         {
           label: 'Help',
           items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
@@ -508,6 +528,11 @@ export function ProjectFolder({ windowId, params }: AppProps) {
             >
               Show in Finder
             </TaskLink>
+            {boardCount > 0 && (
+              <TaskLink icon="board" onClick={viewBoardTasks}>
+                View board tasks ({boardCount})
+              </TaskLink>
+            )}
           </TaskBox>
           <OtherPlaces from="project" />
           <TaskBox title="Details">

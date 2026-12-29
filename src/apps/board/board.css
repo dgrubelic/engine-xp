@@ -604,3 +604,93 @@
   font-weight: 700;
   border-right: 1px solid #aca899;
 }
+
+/* ---- Links (#94) --------------------------------------------------------------------------- */
+
+/* "Open chat ▾": Outlook 2003's split "Open ▾" button, drawn with two XP push buttons that
+ * share one border line. */
+.board__rp-actions {
+  margin-top: 6px;
+}
+
+.board__split {
+  display: inline-flex;
+}
+
+/* No run of the task has a chat: plain information, greyed but readable. Same grey as
+ * .board__rp-note: 5.47:1 on the header band's pale blue behind it, rgb(230, 238, 250),
+ * and 5.36:1 at the band's bottom (#e3ecf9). #6d6d6d was 4.43:1 there (5.17:1 only on white). */
+.board__rp-nochat {
+  margin: 6px 0 0;
+  color: #5f5f5f;
+}
+
+.board .board__split button {
+  min-width: 0;
+  min-height: 21px;
+  padding: 0 8px;
+}
+
+.board .board__split .board__split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.board .board__split .board__split-arrow {
+  width: 16px;
+  margin-left: -1px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* The "board task t_…" chip of a chat opened from the Board: a small framed link. */
+.board-chip {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  color: #0000ff;
+  background: #fff;
+  border: 1px solid #7f9db9;
+  border-radius: 2px;
+  cursor: pointer;
+  vertical-align: 1px;
+}
+
+.board-chip:hover {
+  text-decoration: underline;
+}
+
+button.board-chip.xp-plain:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
+/* The run viewer: the typing box is off (XP's disabled field colours). */
+.board-run__send textarea:disabled {
+  color: #6d6d6d;
+  background: #ebebe4;
+}
+
+/* Why the viewer is read-only: real text in the window's normal colour, not a placeholder. */
+.board-run__why {
+  flex: none;
+  margin: 0 0 4px;
+  color: #000;
+}
+
+.board-run__ended {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+}
+
+.board-run__ended p {
+  flex: 1;
+  margin: 0;
+}

@@ -85,6 +85,8 @@ function fakeBridge(state: BridgeState) {
         return state.fail ? reject(FAILED) : state.profiles;
       case 'projects':
         return { folders: [], chats: [], errors: [] };
+      case 'board_places':
+        return [];
       case 'hermes_pause_state':
         return state.paused ?? null;
       case 'hermes_pause':
@@ -684,5 +686,57 @@ describe('Chats status from the Hermes board', () => {
       within(chats).getByRole('button', { name: 'default claude-sonnet-5' }),
     );
     expect(answered).toHaveLength(1);
+  });
+});
+
+describe('Chats contact right-click menu (#94)', () => {
+  const contact = async (name: string) =>
+    (await screen.findAllByRole('button')).find(
+      (b) => b.querySelector('.chats__name')?.textContent === name,
+    ) as HTMLElement;
+  const menuItems = (label: string) =>
+    [...screen.getByRole('menu', { name: label }).querySelectorAll('[role="menuitem"]')].map(
+      (i) => i.textContent,
+    );
+
+  it('working agent: open window, its board tasks, and the task it works on', async () => {
+    fakeBridge({ profiles: [profile('coder'), profile('writer')], board });
+    renderChats();
+    await screen.findByRole('list', { name: 'Working (1)' });
+    fireEvent.contextMenu(await contact('coder'), { clientX: 40, clientY: 80 });
+    expect(menuItems('coder')).toEqual([
+      "Open coder's window",
+      "Show coder's board tasks",
+      'Show task t_a1b2c3d4',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: "Show coder's board tasks" }));
+    expect(await screen.findByRole('region', { name: 'Board · coder' })).toBeTruthy();
+    expect(screen.queryByRole('menu', { name: 'coder' })).toBeNull();
+  });
+
+  it('an agent with no board tasks gets no board entries; Shift+F10 opens it from the keyboard', async () => {
+    fakeBridge({ profiles: [profile('coder'), profile('writer')], board });
+    renderChats();
+    await screen.findByRole('list', { name: 'Working (1)' });
+    const writer = await contact('writer');
+    act(() => writer.focus());
+    fireEvent.keyDown(writer, { key: 'F10', shiftKey: true });
+    expect(menuItems('writer')).toEqual(["Open writer's window"]);
+    fireEvent.click(screen.getByRole('menuitem', { name: "Open writer's window" }));
+    expect(await screen.findByRole('region', { name: 'writer' })).toBeTruthy();
+  });
+
+  it('Show task t_… opens the Board with that task selected', async () => {
+    fakeBridge({ profiles: [profile('coder')], board });
+    renderChats();
+    await screen.findByRole('list', { name: 'Working (1)' });
+    fireEvent.contextMenu(await contact('coder'), { clientX: 40, clientY: 80 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show task t_a1b2c3d4' }));
+    await screen.findByRole('region', { name: 'Board · coder' });
+    await waitFor(() =>
+      expect(document.querySelector('.board__row--selected')?.getAttribute('data-task')).toBe(
+        't_a1b2c3d4',
+      ),
+    );
   });
 });

@@ -1,7 +1,10 @@
 import { About } from './About';
 import { APP_MARK } from './appMark';
 import { AgentWindow } from './agent/AgentWindow';
-import { Board, BOARD_APP } from './board/Board';
+import { Board } from './board/Board';
+import { BOARD_APP } from './board/boardLinks';
+import { RunChat } from './board/RunChat';
+import { RUN_CHAT_APP } from './board/runChatModel';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
@@ -60,6 +63,18 @@ export const apps: readonly AppDefinition[] = [
     defaultSize: { width: 480, height: 560 },
     minSize: { width: 320, height: 300 },
     launcher: false,
+  },
+  {
+    // A live board run's chat, read-only (#94): opened from the Board's "Open chat ▾" while
+    // the run's worker is going (Hermes refuses `session/load` then). One window per chat.
+    id: RUN_CHAT_APP,
+    name: 'Chat',
+    icon: 'chat',
+    component: RunChat,
+    defaultSize: { width: 480, height: 560 },
+    minSize: { width: 320, height: 300 },
+    launcher: false,
+    allPrograms: false,
   },
   {
     // Opened by clicking Clippy on the desktop (#31): Waiting and Log.

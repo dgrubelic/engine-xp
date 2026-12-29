@@ -3,7 +3,13 @@
  * (#91's `TaskDetail`) turns into on screen. Hermes's words stay word for word; the only
  * things of ours are times and the "placed by" note.
  */
-import { runChats, type KanbanTask, type TaskDetail, type TaskPlacement } from '../../hermes/board';
+import {
+  isSessionId,
+  runChats,
+  type KanbanTask,
+  type TaskDetail,
+  type TaskPlacement,
+} from '../../hermes/board';
 import type { ProjectFolder } from '../../hermes/projects';
 import { NO_PROJECT, NO_PROJECT_NAME, projectLabel, timeText, type BoardItem } from './boardModel';
 
@@ -103,4 +109,92 @@ export interface LinkedTask {
 
 export function linkedTasks(ids: readonly string[], tasks: readonly BoardItem[]): LinkedTask[] {
   return ids.map((id) => ({ id, task: tasks.find((t) => t.id === id) ?? null }));
+}
+
+// ---- Open chat ▾ (#94) ----------------------------------------------------------------------
+
+/** One entry of the reading pane's "Open chat ▾". */
+export interface ChatChoice {
+  /** `run-<id>` or `created`. */
+  key: string;
+  label: string;
+  /** The profile whose chat it is (the run's profile; the creator's for "created in"). */
+  profile: string;
+  /** null = no chat for this run: greyed, never guessed. */
+  sessionId: string | null;
+  /** The run's worker is still going: Hermes refuses `session/load` of its chat
+   * (`session_busy`), so it opens read-only in the run viewer (watch only). */
+  live: boolean;
+  /** "Run N" (N counts the task's runs, oldest = 1); 0 for "created in". */
+  run: number;
+  /** For a "created in" chat: Hermes's source word. (Its folder is never taken from here:
+   * `openBoardChat` reads the cwd Hermes stored with the chat.) */
+  source?: string | null;
+}
+
+/** The creator's chat as the desktop knows it (`ProjectsSnapshot.chats`). */
+export interface KnownChat {
+  id: string;
+  profile: string;
+  title: string | null;
+  cwd: string | null;
+  source: string | null;
+}
+
+/**
+ * The reading pane's "Open chat ▾" entries: each run's own chat (`owner_admitted`, #91's
+ * `runChats`), newest run first, with Hermes's outcome word (or "running now"); a run without
+ * a chat is listed greyed ("no chat for this run"). Then the chat the task was created in
+ * (`task.session_id`), only when the desktop knows that chat (its profile and title); no guess.
+ */
+export function chatChoices(
+  detail: Pick<TaskDetail, 'runs' | 'events'> & {
+    task: Pick<KanbanTask, 'assignee' | 'session_id'>;
+  },
+  knownChats: readonly KnownChat[],
+): ChatChoice[] {
+  const chats = new Map(runChats(detail).map((c) => [c.runId, c.sessionId]));
+  const runs: ChatChoice[] = detail.runs
+    .map((run, i) => {
+      const live = run.ended_at === null;
+      const raw = chats.get(run.id) ?? null;
+      // An id Hermes would not make never reaches an argv: no chat.
+      const sessionId = raw !== null && isSessionId(raw) ? raw : null;
+      const word = live ? 'running now' : (run.outcome ?? run.status ?? '');
+      const n = i + 1;
+      return {
+        key: `run-${run.id}`,
+        label:
+          sessionId === null
+            ? `Run ${n}${word ? ` (${word})` : ''}: no chat for this run`
+            : `Run ${n} chat${word ? ` (${word})` : ''}`,
+        profile: run.profile ?? detail.task.assignee ?? '',
+        sessionId,
+        live,
+        run: n,
+      };
+    })
+    .reverse();
+  const createdIn = detail.task.session_id;
+  const known = createdIn ? knownChats.find((c) => c.id === createdIn) : undefined;
+  if (known && isSessionId(known.id)) {
+    runs.push({
+      key: 'created',
+      label: known.title
+        ? `Chat it was created in: \u201c${known.title}\u201d`
+        : 'Chat it was created in',
+      profile: known.profile,
+      sessionId: known.id,
+      live: false,
+      run: 0,
+      source: known.source,
+    });
+  }
+  return runs.filter((c) => c.profile !== '' || c.sessionId === null);
+}
+
+/** What the main part of "Open chat ▾" opens: the newest run's chat that exists, else the
+ * chat it was created in. null = no chat at all: the button is not shown. */
+export function defaultChat(choices: readonly ChatChoice[]): ChatChoice | null {
+  return choices.find((c) => c.sessionId !== null) ?? null;
 }

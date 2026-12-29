@@ -19,7 +19,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { placeTasks, type TaskPlacement } from '../../hermes/board';
+import { useTaskPlaces } from './useTaskPlaces';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
@@ -27,15 +27,22 @@ import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
 import type { ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
+import { useDropMenu } from '../explorer/dropMenu';
 import { MenuBar } from '../explorer/Explorer';
+import { usePlaces } from '../explorer/places';
 import { navKey } from '../explorer/navigation';
 import { Grip, Toolbar, ToolbarButton, ToolbarSeparator } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
 import type { AppProps } from '../types';
+import { boardAsk, subscribeBoardAsk, type BoardLink } from './boardLinks';
 import { ReadingPane } from './ReadingPane';
+import type { ChatChoice } from './paneModel';
+import { openBoardChat } from './openBoardChat';
+import type { TaskDetail } from '../../hermes/board';
 import { showTaskRequests, type ShowTaskRequest } from './showTask';
 import { described } from '../../shell/described';
 import {
+  agentFolder,
   ALL_PROJECTS,
   dateGroups,
   DONE_GROUP,
@@ -55,7 +62,7 @@ import {
   NO_ASSIGNEE,
   NO_PROJECT,
   NO_PROJECT_NAME,
-  placeKey,
+  projectFolder,
   projectLabel,
   rowTime,
   sameTasks,
@@ -71,8 +78,6 @@ import {
   type TaskGroup,
 } from './boardModel';
 import './board.css';
-
-export const BOARD_APP = 'board';
 
 export function Board({ windowId }: AppProps) {
   return (
@@ -91,8 +96,10 @@ const GROUP_LABEL: Record<GroupBy, string> = {
 
 function BoardWindow({ windowId }: { windowId: string }) {
   const showError = useShowError();
-  const { dispatch } = useWindowManager();
+  const { dispatch, openApp } = useWindowManager();
   const { snapshot } = useProjects();
+  const desktopPlaces = usePlaces();
+  const chatMenu = useDropMenu('Open chat');
   const [folder, setFolder] = useState<FolderId>(NEEDS_YOU);
   const [back, setBack] = useState<FolderId[]>([]);
   const [filter, setFilter] = useState(ALL_PROJECTS);
@@ -105,10 +112,6 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const [revealing, setRevealing] = useState<string | null>(null);
   const [sectionsShut, setSectionsShut] = useState<ReadonlySet<string>>(new Set());
   const [doneLimit, setDoneLimit] = useState(DONE_PAGE);
-  const [placed, setPlaced] = useState<{
-    key: string;
-    placements: Map<string, TaskPlacement>;
-  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLUListElement>(null);
@@ -137,45 +140,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const tasks = held.tasks;
   const now = read?.at ?? 0;
 
-  // Where each task shows (#91's `board_places`, the same rule that places chats), asked again
-  // only when a field it reads changes or the desktop's projects change.
-  const tasksKey = useMemo(() => placeKey(tasks), [tasks]);
-  const wantKey = snapshot ? `${projects.map((p) => p.key).join('\n')}\n\n${tasksKey}` : null;
-  useEffect(() => {
-    if (!snapshot || wantKey === null) return;
-    let live = true;
-    placeTasks(
-      snapshot,
-      tasks.map((t) => ({
-        id: t.id,
-        assignee: t.assignee,
-        created_by: t.created_by ?? null,
-        project_id: t.project_id ?? null,
-        workspace_kind: t.workspace_kind ?? 'scratch',
-        workspace_path: t.workspace_path ?? null,
-      })),
-    ).then(
-      (list) => {
-        if (live) setPlaced({ key: wantKey, placements: new Map(list.map((p) => [p.taskId, p])) });
-      },
-      (e: unknown) => {
-        if (live) showError(e, { title: 'Board' });
-      },
-    );
-    return () => {
-      live = false;
-    };
-    // `wantKey` stands for `tasks` and `snapshot` (a new read with the same fields asks nothing).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantKey]);
+  // Where each task shows (#91's `board_places`, the same rule that places chats).
+  const placements = useTaskPlaces(snapshot, tasks, (e) => showError(e, { title: 'Board' }));
   const places = useMemo(
     () =>
       new Map<string, string | null>(
-        [...(placed?.placements.values() ?? [])].map((p) => [p.taskId, p.folder]),
+        [...(placements?.values() ?? [])].map((p) => [p.taskId, p.folder]),
       ),
-    [placed],
+    [placements],
   );
-  const isPlaced = placed !== null;
+  const isPlaced = placements !== null;
 
   const tree = useMemo(
     () =>
@@ -331,9 +305,10 @@ function BoardWindow({ windowId }: { windowId: string }) {
 
   /** A parent/child link in the reading pane: select that task where the list shows it. Look
    * for and the Project: filter step aside if they hide it, and the list moves to the task's
-   * status folder when the open one does not hold it; the group that holds it opens. A done
-   * (or archived) task older than the loaded rows loads the pages down to it (#126). */
-  function revealTask(id: string) {
+   * status folder (or `to`'s folder) when the open one does not hold it; the group that holds
+   * it opens. A done (or archived) task older than the loaded rows loads the pages down to it
+   * (#126). */
+  function revealTask(id: string, to: (t: BoardItem) => FolderId = (t) => statusFolder(t.status)) {
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
     setRevealing(id);
@@ -342,7 +317,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
     const nextFilter = matchesProject(t, filter, places) ? filter : ALL_PROJECTS;
     if (nextFind !== find) setFind('');
     if (nextFilter !== filter) setFilter(ALL_PROJECTS);
-    const target = inFolder(current, t, places) ? current : statusFolder(t.status);
+    const target = inFolder(current, t, places) ? current : to(t);
     if (target !== current) go(target);
     if (!isOpen(t)) {
       const rank = newestFirst(
@@ -358,6 +333,62 @@ function BoardWindow({ windowId }: { windowId: string }) {
       setDoneLimit(target === current ? Math.max(doneLimit, need) : need);
     }
     openTask(id);
+  }
+
+  /** A link from another window (#94, `showOnBoard`): By agent ▸ <agent>, a task (selected,
+   * in its agent's folder unless the open folder holds it) or By project ▸ <folder> (which
+   * sets Project: to it). */
+  function followLink(link: BoardLink) {
+    if (link.kind === 'task') {
+      revealTask(link.task, (t) => agentFolder(t.assignee));
+      return;
+    }
+    setFind('');
+    if (link.kind === 'agent') {
+      setFilter(ALL_PROJECTS);
+      go(agentFolder(link.agent));
+    } else go(projectFolder(link.folder));
+  }
+
+  // The newest link, once: a task link waits for the first board read (it needs the task).
+  const ask = useSyncExternalStore(subscribeBoardAsk, boardAsk);
+  const followed = useRef(0);
+  const follow = useRef(followLink);
+  useEffect(() => {
+    follow.current = followLink;
+  });
+  useEffect(() => {
+    if (!ask || ask.seq === followed.current) return;
+    if (ask.link.kind === 'task' && !read) return;
+    if (ask.link.kind === 'project' && !isPlaced) return;
+    followed.current = ask.seq;
+    const { link } = ask;
+    queueMicrotask(() => follow.current(link));
+  }, [ask, read, isPlaced]);
+
+  /** "Open chat ▾" (#94): through the one shared `openBoardChat` (the run viewer's "Open
+   * chat" uses it too): watch-only while the task is not done, else `session/load` with the
+   * cwd Hermes stored for that chat. */
+  function openChat(choice: ChatChoice, task: TaskDetail['task']) {
+    if (choice.sessionId === null) return;
+    const known = choice.run === 0 ? snapshot?.chats.find((c) => c.id === choice.sessionId) : null;
+    openBoardChat(
+      {
+        profile: choice.profile,
+        sessionId: choice.sessionId,
+        task: task.id,
+        taskStatus: task.status,
+        run: choice.run,
+        title: known ? (known.title ?? 'Untitled chat') : task.title,
+        source: choice.source ?? null,
+      },
+      { openApp, snapshot },
+    ).catch((e: unknown) => showError(e, { title: 'Board' }));
+  }
+
+  function openProjectFolder(key: string) {
+    const f = projects.find((p) => p.key === key);
+    if (f) desktopPlaces.openProject({ key: f.key, name: folderName(f) });
   }
 
   function toggleGroup(g: TaskGroup) {
@@ -662,14 +693,19 @@ function BoardWindow({ windowId }: { windowId: string }) {
           <ReadingPane
             paneRef={paneRef}
             task={selectedTask}
-            placement={selectedTask ? placed?.placements.get(selectedTask.id) : undefined}
+            placement={selectedTask ? placements?.get(selectedTask.id) : undefined}
             projects={projects}
             tasks={tasks}
             now={now}
             onOpenTask={revealTask}
+            knownChats={snapshot?.chats ?? []}
+            onOpenChat={openChat}
+            onMenu={chatMenu.open}
+            onOpenProject={openProjectFolder}
           />
         )}
       </div>
+      {chatMenu.render()}
       <div className="explorer__status board__status">
         {filtered && <p className="board__status-filter">Filter Applied</p>}
         <p className="explorer__status-main" role="status">

@@ -14,7 +14,7 @@ import { WindowManager } from '../../wm/WindowManager';
 import { ClippyAgent } from '../clippy/ClippyAgent';
 import { clippy } from '../clippy/clippyStore';
 import { apps } from '../registry';
-import { BOARD_APP } from './Board';
+import { BOARD_APP } from './boardLinks';
 import { task } from './fixtures/bigBoard';
 import { blockedEvent, detail } from './fixtures/taskDetail';
 import { SHOW_DELAY_MS } from './paneModel';

@@ -14,13 +14,18 @@ import { blockReason, kanbanShow, type TaskDetail, type TaskPlacement } from '..
 import { THIS_MAC } from '../../hermes/bridge';
 import { toErrorText, type ErrorText } from '../../hermes/errorText';
 import type { ProjectFolder } from '../../hermes/projects';
+import type { ContextMenuItem } from '../../shell/ContextMenu';
 import { NO_ASSIGNEE, timeText, type BoardItem } from './boardModel';
 import {
+  chatChoices,
+  defaultChat,
   fullTime,
   linkedTasks,
   projectLine,
   runRows,
   SHOW_DELAY_MS,
+  type ChatChoice,
+  type KnownChat,
   type LinkedTask,
 } from './paneModel';
 import { described } from '../../shell/described';
@@ -82,25 +87,24 @@ interface Props {
   now: number;
   /** A parent/child link: select that task in the Board. */
   onOpenTask: (id: string) => void;
+  /** Chats the desktop knows (the projects snapshot): "Chat it was created in". */
+  knownChats: readonly KnownChat[];
+  /** "Open chat ▾": open one run's chat (or the one it was created in) for this task. */
+  onOpenChat: (choice: ChatChoice, task: TaskDetail['task']) => void;
+  /** Shows the ▾ menu under `anchor` (the Board renders it, outside the scroll box). */
+  onMenu: (anchor: HTMLElement, items: ContextMenuItem[]) => void;
+  /** The Project line: open that desktop folder. */
+  onOpenProject: (folderKey: string) => void;
 }
 
-export function ReadingPane({ paneRef, task, placement, projects, tasks, now, onOpenTask }: Props) {
-  const shown = useTaskDetail(task?.id ?? null, now);
+export function ReadingPane({ paneRef, task, ...rest }: Props) {
+  const shown = useTaskDetail(task?.id ?? null, rest.now);
   return (
     // A scroll box the keyboard can reach (Tab, F6) and scroll; its text is selectable.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <section className="board__reading" aria-label="Reading pane" tabIndex={0} ref={paneRef}>
       {task ? (
-        <TaskView
-          key={task.id}
-          task={task}
-          shown={shown}
-          placement={placement}
-          projects={projects}
-          tasks={tasks}
-          now={now}
-          onOpenTask={onOpenTask}
-        />
+        <TaskView key={task.id} task={task} shown={shown} {...rest} />
       ) : (
         <p className="board__reading-empty">Select a task to read it here.</p>
       )}
@@ -116,6 +120,10 @@ function TaskView({
   tasks,
   now,
   onOpenTask,
+  knownChats,
+  onOpenChat,
+  onMenu,
+  onOpenProject,
 }: Omit<Props, 'paneRef' | 'task'> & { task: BoardItem; shown: Shown | null }) {
   const detail = shown && 'detail' in shown ? shown.detail : null;
   const error = shown && 'error' in shown ? shown.error : null;
@@ -128,6 +136,10 @@ function TaskView({
   );
   const block = detail && t.status === 'blocked' ? blockReason(detail) : null;
   const created = fullTime(t.created_at);
+  const choices = detail ? chatChoices(detail, knownChats) : [];
+  const main = defaultChat(choices);
+  const folder =
+    placement?.folder != null ? projects.find((p) => p.key === placement.folder) : undefined;
 
   return (
     <>
@@ -165,7 +177,19 @@ function TaskView({
             <>
               <dt>Project:</dt>
               <dd>
-                {project.name}
+                {folder ? (
+                  // Opens the desktop folder window, as double-clicking its desktop icon does.
+                  <button
+                    type="button"
+                    className="xp-plain board__link board__rp-link board__rp-project"
+                    aria-label={`Open project folder ${project.name}`}
+                    onClick={() => onOpenProject(folder.key)}
+                  >
+                    {project.name}
+                  </button>
+                ) : (
+                  project.name
+                )}
                 {project.note && (
                   <>
                     {' '}
@@ -176,6 +200,19 @@ function TaskView({
             </>
           )}
         </dl>
+        {detail && main && (
+          <OpenChat
+            main={main}
+            watchOnly={main.run > 0 && detail.task.status !== 'done'}
+            choices={choices}
+            onOpen={(c) => onOpenChat(c, detail.task)}
+            onMenu={onMenu}
+          />
+        )}
+        {detail && !main && choices.length > 0 && (
+          // No run has a chat: say so (information, not a control), newest run first.
+          <p className="board__rp-nochat">{choices[0]?.label}</p>
+        )}
       </div>
       {block && (
         <div className="board__rp-info" role="group" aria-label="Block reason">
@@ -201,6 +238,65 @@ function TaskView({
       {!detail && !error && <p className="board__rp-loading">Reading the task…</p>}
       {detail && <Sections detail={detail} tasks={tasks} now={now} onOpenTask={onOpenTask} />}
     </>
+  );
+}
+
+/**
+ * "Open chat ▾", in the form of Outlook 2003's split "Open ▾" button: the main part opens the
+ * newest run's chat (or the one the task was created in); ▾ (or ↓ / Alt+↓ on the main part)
+ * lists every run's chat, greyed for a run without one, then "Chat it was created in".
+ */
+function OpenChat({
+  main,
+  watchOnly,
+  choices,
+  onOpen,
+  onMenu,
+}: {
+  main: ChatChoice;
+  /** The task is not done: its run chats open read-only. */
+  watchOnly: boolean;
+  choices: ChatChoice[];
+  onOpen: (choice: ChatChoice) => void;
+  onMenu: (anchor: HTMLElement, items: ContextMenuItem[]) => void;
+}) {
+  const items: ContextMenuItem[] = choices.map((c, i) => ({
+    id: c.key,
+    label: c.label,
+    disabled: c.sessionId === null,
+    separatorBefore: c.run === 0 && i > 0,
+    onSelect: c.sessionId === null ? undefined : () => onOpen(c),
+  }));
+  const tip = `${main.label}${watchOnly ? ' · watch only until the task is done' : ''}`;
+  return (
+    <div className="board__rp-actions">
+      <span className="board__split" data-menu-anchor="">
+        <button
+          type="button"
+          className="board__split-main"
+          title={tip}
+          onClick={() => onOpen(main)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            const arrow = e.currentTarget.nextElementSibling;
+            if (arrow instanceof HTMLElement) onMenu(arrow, items);
+          }}
+        >
+          Open chat
+        </button>
+        <button
+          type="button"
+          className="board__split-arrow"
+          aria-label="Open chat menu"
+          aria-haspopup="menu"
+          title="Every run's chat"
+          onClick={(e) => onMenu(e.currentTarget, items)}
+        >
+          <span aria-hidden="true">▾</span>
+        </button>
+      </span>
+    </div>
   );
 }
 

@@ -217,6 +217,66 @@ export function runChats(detail: Pick<TaskDetail, 'events' | 'runs'>): RunChat[]
   });
 }
 
+// ---- A board run's chat, read-only (#94) ------------------------------------------------------
+
+/** One tool call of an exported chat, as Hermes stored it. */
+export interface ExportToolCall {
+  id: string | null;
+  name: string | null;
+  /** The arguments as a JSON text. */
+  arguments: string | null;
+}
+
+/** One message of `sessions export --session-id` (the Rust `ExportMessage`). */
+export interface ExportMessage {
+  /** `user`, `assistant`, `tool`, ... as Hermes wrote it. */
+  role: string;
+  content: string | null;
+  toolCalls: ExportToolCall[];
+  toolName: string | null;
+  toolCallId: string | null;
+  timestamp: number | null;
+}
+
+/** One chat, read-only (the Rust `ChatExport`). */
+export interface ChatExport {
+  title: string | null;
+  /** The working folder Hermes stored for the chat; null = none. An ended run's chat opens
+   * with exactly this (any other cwd makes Hermes move the chat for good); never guessed. */
+  cwd: string | null;
+  /** Epoch seconds; null while the chat goes on. */
+  endedAt: number | null;
+  messages: ExportMessage[];
+}
+
+/** A chat id as Hermes makes them (`local-<hex>`, `20261229_103000_ab12cd`); the Rust side
+ * checks the same before any argv. */
+export function isSessionId(id: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id);
+}
+
+/**
+ * `hermes -p <profile> sessions export --session-id <id> --format jsonl -`: one chat's
+ * messages, read-only. For a LIVE board run's chat: Hermes refuses `session/load` of a chat
+ * whose kanban worker is still running (`session_busy`, tested on the throwaway board for #94),
+ * while the export works mid-run. Nothing can be sent through it. A bad id fails here, never
+ * reaching the desktop app.
+ */
+export async function sessionExport(
+  connectionId: string,
+  profile: string,
+  sessionId: string,
+): Promise<ChatExport> {
+  if (!isSessionId(sessionId)) {
+    throw new HermesError({
+      kind: 'spawn',
+      command: 'hermes sessions export',
+      message: `not a chat id Hermes uses: ${JSON.stringify(sessionId)}`,
+    });
+  }
+  return call<ChatExport>('session_export', { connectionId, profile, sessionId });
+}
+
 /** Where one board task shows (the Rust `TaskProject`). */
 export interface TaskPlacement {
   taskId: string;

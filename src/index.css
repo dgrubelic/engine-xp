@@ -1204,6 +1204,24 @@ button.xp-plain.chat-approval__option:disabled {
   color: #555;
 }
 
+/* "Working on" (#94): the agent's running board task, with links to the Board. */
+.agent-window__working {
+  margin: 3px 0 0;
+}
+
+.agent-window .agent-window__link {
+  padding: 0;
+  font: inherit;
+  color: #0000ff;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-window button.agent-window__link:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
 .agent-window__bar {
   flex: none;
   display: flex;

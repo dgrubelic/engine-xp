@@ -8,7 +8,10 @@ import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
 import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
+import { showOnBoard } from '../board/boardLinks';
 import { openChatWindow } from '../chat/openChatWindow';
+import { openTaskCount, workingOn } from '../chats/contactMenu';
+import { useBoardPeek } from '../chats/useBoard';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import type { AppProps } from '../types';
@@ -73,6 +76,11 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const closeChangeModel = useCallback(() => setChangingModel(false), []);
   const windowRef = useRef<HTMLDivElement>(null);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
+  // "Working on" (#94): the agent's running board task, from the shared board read (Clippy
+  // keeps it going on the desktop); never a read of its own.
+  const board = useBoardPeek(THIS_MAC);
+  const working = workingOn(board, profile);
+  const taskCount = openTaskCount(board, profile);
 
   /** Opens a chat's menu at a point on screen, or under its row (keyboard). */
   function openRowMenu(chat: Chat, row: HTMLElement, point?: { x: number; y: number }) {
@@ -185,6 +193,27 @@ export function AgentWindow({ windowId, params }: AppProps) {
             {model && model !== '—' ? `${model} · ` : ''}Hermes profile &ldquo;
             {profile}&rdquo;
           </p>
+          {working && (
+            <p className="agent-window__working">
+              Working on: <b>{working.title}</b> · board task {working.id}
+              <br />
+              <button
+                type="button"
+                className="xp-plain agent-window__link"
+                onClick={() => showOnBoard(openApp, { kind: 'task', task: working.id })}
+              >
+                Show task
+              </button>{' '}
+              ·{' '}
+              <button
+                type="button"
+                className="xp-plain agent-window__link"
+                onClick={() => showOnBoard(openApp, { kind: 'agent', agent: profile })}
+              >
+                {`All ${profile}'s tasks (${taskCount})`}
+              </button>
+            </p>
+          )}
         </div>
       </div>
 
