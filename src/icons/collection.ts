@@ -1,19 +1,45 @@
 /**
- * The one lookup for the own folder (#68; #69 adds wallpapers, later sounds or cursors): kind ->
- * its folder in the windows-ui-assets collection -> slots -> file. Data in `own-folder.json`,
- * which Rust reads too (it reads no other name).
+ * The one lookup for the own folders (#68; #69 adds wallpapers; #106 the open format and the
+ * known icon pack). Data in `own-folder.json`, which Rust reads too (it reads no other name):
  *
- * The user may pick the collection's ROOT or one kind's folder (e.g. `Icons/Windows XP`). Slot
- * paths are kept from the root; for a kind-folder pick the kind's folder part comes off, and the
- * other kinds are out of reach. Which one was picked is found by probing known names only (no
- * listing), never above the picked folder.
+ * - `format`: the open slot-name format (sizes, types, the `wallpapers` subfolder);
+ * - `packs`: known icon downloads (the high-resolution pack), slot -> path from its root;
+ * - `kinds`: the windows-ui-assets collection, kind -> its folder -> slots -> file;
+ * - `order` / `exceptions`: which download wins per slot.
+ *
+ * The user may pick a download's ROOT or its icons folder (the collection: one kind's folder,
+ * e.g. `Icons/Windows XP`). Paths are kept from the root; for a folder pick that folder's part
+ * comes off, and the collection's other kinds are out of reach. Rust finds out which by probing
+ * known names only (no listing), never above the picked folder, and says so per folder (`at`).
  */
 import data from './own-folder.json';
 
 export type Kind = keyof typeof data.kinds;
 
-/** Where the pick sits in the collection: its root, or one kind's own folder. */
+/** Where the pick sits in a download: its root, or one kind's own folder. */
 export type PickPoint = 'root' | Kind;
+
+/** A known icon pack (`packs` in the JSON). */
+export type PackId = keyof typeof data.packs;
+
+/** The windows-ui-assets collection (`kinds` in the JSON). */
+export const COLLECTION = 'windows-ui-assets';
+
+/** A known download: an icon pack or the collection. */
+export type DownloadId = PackId | typeof COLLECTION;
+
+/** The open format (#106): slot-name sizes and types, the wallpapers subfolder. */
+export const FORMAT: Readonly<{
+  sizes: readonly number[];
+  types: readonly string[];
+  wallpapers: string;
+  wallpaperTypes: readonly string[];
+}> = data.format;
+
+const PACKS: Readonly<Record<PackId, { folder: string; slots: Record<string, string | null> }>> =
+  data.packs;
+const ORDER = data.order as DownloadId[];
+const EXCEPTIONS: Readonly<Record<string, DownloadId>> = data.exceptions;
 
 const KINDS: Readonly<Record<Kind, { folder: string; slots: Record<string, string | null> }>> =
   data.kinds;
@@ -46,28 +72,43 @@ export function pathAt(kind: Kind, path: string, pick: PickPoint | null): string
   return null;
 }
 
-/** Every mapped file of every kind as seen from `pick`. */
-function namesAt(pick: PickPoint): string[] {
-  return (Object.keys(KINDS) as Kind[]).flatMap((kind) =>
-    Object.values(slotsOf(kind))
-      .filter((p): p is string => p !== null)
-      .map((p) => pathAt(kind, p, pick))
-      .filter((p): p is string => p !== null),
-  );
+/** The known packs, in the JSON's order. */
+export const PACK_IDS = Object.keys(PACKS) as PackId[];
+
+/** A pack's icons folder from its root (`Windows XP Icons`). */
+export function packFolder(pack: PackId): string {
+  return PACKS[pack].folder;
+}
+
+/** A pack's slots with their files from the pack root (null = no fitting file). */
+export function packSlots(pack: PackId): Readonly<Record<string, string | null>> {
+  return PACKS[pack].slots;
+}
+
+/** The slot's icon file in a download, as a path from that download's root, or null. */
+export function downloadPath(download: DownloadId, slot: string): string | null {
+  return download === COLLECTION ? mappedPath('icons', slot) : (packSlots(download)[slot] ?? null);
 }
 
 /**
- * Where the pick sits: `root` when a mapped file is there under its root path, else the kind
- * whose mapped files are there without the kind's folder part, else null (no collection: only
- * slot-name files work). One probe of known names.
+ * The name to read for a download's icon path, given where the pick sits in it (Rust's `at`);
+ * null when that pick can't reach it.
  */
-export async function detectPickPoint(
-  probe: (names: string[]) => Promise<readonly { name: string }[]>,
-): Promise<PickPoint | null> {
-  const points: PickPoint[] = ['root', ...(Object.keys(KINDS) as Kind[])];
-  const byPoint = new Map(points.map((p) => [p, namesAt(p)]));
-  const found = new Set(
-    (await probe([...new Set([...byPoint.values()].flat())])).map((f) => f.name),
-  );
-  return points.find((p) => byPoint.get(p)!.some((name) => found.has(name))) ?? null;
+export function downloadPathAt(
+  download: DownloadId,
+  path: string,
+  at: PickPoint | null,
+): string | null {
+  if (download === COLLECTION) return pathAt('icons', path, at);
+  if (at === 'root') return path;
+  const prefix = `${packFolder(download)}/`;
+  return at === 'icons' && path.startsWith(prefix) && path.length > prefix.length
+    ? path.slice(prefix.length)
+    : null;
+}
+
+/** Which download's file a slot takes first (the JSON's `order`, or the slot's exception). */
+export function downloadOrder(slot: string): DownloadId[] {
+  const first = EXCEPTIONS[slot];
+  return first ? [first, ...ORDER.filter((d) => d !== first)] : [...ORDER];
 }

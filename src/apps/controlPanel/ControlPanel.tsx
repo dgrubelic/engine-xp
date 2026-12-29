@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useWindowManager } from '../../wm/context';
 import { useShowError } from '../../hermes/errorContext';
 import { NoticeError } from '../../hermes/errorText';
+import type { OwnSource } from '../../hermes/ownFolder';
 import { iconUrl } from '../../icons';
 import { ownIcons as appOwnIcons, type OwnIcons } from '../../icons/ownIcons';
 import { AddressBar } from '../explorer/AddressBar';
@@ -72,6 +73,9 @@ export function ControlPanel({
       await store.pick();
       if (store.getState() !== before) await paper.forget();
     });
+  // Remove forgets one folder: its slots fall back per slot to the other folders or ours; the
+  // wallpaper store follows the icons and falls back the same way if its picture went with it.
+  const remove = (source: OwnSource) => void run(() => store.remove(source));
   const reset = () =>
     void run(async () => {
       await store.reset();
@@ -218,6 +222,7 @@ export function ControlPanel({
               state={state}
               wallpaper={paperState}
               onPick={pick}
+              onRemove={remove}
               onReset={reset}
               onChangeBackground={changeBackground}
             />
@@ -239,7 +244,8 @@ function statusText(state: ReturnType<OwnIcons['getState']>): string {
       return 'Icons: Engine XP (your folder could not be read)';
     case 'ready': {
       const found = state.slots.filter((s) => Object.values(s.used).some(Boolean)).length;
-      return `Icons: ${found} of ${state.slots.length} from your folder`;
+      const folders = state.folders.length === 1 ? 'your folder' : 'your folders';
+      return `Icons: ${found} of ${state.slots.length} from ${folders}`;
     }
   }
 }

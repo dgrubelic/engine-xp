@@ -3,7 +3,13 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { HermesError, type HermesFailure } from '../../hermes/bridge';
-import type { OwnFileFound, ownFolder, ownWallpapers } from '../../hermes/ownFolder';
+import type {
+  OwnFileFound,
+  OwnFolderInfo,
+  OwnSource,
+  ownFolder,
+  ownWallpapers,
+} from '../../hermes/ownFolder';
 import { createWallpaper } from '../../shell/wallpaper';
 import { iconUrl, setIconOverride } from '../../icons';
 import { createOwnIcons, OWN_SLOTS, type OwnIcons } from '../../icons/ownIcons';
@@ -43,15 +49,22 @@ function fakeFiles(): typeof ownFolder {
     'notepad-16.png': solidPng(16, [0, 90, 0, 255]),
   };
   return {
-    get: vi.fn(() => Promise.resolve(null)),
-    pick: vi.fn(() => Promise.resolve('/Users/someone/windows-ui-assets')),
+    folders: vi.fn(() => Promise.resolve([])),
+    pick: vi.fn(() => Promise.resolve([COLLECTION_FOLDER])),
     reset: vi.fn(() => Promise.resolve(null)),
-    probe: vi.fn((names: string[]) =>
+    remove: vi.fn(() => Promise.resolve([])),
+    probe: vi.fn((_source: OwnSource, names: string[]) =>
       Promise.resolve(names.filter((n) => n in files).map((name) => ({ name, problem: null }))),
     ),
-    read: vi.fn((name: string) => Promise.resolve(files[name]!)),
+    read: vi.fn((_source: OwnSource, name: string) => Promise.resolve(files[name]!)),
   };
 }
+
+const COLLECTION_FOLDER: OwnFolderInfo = {
+  source: 'windows-ui-assets',
+  path: '/Users/someone/windows-ui-assets',
+  at: 'root',
+};
 
 function Open() {
   const { openApp } = useWindowManager();
@@ -136,12 +149,15 @@ describe('Control Panel', () => {
       within(icons)
         .getAllByRole('listitem')
         .find((li) => li.querySelector('.cpanel__slot-name')?.textContent === name) as HTMLElement;
-    // One file for every size: named once (the .ico has only a 16 px frame here).
-    expect(slot('folder').textContent).toContain('Found: ICON4_1.ico');
+    // One file for every size: named once with its source (the .ico has one 16 px frame).
+    expect(slot('folder').textContent).toContain('Found: ICON4_1.ico (XP collection)');
     expect(slot('folder').dataset.found).toBe('yes');
     // Several files: each named with the sizes it serves.
     expect(slot('notepad').textContent).toContain(
-      'Found: 16:\u00a0notepad-16.png · 24,\u00a032:\u00a0notepad.png',
+      'Found: 16:\u00a0notepad-16.png · 24,\u00a032:\u00a0notepad.png (your file)',
+    );
+    expect(within(icons).getByRole('option').textContent).toBe(
+      'XP icon collection/Users/someone/windows-ui-assets',
     );
     expect(slot('chats').textContent).toContain('Using ours');
     // The preview draws through the one lookup: the folder slot now shows the user's image.
@@ -160,6 +176,80 @@ describe('Control Panel', () => {
     expect(within(icons).getByText('None chosen: Engine XP’s own icons.')).toBeTruthy();
     expect(slot('folder').querySelectorAll('img')[1]?.getAttribute('src')).toBe(ours16);
     expect(within(win).getByRole('status').textContent).toBe('Icons: Engine XP');
+  });
+
+  it('Folders is an XP list box: Remove forgets the selected folder only', async () => {
+    const PACK_FOLDER: OwnFolderInfo = {
+      source: 'marchmountain',
+      path: '/Users/someone/Windows XP High Resolution Icon Pack',
+      at: 'root',
+    };
+    const files = fakeFiles();
+    let saved = [PACK_FOLDER, COLLECTION_FOLDER];
+    files.folders = vi.fn(() => Promise.resolve(saved));
+    files.remove = vi.fn((source: OwnSource) => {
+      saved = saved.filter((f) => f.source !== source);
+      return Promise.resolve(saved);
+    });
+    const store = createOwnIcons(files, testRasterize);
+    await act(() => store.load());
+    const win = renderPanel(store);
+    fireEvent.click(within(win).getByRole('button', { name: 'Appearance and Themes' }));
+    const icons = within(win).getByRole('region', { name: 'Icons and desktop background' });
+    const list = within(icons).getByRole('listbox', { name: 'Folders:' });
+    const options = () => within(list).getAllByRole('option');
+    const remove = within(icons).getByRole('button', { name: 'Remove' });
+    expect(options().map((o) => o.textContent)).toEqual([
+      'High-resolution icon pack/Users/someone/Windows XP High Resolution Icon Pack',
+      'XP icon collection/Users/someone/windows-ui-assets',
+    ]);
+    expect(options()[0]!.getAttribute('title')).toBe(PACK_FOLDER.path);
+    // Greyed until a folder is selected (XP's Delete on the Web tab).
+    expect(options().every((o) => o.getAttribute('aria-selected') === 'false')).toBe(true);
+    expect(remove).toHaveProperty('disabled', true);
+    expect(list.hasAttribute('aria-activedescendant')).toBe(false);
+
+    // Keyboard: Down selects the first row, then the next; Home goes back.
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(list.getAttribute('aria-activedescendant')).toBe(options()[0]!.id);
+    expect(remove).toHaveProperty('disabled', false);
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(options()[1]!.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(list, { key: 'Home' });
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+
+    // Click a row, then Remove: only that folder goes; the others and Reset stay.
+    fireEvent.click(options()[0]!);
+    expect(document.activeElement).toBe(list);
+    await act(async () => {
+      fireEvent.click(remove);
+      await vi.waitFor(() => expect(store.getState().status).toBe('ready'));
+    });
+    expect(files.remove).toHaveBeenCalledExactlyOnceWith('marchmountain');
+    expect(files.reset).not.toHaveBeenCalled();
+    expect(options().map((o) => o.textContent)).toEqual([
+      'XP icon collection/Users/someone/windows-ui-assets',
+    ]);
+    // Nothing selected again: Remove greys out, focus stays in the list.
+    expect(remove).toHaveProperty('disabled', true);
+    expect(document.activeElement).toBe(list);
+    // Removed, not left empty, so the CSS focus rule (:not([aria-activedescendant])) applies.
+    expect(list.hasAttribute('aria-activedescendant')).toBe(false);
+    expect(within(icons).getByRole('button', { name: 'Reset' })).toHaveProperty('disabled', false);
+
+    // Delete in the list removes the selected (last) folder: back to our icons.
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    await act(async () => {
+      fireEvent.keyDown(list, { key: 'Delete' });
+      await vi.waitFor(() => expect(store.getState().status).toBe('off'));
+    });
+    expect(files.remove).toHaveBeenLastCalledWith('windows-ui-assets');
+    expect(within(icons).queryByRole('listbox')).toBeNull();
+    expect(within(icons).getByText('None chosen: Engine XP’s own icons.')).toBeTruthy();
+    expect(document.activeElement).toBe(
+      within(icons).getByRole('button', { name: 'Choose folder…' }),
+    );
   });
 
   it('a picker failure shows the error dialog and keeps our icons', async () => {
@@ -197,7 +287,7 @@ describe('Control Panel', () => {
 
   it('the preview lists the folder wallpapers; the font line says which font is in use', async () => {
     const files = fakeFiles();
-    files.probe = vi.fn((names: string[]) =>
+    files.probe = vi.fn((_source: OwnSource, names: string[]) =>
       Promise.resolve(
         names
           .filter((n) => n === FOLDER_ICO || n === `${DESKTOP}/Bliss.bmp`)
@@ -205,11 +295,18 @@ describe('Control Panel', () => {
       ),
     );
     const store = createOwnIcons(files, testRasterize);
-    const walls = noWallpapers([
-      { name: `${DESKTOP}/Azul.jpg`, problem: null },
-      { name: `${DESKTOP}/Bliss.bmp`, problem: null },
-      { name: `${DESKTOP}/Huge.bmp`, problem: 'too_big' },
-    ]);
+    const walls = noWallpapers();
+    walls.list = vi.fn((_source: OwnSource, dir: string) =>
+      Promise.resolve<OwnFileFound[]>(
+        dir === DESKTOP
+          ? [
+              { name: `${DESKTOP}/Azul.jpg`, problem: null },
+              { name: `${DESKTOP}/Bliss.bmp`, problem: null },
+              { name: `${DESKTOP}/Huge.bmp`, problem: 'too_big' },
+            ]
+          : [],
+      ),
+    );
     const paper = createWallpaper({
       icons: store,
       wallpapers: walls,
@@ -223,7 +320,7 @@ describe('Control Panel', () => {
     expect(row().textContent).toContain('Using ours');
     await act(async () => {
       fireEvent.click(within(icons).getByRole('button', { name: 'Choose folder…' }));
-      await vi.waitFor(() => expect(walls.list).toHaveBeenCalledWith(DESKTOP));
+      await vi.waitFor(() => expect(walls.list).toHaveBeenCalledWith('windows-ui-assets', DESKTOP));
     });
     await vi.waitFor(() => expect(row().dataset.found).toBe('yes'));
     expect(row().textContent).toContain('Found: Bliss.bmp and 1 more');

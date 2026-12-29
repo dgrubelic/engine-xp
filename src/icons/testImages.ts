@@ -99,7 +99,7 @@ export function readPng(png: Uint8Array): { width: number; height: number; rgba:
       width = view.getUint32(at + 8);
       height = view.getUint32(at + 12);
     }
-    if (type === 'IDAT') idat.push(...body);
+    if (type === 'IDAT') for (const b of body) idat.push(b);
     at += 12 + len;
   }
   const raw: number[] = [];
@@ -130,7 +130,12 @@ export function corruptPng(size: number, rgba: Rgba): Uint8Array {
  * A stand-in for the browser's decode + redraw (jsdom has none): refuses a PNG whose chunk CRCs
  * do not match (as browsers do), else scales it to `size` px (nearest pixel) as a data URL.
  */
-export function testRasterize(png: Uint8Array, size: number): Promise<string | null> {
+export function testRasterize(
+  png: Uint8Array,
+  size: number,
+  type: 'image/png' | 'image/svg+xml' = 'image/png',
+): Promise<string | null> {
+  if (type === 'image/svg+xml') return Promise.resolve(svgRasterize(png, size));
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   for (let at = 8; at < png.length;) {
     const len = view.getUint32(at);
@@ -150,6 +155,34 @@ export function testRasterize(png: Uint8Array, size: number): Promise<string | n
     }
   }
   return Promise.resolve(pngDataUrl(encodePng(size, size, out)));
+}
+
+/**
+ * A generated test SVG of one colour (#106): `<svg ... fill="#rrggbb">`. jsdom draws no SVG, so
+ * `svgRasterize` stands in for the browser: a well-formed `<svg>` root gives a solid PNG of its
+ * `fill`, anything else is broken (null).
+ */
+export function solidSvg([r, g, b]: Rgba, extra = ''): Uint8Array {
+  const hex = [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return new TextEncoder().encode(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#${hex}">${extra}<rect width="16" height="16"/></svg>`,
+  );
+}
+
+function svgRasterize(bytes: Uint8Array, size: number): string | null {
+  const text = new TextDecoder().decode(bytes);
+  if (!/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/.test(text) || !text.trimEnd().endsWith('</svg>')) {
+    return null;
+  }
+  const fill = /fill="#([0-9a-f]{6})"/.exec(text)?.[1];
+  if (!fill) return null;
+  const rgba: Rgba = [
+    parseInt(fill.slice(0, 2), 16),
+    parseInt(fill.slice(2, 4), 16),
+    parseInt(fill.slice(4, 6), 16),
+    255,
+  ];
+  return pngDataUrl(solidPng(size, rgba));
 }
 
 /** RGBA of one pixel. */

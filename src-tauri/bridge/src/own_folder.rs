@@ -1,24 +1,29 @@
-//! The user's own folder (#68): a folder on their Mac with XP's icons and wallpapers (#69).
-//! Engine XP never ships, downloads or writes these files; it only reads known file names from
-//! the one folder the user picked.
+//! The user's own folders (#68, #106): folders on their Mac with icons and wallpapers (#69):
+//! a self-made set named after our slots, or a known download (the high-resolution icon pack,
+//! the windows-ui-assets collection). Engine XP never ships, downloads or writes these files;
+//! it only reads known file names from the folders the user picked (at most one per source,
+//! [`Source`]: a new pick of the same source replaces the old one).
 //!
 //! Rules (security, reviewed by hamon-cto):
-//! - The folder comes only from the native folder picker (the app, not the web view, opens it)
+//! - A folder comes only from the native folder picker (the app, not the web view, opens it)
 //!   and is saved as a path in `own-folder.json` in the app's config folder. Nothing else.
-//! - Only [`known`] names are read: the slot paths in `src/icons/own-folder.json` (kind ->
-//!   its folder in the windows-ui-assets collection -> slots, paths from the collection root),
-//!   each also without its kind's folder part (the user may pick the root or that folder; the UI
-//!   finds out which by probing these same names), plus `<slot>[-16|-24|-32].png|.ico` for icon
-//!   slots, plus (#69) for a kind with a `list` of file types (wallpapers): any file of those
-//!   types lying DIRECTLY in that kind's folder (`<folder>/<file>`, or `<file>` only when the
-//!   pick IS that folder, found like the UI's `detectPickPoint`, [`pick_point`]). A name is
-//!   never a path from outside: anything else is refused before the disk is touched.
+//! - Only [`known`] names are read, from `src/icons/own-folder.json`: the open format's
+//!   slot-name files `<slot>[-16|-24|-32|-48].svg|.png|.ico` (`format`); each known download's
+//!   table (`packs`, and `kinds` = the collection: kind -> its folder -> slots, paths from the
+//!   download's root), each path also without its folder part (the user may pick the root or
+//!   that folder; [`pack_point`] / [`pick_point`] find out which by probing these same names);
+//!   for a kind with a `list` of file types (the collection's wallpapers, #69) any file of
+//!   those types lying DIRECTLY in that kind's folder (`<folder>/<file>`, or `<file>` only when
+//!   the pick IS that folder); and (#106) pictures lying directly in the pick's `wallpapers/`
+//!   subfolder. A name is never a path from outside: anything else is refused before the disk
+//!   is touched. Icons are only ever probed by name; the icon folder is never listed.
 //! - The resolved file must lie inside the resolved folder: `..` and symlinks that lead out are
 //!   refused (links that stay inside are fine). The final open uses `O_NOFOLLOW` (a link swapped
 //!   in after the check fails) and `O_NONBLOCK` (a FIFO can't hang the read); then it must be a
 //!   regular file no bigger than its kind's cap ([`max_bytes`]).
-//! - Only a listing kind's own folder is ever listed ([`list`]), and only names that pass
-//!   [`known`] come back; any other missing name is just missing.
+//! - Only a listing kind's own folder and the `wallpapers/` subfolder are ever listed
+//!   ([`list`]), one level, and only names that pass [`known`] come back; any other missing
+//!   name is just missing.
 //! - The one file outside the folder (#69): the picture the user chose with Display Properties'
 //!   Browse... (the native file picker, opened by the app). It stays pending in memory until the
 //!   user presses OK/Apply on it ([`OwnFolder::commit_picture`]); only then is its path saved,
@@ -34,8 +39,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// Largest icon file read (XP's .ico files are ~25 KB; slot PNGs are small too).
-pub const ICON_MAX_BYTES: u64 = 512 * 1024;
+/// Largest icon file read, SVG included (#106): XP's .ico files are ~25 KB, the
+/// high-resolution pack's 1024 px PNGs reach 855 KB.
+pub const ICON_MAX_BYTES: u64 = 1024 * 1024;
 
 /// Largest wallpaper read (#69), also for the Browse... picture. XP's Bliss.bmp is 1.4 MB
 /// (800x600, 24 bit); an uncompressed 24-bit BMP at 4K (3840x2160) is ~24.9 MB, the biggest
@@ -52,9 +58,13 @@ const MAPPING_JSON: &str = include_str!("../../../src/icons/own-folder.json");
 const ICONS: &str = "icons";
 /// The kind whose files are wallpapers (bigger cap).
 const WALLPAPERS: &str = "wallpapers";
-/// Sizes a slot-name file may name (`folder-16.png`); none = any size.
-const SLOT_SIZES: [&str; 4] = ["", "-16", "-24", "-32"];
-const SLOT_TYPES: [&str; 2] = [".png", ".ico"];
+/// The source of a folder that is no known download: a self-made set (slot-name files and
+/// `wallpapers/` only).
+pub const OWN: &str = "own";
+/// The source id of the windows-ui-assets collection (the mapping's `kinds`).
+pub const COLLECTION: &str = "windows-ui-assets";
+/// At most this many folders are kept (one per source: own, the pack, the collection).
+const FOLDERS_MAX: usize = 3;
 /// File types Display Properties' Browse... takes (XP's "Background Files" minus .dib/.htm).
 pub const PICTURE_TYPES: [&str; 5] = ["bmp", "gif", "jpg", "jpeg", "png"];
 
@@ -68,8 +78,31 @@ struct Kind {
     list: Vec<String>,
 }
 
+/// The open format (#106): slot-name file sizes and types, the wallpapers subfolder.
+#[derive(Deserialize, Default)]
+struct Format {
+    sizes: Vec<u32>,
+    types: Vec<String>,
+    wallpapers: String,
+    #[serde(rename = "wallpaperTypes")]
+    wallpaper_types: Vec<String>,
+}
+
+/// A known icon download (#106): its icons folder and its slot table (paths from its root).
 #[derive(Deserialize)]
+struct Pack {
+    folder: String,
+    slots: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Deserialize, Default)]
 struct Mapping {
+    #[serde(default)]
+    format: Format,
+    #[serde(default)]
+    order: Vec<String>,
+    #[serde(default)]
+    packs: BTreeMap<String, Pack>,
     kinds: BTreeMap<String, Kind>,
 }
 
@@ -85,10 +118,16 @@ fn mapping() -> &'static Mapping {
     static MAPPING: OnceLock<Mapping> = OnceLock::new();
     MAPPING.get_or_init(|| {
         // The JSON is part of the build; a broken file fails the tests, never a user.
-        serde_json::from_str(MAPPING_JSON).unwrap_or(Mapping {
-            kinds: BTreeMap::new(),
-        })
+        serde_json::from_str(MAPPING_JSON).unwrap_or_default()
     })
+}
+
+/// A pack's mapped paths (plain, safe, slot names only).
+fn pack_paths(pack: &'static Pack) -> impl Iterator<Item = &'static str> {
+    pack.slots
+        .iter()
+        .filter(|(slot, _)| is_slot_name(slot))
+        .filter_map(|(_, path)| path.as_deref().filter(|p| is_safe_relative(p)))
 }
 
 /// Every fixed name that may be read from the folder, with its kind.
@@ -108,16 +147,43 @@ fn known_names() -> &'static BTreeMap<String, String> {
                     }
                 }
                 if kind == ICONS {
-                    for size in SLOT_SIZES {
-                        for ext in SLOT_TYPES {
-                            names.insert(format!("{slot}{size}{ext}"), kind.clone());
+                    let format = &mapping().format;
+                    let sizes = std::iter::once(String::new())
+                        .chain(format.sizes.iter().map(|size| format!("-{size}")));
+                    for size in sizes {
+                        for ext in &format.types {
+                            names.insert(format!("{slot}{size}.{ext}"), kind.clone());
                         }
                     }
                 }
             }
         }
+        // The known downloads' tables (#106): icons, full and as seen from their icons folder.
+        for pack in mapping().packs.values() {
+            for path in pack_paths(pack) {
+                if let Some(short) = inside_kind_folder(&pack.folder, path) {
+                    names.insert(path.to_string(), ICONS.to_string());
+                    names.insert(short.to_string(), ICONS.to_string());
+                }
+            }
+        }
         names
     })
+}
+
+/// A picture lying directly in the pick's `wallpapers/` subfolder (#106), any pick.
+fn own_wallpaper(name: &str) -> bool {
+    let format = &mapping().format;
+    if format.wallpapers.is_empty() {
+        return false;
+    }
+    name.strip_prefix(format.wallpapers.as_str())
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|file| {
+            !file.contains('/')
+                && file.len() <= 120
+                && file_type(file).is_some_and(|t| format.wallpaper_types.contains(&t))
+        })
 }
 
 /// The file type of a plain file name (`Bliss.bmp` -> `bmp`), lowercase.
@@ -132,6 +198,9 @@ fn file_type(file: &str) -> Option<String> {
 fn listed_kind(name: &str) -> Option<&'static str> {
     if !is_safe_relative(name) {
         return None;
+    }
+    if own_wallpaper(name) {
+        return Some(WALLPAPERS);
     }
     mapping().kinds.iter().find_map(|(kind, k)| {
         if k.list.is_empty() {
@@ -168,6 +237,76 @@ fn pick_point(root: &Path) -> Option<&'static str> {
             .any(present)
             .then_some(kind.as_str())
     })
+}
+
+/// How many of a pack's own file names must be present before a folder counts as that pack:
+/// a self-made set holding one or two pack files copied without renaming (`Back.png`) stays
+/// an own set (#106 QA).
+pub const PACK_MIN_NAMES: usize = 3;
+
+/// Where `root` sits in a known icon pack (#106): `(pack id, "root")` when at least
+/// [`PACK_MIN_NAMES`] mapped files lie there under their root path, `(pack id, "icons")` when
+/// that many lie there without the pack's icons folder part. Only mapped names are looked at
+/// (no listing).
+fn pack_point(root: &Path) -> Option<(&'static str, &'static str)> {
+    let present = |name: &&str| root.join(name).symlink_metadata().is_ok();
+    mapping().packs.iter().find_map(|(id, pack)| {
+        if pack_paths(pack).filter(present).count() >= PACK_MIN_NAMES {
+            return Some((id.as_str(), "root"));
+        }
+        let found = pack_paths(pack)
+            .filter_map(|p| inside_kind_folder(&pack.folder, p))
+            // `Desktop.png` would find a self-made `desktop.png` on the Mac's case-insensitive
+            // disk: such names never tell a pack apart from an own set.
+            .filter(|short| !like_slot_file(short))
+            .filter(present)
+            .count();
+        (found >= PACK_MIN_NAMES).then_some((id.as_str(), ICONS))
+    })
+}
+
+/// True if `name`, ignoring case, is a slot-name file (`Desktop.png` ~ `desktop.png`).
+fn like_slot_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let stem = lower
+        .rsplit_once('.')
+        .map_or(lower.as_str(), |(stem, _)| stem);
+    mapping()
+        .kinds
+        .get(ICONS)
+        .is_some_and(|icons| icons.slots.contains_key(stem))
+}
+
+/// One picked folder: which source it is (found by probing known names) and where the pick
+/// sits in it (`root`, or a kind's folder: `icons`, `wallpapers`; none for an own set).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Folder {
+    pub source: String,
+    pub path: PathBuf,
+    pub at: Option<String>,
+}
+
+/// The source of a folder: a known pack, the collection, or an own set.
+fn detect(root: &Path) -> (&'static str, Option<&'static str>) {
+    if let Some((id, at)) = pack_point(root) {
+        return (id, Some(at));
+    }
+    match pick_point(root) {
+        Some(at) => (COLLECTION, Some(at)),
+        None => (OWN, None),
+    }
+}
+
+/// Sort rank of a source: own first, then the mapping's `order`.
+fn source_rank(source: &str) -> usize {
+    if source == OWN {
+        return 0;
+    }
+    let order = &mapping().order;
+    order
+        .iter()
+        .position(|s| s == source)
+        .map_or(order.len() + 1, |i| i + 1)
 }
 
 /// A bare listed file (`Ripple.jpg`, no folder part) counts only when the pick IS its kind's
@@ -322,7 +461,9 @@ pub fn probe(root: &Path, names: &[String]) -> Vec<Found> {
 /// Any other `dir` lists nothing. Each name is checked like a read ([`open_known`]), so a file
 /// that would be refused comes back with its problem; names are sorted, at most [`LIST_MAX`].
 pub fn list(root: &Path, dir: &str) -> Vec<Found> {
+    let own_dir = &mapping().format.wallpapers;
     let listing = dir.is_empty()
+        || (!own_dir.is_empty() && dir == own_dir)
         || mapping()
             .kinds
             .values()
@@ -421,14 +562,19 @@ fn read_capped(file: File, len: u64, cap: u64) -> Result<Vec<u8>, Problem> {
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Saved {
+    /// The picked folders (#106), at most one per source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<PathBuf>,
+    /// The one folder of #68/#69 (read only: an older save becomes `folders`).
+    #[serde(default, skip_serializing)]
     folder: Option<PathBuf>,
     /// The Browse... picture (#69), if the user chose one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     picture: Option<PathBuf>,
 }
 
-/// The chosen folder and Browse... picture, saved in `own-folder.json` (paths only), plus the
-/// Browse... picture still waiting for OK/Apply (memory only, gone after a restart).
+/// The chosen folders and Browse... picture, saved in `own-folder.json` (paths only), plus
+/// the Browse... picture still waiting for OK/Apply (memory only, gone after a restart).
 pub struct OwnFolder {
     file: PathBuf,
     saved: Mutex<Saved>,
@@ -449,8 +595,16 @@ impl OwnFolder {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        let mut folders: Vec<PathBuf> = if saved.folders.is_empty() {
+            saved.folder.into_iter().collect()
+        } else {
+            saved.folders
+        };
+        folders.retain(|p| p.is_absolute());
+        folders.truncate(FOLDERS_MAX);
         let saved = Saved {
-            folder: saved.folder.filter(|p| p.is_absolute()),
+            folders,
+            folder: None,
             picture: saved.picture.filter(|p| p.is_absolute()),
         };
         Self {
@@ -460,12 +614,41 @@ impl OwnFolder {
         }
     }
 
-    pub fn get(&self) -> Option<PathBuf> {
-        self.lock().folder.clone()
+    /// The picked folders with their sources, own set first, then the mapping's `order`. If
+    /// two saved folders turn out to be the same source, the later pick wins.
+    pub fn folders(&self) -> Vec<Folder> {
+        let paths = self.lock().folders.clone();
+        let mut folders: Vec<Folder> = Vec::new();
+        for path in paths {
+            let (source, at) = detect(&path);
+            folders.retain(|f| f.source != source);
+            folders.push(Folder {
+                source: source.to_string(),
+                path,
+                at: at.map(str::to_string),
+            });
+        }
+        folders.sort_by_key(|f| source_rank(&f.source));
+        folders
     }
 
-    /// The user picked `folder` (from the folder picker). Must be an existing folder.
-    pub fn set(&self, folder: &Path) -> Result<PathBuf, HermesError> {
+    /// The folder picked for `source`, if any.
+    fn root_of(&self, source: &str) -> Option<PathBuf> {
+        self.folders()
+            .into_iter()
+            .find(|f| f.source == source)
+            .map(|f| f.path)
+    }
+
+    /// The most recently picked folder (the picker opens there).
+    pub fn last(&self) -> Option<PathBuf> {
+        self.lock().folders.last().cloned()
+    }
+
+    /// The user picked `folder` (from the folder picker). Must be an existing folder. It
+    /// replaces the folder of the same source (and the same folder picked again); the others
+    /// stay. Returns the folders now in use.
+    pub fn set(&self, folder: &Path) -> Result<Vec<Folder>, HermesError> {
         let command = "choose folder";
         if !folder.is_absolute() {
             return Err(file_error(
@@ -481,16 +664,43 @@ impl OwnFolder {
                 format!("{} is not a folder", real.display()),
             ));
         }
+        let (source, _) = detect(&real);
+        let mut folders: Vec<PathBuf> = self
+            .folders()
+            .into_iter()
+            .filter(|f| f.source != source && f.path != real)
+            .map(|f| f.path)
+            .collect();
+        folders.push(real);
         let picture = self.lock().picture.clone();
         self.save(Saved {
-            folder: Some(real.clone()),
+            folders,
+            folder: None,
             picture,
         })?;
-        Ok(real)
+        Ok(self.folders())
     }
 
-    /// Reset: back to Engine XP's own look (icons and wallpaper): the folder and the Browse...
-    /// picture (saved or pending) are all forgotten.
+    /// Remove: forget the folder of `source` only; the other folders and the Browse... picture
+    /// stay. Nothing to forget is fine. Returns the folders now in use.
+    pub fn remove(&self, source: &str) -> Result<Vec<Folder>, HermesError> {
+        let folders: Vec<PathBuf> = self
+            .folders()
+            .into_iter()
+            .filter(|f| f.source != source)
+            .map(|f| f.path)
+            .collect();
+        let picture = self.lock().picture.clone();
+        self.save(Saved {
+            folders,
+            folder: None,
+            picture,
+        })?;
+        Ok(self.folders())
+    }
+
+    /// Reset: back to Engine XP's own look (icons and wallpaper): every folder and the
+    /// Browse... picture (saved or pending) are all forgotten.
     pub fn clear(&self) -> Result<(), HermesError> {
         *self.lock_pending() = None;
         self.save(Saved::default())
@@ -530,9 +740,10 @@ impl OwnFolder {
                 format!("{}: {}", path.display(), problem_text(&problem)),
             ));
         }
-        let folder = self.lock().folder.clone();
+        let folders = self.lock().folders.clone();
         self.save(Saved {
-            folder,
+            folders,
+            folder: None,
             picture: Some(path.clone()),
         })?;
         *self.lock_pending() = None;
@@ -557,9 +768,9 @@ impl OwnFolder {
         read_capped(file, len, WALLPAPER_MAX_BYTES)
     }
 
-    /// [`list`] in the chosen folder (nothing without one).
-    pub fn list(&self, dir: &str) -> Vec<Found> {
-        match self.get() {
+    /// [`list`] in the folder of `source` (nothing without one).
+    pub fn list(&self, source: &str, dir: &str) -> Vec<Found> {
+        match self.root_of(source) {
             Some(root) => list(&root, dir),
             None => Vec::new(),
         }
@@ -583,17 +794,17 @@ impl OwnFolder {
         Ok(())
     }
 
-    /// [`probe`] in the chosen folder (nothing found without one).
-    pub fn probe(&self, names: &[String]) -> Vec<Found> {
-        match self.get() {
+    /// [`probe`] in the folder of `source` (nothing found without one).
+    pub fn probe(&self, source: &str, names: &[String]) -> Vec<Found> {
+        match self.root_of(source) {
             Some(root) => probe(&root, names),
             None => Vec::new(),
         }
     }
 
-    /// [`read_known`] in the chosen folder.
-    pub fn read(&self, name: &str) -> Result<Vec<u8>, Problem> {
-        let root = self.get().ok_or(Problem::NoFolder)?;
+    /// [`read_known`] in the folder of `source`.
+    pub fn read(&self, source: &str, name: &str) -> Result<Vec<u8>, Problem> {
+        let root = self.root_of(source).ok_or(Problem::NoFolder)?;
         read_known(&root, name)
     }
 
@@ -663,14 +874,22 @@ mod tests {
             "nav-back-24.png",
             "go-32.png",
             "views.ico",
+            // #106: 48 px and SVG.
+            "folder-48.png",
+            "folder.svg",
+            "nav-refresh-48.svg",
+            "chats-16.svg",
         ] {
             assert!(known(name), "{name}");
+            assert_eq!(max_bytes(name), ICON_MAX_BYTES, "{name}");
         }
         for name in [
             "notes.txt",
-            "folder-48.png",
-            "folder.svg",
+            "folder-64.png",
+            "folder-48.gif",
+            "folder.svgz",
             "Folder.png",
+            "made-up.svg",
             "../folder.png",
             "/folder.png",
             "Icons/Windows XP/ico/shell32.dll/ICON3_1.ico",
@@ -847,24 +1066,41 @@ mod tests {
         let (root, _) = folder("own-saved");
         let file = root.parent().unwrap().join("cfg/own-folder.json");
         let own = OwnFolder::load(file.clone());
-        assert_eq!(own.get(), None);
-        assert!(own.probe(&["nav-back.png".into()]).is_empty());
-        assert_eq!(own.read("nav-back.png"), Err(Problem::NoFolder));
+        assert_eq!(own.folders(), []);
+        assert!(own.probe(COLLECTION, &["nav-back.png".into()]).is_empty());
+        assert_eq!(own.read(COLLECTION, "nav-back.png"), Err(Problem::NoFolder));
         assert!(own.set(Path::new("relative")).is_err());
         assert!(own.set(&root.join("nav-back.png")).is_err());
-        assert_eq!(own.set(&root).unwrap(), root);
+        let collection = Folder {
+            source: COLLECTION.into(),
+            path: root.clone(),
+            at: Some("root".into()),
+        };
+        assert_eq!(own.set(&root).unwrap(), std::slice::from_ref(&collection));
         let saved: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(saved, serde_json::json!({ "folder": root }));
-        assert_eq!(OwnFolder::load(file.clone()).get(), Some(root.clone()));
-        assert_eq!(own.read("nav-back.png").unwrap(), b"made-up png");
+        assert_eq!(saved, serde_json::json!({ "folders": [root] }));
+        assert_eq!(OwnFolder::load(file.clone()).folders(), [collection]);
+        assert_eq!(
+            own.read(COLLECTION, "nav-back.png").unwrap(),
+            b"made-up png"
+        );
+        // Another source's name finds nothing.
+        assert_eq!(own.read(OWN, "nav-back.png"), Err(Problem::NoFolder));
         own.clear().unwrap();
-        assert_eq!(OwnFolder::load(file.clone()).get(), None);
+        assert_eq!(OwnFolder::load(file.clone()).folders(), []);
         // A broken or relative saved value = no folder.
         fs::write(&file, "{ not json").unwrap();
-        assert_eq!(OwnFolder::load(file.clone()).get(), None);
-        fs::write(&file, r#"{"folder":"assets"}"#).unwrap();
-        assert_eq!(OwnFolder::load(file).get(), None);
+        assert_eq!(OwnFolder::load(file.clone()).folders(), []);
+        fs::write(&file, r#"{"folders":["assets"]}"#).unwrap();
+        assert_eq!(OwnFolder::load(file.clone()).folders(), []);
+        // The one folder saved by #68/#69 still loads.
+        fs::write(
+            &file,
+            serde_json::json!({ "folder": root }).to_string().as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(OwnFolder::load(file).folders().len(), 1);
         // Nothing was written into the user's folder.
         let mut names: Vec<_> = fs::read_dir(&root)
             .unwrap()
@@ -1027,11 +1263,17 @@ mod tests {
         assert_eq!(own.read_picture(true), Err(Problem::Missing));
         let saved: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(saved, serde_json::json!({ "folder": root, "picture": far }));
+        assert_eq!(
+            saved,
+            serde_json::json!({ "folders": [root], "picture": far })
+        );
         // Kept over a restart and over a new folder pick.
         let again = OwnFolder::load(file.clone());
         assert_eq!(again.picture().as_deref(), Some("Far.jpg"));
-        again.set(&root.join(DESKTOP)).unwrap();
+        // The Desktop folder is the collection again: it replaces the root pick.
+        let folders = again.set(&root.join(DESKTOP)).unwrap();
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].at.as_deref(), Some(WALLPAPERS));
         assert_eq!(again.picture().as_deref(), Some("Far.jpg"));
         // A picture swapped for a FIFO later is refused, not hung on.
         fs::remove_file(&far).unwrap();
@@ -1042,7 +1284,7 @@ mod tests {
         // Reset forgets both.
         again.clear().unwrap();
         let after = OwnFolder::load(file);
-        assert_eq!((after.get(), after.picture()), (None, None));
+        assert_eq!((after.folders(), after.picture()), (vec![], None));
     }
 
     #[test]
@@ -1077,7 +1319,7 @@ mod tests {
         assert_eq!(again.read_picture(false).unwrap(), b"made-up beach");
         let restarted = OwnFolder::load(file.clone());
         assert_eq!(restarted.picture().as_deref(), Some("Beach.jpg"));
-        assert_eq!(restarted.get().as_deref(), Some(root.as_path()));
+        assert_eq!(restarted.last().as_deref(), Some(root.as_path()));
 
         // A pending picture that went away before OK is refused; the saved one stays.
         let gone = outside.join("Gone.jpg");
@@ -1125,5 +1367,253 @@ mod tests {
             read_known(&root, &format!("{DESKTOP}/Moon flower.jpg")).unwrap(),
             b"made-up jpg"
         );
+    }
+
+    const PACK: &str = "marchmountain";
+    const PACK_BACK: &str = "Windows XP Icons/Back.png";
+
+    /// A made-up icon pack laid out like the high-resolution pack (names only, made-up bytes),
+    /// in a folder whose path has spaces.
+    fn pack(name: &str) -> PathBuf {
+        let base = fs::canonicalize(tmp(name)).unwrap();
+        let root = base.join("Windows XP High Resolution Icon Pack");
+        fs::create_dir_all(root.join("Windows XP Icons")).unwrap();
+        fs::create_dir_all(root.join("Whistler Icons")).unwrap();
+        fs::write(root.join(PACK_BACK), b"made-up back").unwrap();
+        fs::write(
+            root.join("Windows XP Icons/Folder Closed.png"),
+            b"made-up folder",
+        )
+        .unwrap();
+        fs::write(root.join("Windows XP Icons/Up.png"), b"made-up up").unwrap();
+        fs::write(
+            root.join("Windows XP Icons/Task Manager.png"),
+            b"never read",
+        )
+        .unwrap();
+        fs::write(
+            root.join("Whistler Icons/Whistler - Back.png"),
+            b"never read",
+        )
+        .unwrap();
+        root
+    }
+
+    #[test]
+    fn the_pack_table_is_known_from_its_root_and_its_icons_folder() {
+        let mapping: Mapping = serde_json::from_str(MAPPING_JSON).unwrap();
+        assert_eq!(mapping.order, [PACK, COLLECTION]);
+        let table = &mapping.packs[PACK];
+        assert_eq!(table.folder, "Windows XP Icons");
+        // The pack's slots are the icon slots (none extra), each a plain path in its folder.
+        let slots: Vec<_> = mapping.kinds[ICONS].slots.keys().collect();
+        assert_eq!(table.slots.keys().collect::<Vec<_>>(), slots);
+        for path in table.slots.values().flatten() {
+            assert!(is_safe_relative(path), "{path}");
+            assert!(known(path), "{path}");
+            let short = inside_kind_folder(&table.folder, path).expect(path);
+            assert!(known(short), "{short}");
+            assert_eq!(max_bytes(path), ICON_MAX_BYTES);
+        }
+        assert_eq!(
+            table.slots["chats"].as_deref(),
+            Some("Windows XP Icons/MSN Messenger.png")
+        );
+        assert_eq!(
+            table.slots["board"].as_deref(),
+            Some("Windows XP Icons/Checklist.png")
+        );
+        // Kept free for later windows; the Windows flag stays ours.
+        for name in [
+            "Windows XP Icons/Task Manager.png",
+            "Windows XP Icons/Scheduled Tasks.png",
+            "Windows XP Icons/Windows Update.png",
+            "Task Manager.png",
+            "Whistler Icons/Whistler - Back.png",
+            "Icon Pack.png",
+        ] {
+            assert!(!known(name), "{name}");
+        }
+        assert_eq!(table.slots["start"], None);
+    }
+
+    #[test]
+    fn a_pack_is_found_at_its_root_or_icons_folder_never_from_slot_files() {
+        let root = pack("own-pack-find");
+        assert_eq!(pack_point(&root), Some((PACK, "root")));
+        assert_eq!(detect(&root), (PACK, Some("root")));
+        let icons = root.join("Windows XP Icons");
+        assert_eq!(detect(&icons), (PACK, Some(ICONS)));
+        assert_eq!(read_known(&root, PACK_BACK).unwrap(), b"made-up back");
+        assert_eq!(read_known(&icons, "Back.png").unwrap(), b"made-up back");
+        assert_eq!(
+            read_known(&icons, "Task Manager.png"),
+            Err(Problem::NotKnown)
+        );
+        // A self-made set whose slot files look like pack names on a case-insensitive disk
+        // (`desktop.png` ~ `Desktop.png`) is an own set, not the pack.
+        let base = fs::canonicalize(tmp("own-pack-flat")).unwrap();
+        let flat = base.join("My icons");
+        fs::create_dir_all(&flat).unwrap();
+        for name in [
+            "Desktop.png",
+            "Notepad.png",
+            "Go.png",
+            "Power.png",
+            "desktop.png",
+        ] {
+            fs::write(flat.join(name), b"made-up").unwrap();
+        }
+        assert_eq!(detect(&flat), (OWN, None));
+        // A self-made set with a few pack files copied in unrenamed (QA): fewer than
+        // PACK_MIN_NAMES distinctive pack names = still an own set.
+        let copied = base.join("My copied icons");
+        fs::create_dir_all(copied.join("Windows XP Icons")).unwrap();
+        fs::write(copied.join("folder.png"), b"made-up").unwrap();
+        fs::write(copied.join("Back.png"), b"made-up").unwrap();
+        assert_eq!(detect(&copied), (OWN, None));
+        fs::write(copied.join("Forward.png"), b"made-up").unwrap();
+        fs::write(copied.join(PACK_BACK), b"made-up").unwrap();
+        assert_eq!(PACK_MIN_NAMES, 3);
+        assert_eq!(detect(&copied), (OWN, None));
+        // The third distinctive name makes it the pack.
+        fs::write(copied.join("Up.png"), b"made-up").unwrap();
+        assert_eq!(detect(&copied), (PACK, Some(ICONS)));
+        // The collection is still the collection.
+        let (collection, _) = folder("own-pack-coll");
+        assert_eq!(detect(&collection), (COLLECTION, Some("root")));
+    }
+
+    #[test]
+    fn one_folder_per_source_a_new_pick_of_the_same_source_replaces_it() {
+        let packed = pack("own-multi-pack");
+        let (collection, _) = folder("own-multi-coll");
+        let base = fs::canonicalize(tmp("own-multi-flat")).unwrap();
+        let flat = base.join("My own set");
+        fs::create_dir_all(&flat).unwrap();
+        fs::write(flat.join("folder-16.svg"), b"<svg/>").unwrap();
+        let file = base.join("cfg/own-folder.json");
+        let own = OwnFolder::load(file.clone());
+
+        own.set(&collection).unwrap();
+        own.set(&packed).unwrap();
+        let folders = own.set(&flat).unwrap();
+        let sources: Vec<_> = folders.iter().map(|f| f.source.as_str()).collect();
+        // Own set first, then the mapping's order.
+        assert_eq!(sources, [OWN, PACK, COLLECTION]);
+        assert_eq!(own.read(OWN, "folder-16.svg").unwrap(), b"<svg/>");
+        assert_eq!(own.read(PACK, PACK_BACK).unwrap(), b"made-up back");
+        assert_eq!(own.read(COLLECTION, FOLDER_ICO).unwrap(), b"made-up ico");
+        // Each source reads only its own folder.
+        assert_eq!(own.read(OWN, PACK_BACK), Err(Problem::Missing));
+
+        // The pack's icons folder is the same source: it replaces the pack root.
+        let folders = own.set(&packed.join("Windows XP Icons")).unwrap();
+        assert_eq!(folders.len(), 3);
+        let pack_folder = folders.iter().find(|f| f.source == PACK).unwrap();
+        assert_eq!(pack_folder.at.as_deref(), Some(ICONS));
+        assert_eq!(own.read(PACK, "Back.png").unwrap(), b"made-up back");
+        // Kept over a restart.
+        assert_eq!(OwnFolder::load(file.clone()).folders(), folders);
+
+        // Remove forgets only that source (also after a restart); the picture stays.
+        let picture = base.join("Hill.jpg");
+        fs::write(&picture, b"made-up jpg").unwrap();
+        own.set_picture(&picture).unwrap();
+        let left = own.remove(PACK).unwrap();
+        let sources: Vec<_> = left.iter().map(|f| f.source.as_str()).collect();
+        assert_eq!(sources, [OWN, COLLECTION]);
+        assert_eq!(own.read(PACK, "Back.png"), Err(Problem::NoFolder));
+        assert_eq!(own.read(OWN, "folder-16.svg").unwrap(), b"<svg/>");
+        let reloaded = OwnFolder::load(file.clone());
+        assert_eq!(reloaded.folders(), left);
+        assert_eq!(reloaded.picture().as_deref(), Some("Hill.jpg"));
+        // Removing a source with no folder changes nothing.
+        assert_eq!(own.remove(PACK).unwrap(), left);
+
+        // Reset forgets all of them.
+        own.clear().unwrap();
+        assert_eq!(OwnFolder::load(file).folders(), []);
+    }
+
+    #[test]
+    fn the_wallpapers_subfolder_lists_pictures_only_one_level_inside_the_pick() {
+        let base = fs::canonicalize(tmp("own-wall-sub")).unwrap();
+        let root = base.join("My own set");
+        let walls = root.join("wallpapers");
+        fs::create_dir_all(walls.join("Older ones")).unwrap();
+        fs::write(walls.join("Green hill.jpg"), b"made-up jpg").unwrap();
+        fs::write(walls.join("Sky.PNG"), b"made-up png").unwrap();
+        fs::write(walls.join("Old.bmp"), b"BM made-up").unwrap();
+        fs::write(walls.join("Tiny.jpeg"), b"made-up jpeg").unwrap();
+        fs::write(walls.join("Moving.gif"), b"gif is not listed").unwrap();
+        fs::write(walls.join("notes.txt"), b"not a picture").unwrap();
+        fs::write(walls.join(".hidden.jpg"), b"hidden").unwrap();
+        fs::write(walls.join("Older ones/Deep.jpg"), b"too deep").unwrap();
+        fs::write(
+            root.join("Top level.jpg"),
+            b"top-level pictures are no wallpapers",
+        )
+        .unwrap();
+        let outside = base.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("Far.jpg"), b"made-up far").unwrap();
+        symlink(outside.join("Far.jpg"), walls.join("Link out.jpg")).unwrap();
+
+        let names = |found: Vec<Found>| -> Vec<(String, Option<Problem>)> {
+            found.into_iter().map(|f| (f.name, f.problem)).collect()
+        };
+        assert_eq!(
+            names(list(&root, "wallpapers")),
+            [
+                ("wallpapers/Green hill.jpg".to_string(), None),
+                (
+                    "wallpapers/Link out.jpg".to_string(),
+                    Some(Problem::Outside)
+                ),
+                ("wallpapers/Old.bmp".to_string(), None),
+                ("wallpapers/Sky.PNG".to_string(), None),
+                ("wallpapers/Tiny.jpeg".to_string(), None),
+            ]
+        );
+        assert_eq!(
+            read_known(&root, "wallpapers/Green hill.jpg").unwrap(),
+            b"made-up jpg"
+        );
+        assert_eq!(max_bytes("wallpapers/Old.bmp"), WALLPAPER_MAX_BYTES);
+        for name in [
+            "Top level.jpg",
+            "wallpapers/Older ones/Deep.jpg",
+            "wallpapers/Moving.gif",
+            "wallpapers/notes.txt",
+            "wallpapers/.hidden.jpg",
+            "wallpapers/../Top level.jpg",
+        ] {
+            assert_eq!(read_known(&root, name), Err(Problem::NotKnown), "{name}");
+        }
+        assert!(list(&root, "wallpapers/Older ones").is_empty());
+        // A wallpapers folder that is a link leading out is never listed.
+        fs::remove_dir_all(&walls).unwrap();
+        symlink(&outside, &walls).unwrap();
+        assert!(list(&root, "wallpapers").is_empty());
+        assert_eq!(
+            read_known(&root, "wallpapers/Far.jpg"),
+            Err(Problem::Outside)
+        );
+    }
+
+    #[test]
+    fn icons_up_to_one_megabyte_svg_too() {
+        let base = fs::canonicalize(tmp("own-icon-cap")).unwrap();
+        let root = base.join("cap set");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("folder.svg"), vec![b' '; ICON_MAX_BYTES as usize]).unwrap();
+        assert_eq!(
+            read_known(&root, "folder.svg").unwrap().len(),
+            ICON_MAX_BYTES as usize
+        );
+        fs::write(root.join("go.svg"), vec![b' '; ICON_MAX_BYTES as usize + 1]).unwrap();
+        assert_eq!(read_known(&root, "go.svg"), Err(Problem::TooBig));
+        const { assert!(ICON_MAX_BYTES >= 855_069) }; // the pack's largest file
     }
 }

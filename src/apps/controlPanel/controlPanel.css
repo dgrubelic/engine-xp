@@ -73,8 +73,68 @@
   font-weight: bold;
 }
 
+/* The chosen folders (#106 round 1): an XP list box like Customize Desktop > Web tab's "Web
+   pages:" list: sunken white box, two rows tall, one row per folder (kind, then the path's
+   tail with an ellipsis at its start; the whole path is the row's title). */
+.cpanel__folders {
+  box-sizing: border-box;
+  height: 40px;
+  margin: 2px 0 8px;
+  padding: 1px;
+  list-style: none;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #7f9db9;
+  outline: none;
+}
+
+.cpanel__folders--empty {
+  padding: 2px 4px;
+  color: #808080;
+}
+
+.cpanel__folder-row {
+  display: flex;
+  gap: 12px;
+  height: 18px;
+  padding: 0 3px;
+  align-items: center;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.cpanel__folder-kind {
+  flex: none;
+}
+
 .cpanel__path {
-  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+/* Selected row: grey while the list is not focused, XP blue (dotted focus rectangle) when it
+   is, as in XP's list boxes. */
+.cpanel__folder-row[aria-selected='true'] {
+  background: #ece9d8;
+}
+
+.cpanel__folders:focus .cpanel__folder-row[aria-selected='true'] {
+  background: #316ac5;
+  color: #fff;
+  outline: 1px dotted #fff;
+  outline-offset: -1px;
+}
+
+/* Focused list with nothing selected (Tab in, or after Remove): dotted focus rectangle on the
+   first row so keyboard focus stays visible (WCAG 2.4.7). The component omits
+   aria-activedescendant (undefined, not "") when nothing is selected. */
+.cpanel__folders:focus-visible:not([aria-activedescendant]) > .cpanel__folder-row:first-child {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
 }
 
 .cpanel__note {
@@ -85,6 +145,11 @@
   display: flex;
   gap: 6px;
   margin-bottom: 14px;
+}
+
+.cpanel__buttons > button {
+  min-width: 75px;
+  min-height: 23px;
 }
 
 .cpanel__preview-title {

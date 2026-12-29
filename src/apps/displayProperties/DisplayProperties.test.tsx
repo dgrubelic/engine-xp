@@ -31,17 +31,20 @@ function paperWithFolder(
 ) {
   const state = {
     status: 'ready' as const,
-    folder: '/Users/someone/assets',
-    pick: 'root' as const,
+    folders: [{ source: 'windows-ui-assets', path: '/Users/someone/assets', at: 'root' }],
     slots: [],
   };
   const icons = { subscribe: () => () => {}, getState: () => state } as unknown as OwnIcons;
   const wallpapers: typeof ownWallpapers = {
-    list: () =>
-      Promise.resolve([
-        { name: `${DESKTOP}/Azul.jpg`, problem: null },
-        { name: `${DESKTOP}/Bliss.bmp`, problem: null },
-      ]),
+    list: (_source, dir) =>
+      Promise.resolve(
+        dir === DESKTOP
+          ? [
+              { name: `${DESKTOP}/Azul.jpg`, problem: null },
+              { name: `${DESKTOP}/Bliss.bmp`, problem: null },
+            ]
+          : [],
+      ),
     picture: () => Promise.resolve(rust.saved),
     browse: vi.fn(async () => {
       const name = await browse();

@@ -44,12 +44,10 @@ ul.tree-view,
   text-shadow: 1px 1px #0a1883;
 }
 
-/* Own-folder icons (#68) are PNGs of exactly their slot size (ours are SVG): keep XP's hard
-   pixels on 2x screens instead of a smoothed upscale. Only where an image is shown at a slot
-   size; shell glyphs shown at other sizes (22 px Log off) keep smooth scaling. */
-img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
-  image-rendering: pixelated;
-}
+/* Own-folder icons (#68, #106) need no image-rendering rule: they are drawn at the screen's own
+   pixels (2x on Retina, `rasterScale` in ownIcons.ts), with hard pixels baked in where a small
+   .ico frame grows. `pixelated` here made WebKit paint those 2x bitmaps blank when shown at
+   half their size (#106 round 1). */
 
 /* Fills the page today; the shell inside sizes from this box, never from `window`. */
 .desktop {

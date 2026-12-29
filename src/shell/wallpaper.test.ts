@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { OwnFileFound, ownWallpapers } from '../hermes/ownFolder';
+import type { OwnFileFound, OwnSource, ownWallpapers } from '../hermes/ownFolder';
 import type { OwnIcons, OwnIconsState } from '../icons/ownIcons';
 import { hasFont, shellFont } from './shellFont';
 import { bmpHeader, gifHeader, jpegHeader, pngHeader } from './testPictures';
@@ -72,8 +72,14 @@ function fakeRust(saved: string | null = null) {
     const b = name ? rust.bytes.get(name) : undefined;
     return b ? Promise.resolve(b) : Promise.reject(new Error('not found'));
   };
-  const wallpapers = (listed: OwnFileFound[]): typeof ownWallpapers => ({
-    list: vi.fn(() => Promise.resolve(listed)),
+  /** `listed` = the collection's wallpapers folder; `sub` = each folder's `wallpapers/`. */
+  const wallpapers = (
+    listed: OwnFileFound[],
+    sub: Partial<Record<OwnSource, OwnFileFound[]>> = {},
+  ): typeof ownWallpapers => ({
+    list: vi.fn((source: OwnSource, dir: string) =>
+      Promise.resolve(dir === 'wallpapers' ? (sub[source] ?? []) : listed),
+    ),
     picture: vi.fn(() => Promise.resolve(rust.saved)),
     browse: vi.fn(() => {
       if (rust.next) rust.pending = rust.next;
@@ -100,14 +106,15 @@ function setup(
   listed: OwnFileFound[],
   picture: string | null = null,
   shared?: { storage: ReturnType<typeof memoryStorage>; fake: ReturnType<typeof fakeRust> },
+  sub: Partial<Record<OwnSource, OwnFileFound[]>> = {},
 ) {
   const icons = fakeIcons();
   const storage = shared?.storage ?? memoryStorage();
   const fake = shared?.fake ?? fakeRust(picture);
-  const read = vi.fn((name: string) =>
+  const read = vi.fn((_source: OwnSource, name: string) =>
     name.endsWith('.bmp') ? Promise.resolve(BMP) : Promise.resolve(JPG),
   );
-  const wallpapers = fake.wallpapers(listed);
+  const wallpapers = fake.wallpapers(listed, sub);
   const paper = createWallpaper({
     icons: icons.store,
     files: { read },
@@ -124,10 +131,14 @@ const shownWidth = (paper: ReturnType<typeof createWallpaper>) => {
   return shown.kind === 'picture' ? shown.picture.width : shown.kind;
 };
 
+/** A ready store with the collection picked at `pick` (null = an own set instead). */
 const folderReady = (pick: 'root' | 'wallpapers' | 'icons' | null): OwnIconsState => ({
   status: 'ready',
-  folder: '/Users/someone/assets',
-  pick,
+  folders: [
+    pick === null
+      ? { source: 'own', path: '/Users/someone/My set', at: null }
+      : { source: 'windows-ui-assets', path: '/Users/someone/assets', at: pick },
+  ],
   slots: [],
 });
 
@@ -271,9 +282,9 @@ describe('wallpaper list and choice (#69)', () => {
     paper.start();
     icons.set(folderReady('root'));
     await vi.waitFor(() => expect(paper.getState().shown.kind).toBe('picture'));
-    expect(wallpapers.list).toHaveBeenCalledWith(DESKTOP);
+    expect(wallpapers.list).toHaveBeenCalledWith('windows-ui-assets', DESKTOP);
     expect(paper.getState().current).toEqual({ kind: 'folder', file: 'Bliss.bmp' });
-    expect(read).toHaveBeenCalledWith(`${DESKTOP}/Bliss.bmp`);
+    expect(read).toHaveBeenCalledWith('windows-ui-assets', `${DESKTOP}/Bliss.bmp`);
     // The file with a problem is not offered.
     expect(paper.getState().entries.map((e) => e.label)).toEqual([
       '(None)',
@@ -302,11 +313,82 @@ describe('wallpaper list and choice (#69)', () => {
     const { icons, paper, read, wallpapers } = setup([{ name: 'Bliss.bmp', problem: null }]);
     paper.start();
     icons.set(folderReady('wallpapers'));
-    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('Bliss.bmp'));
-    expect(wallpapers.list).toHaveBeenCalledWith('');
+    await vi.waitFor(() => expect(read).toHaveBeenCalledWith('windows-ui-assets', 'Bliss.bmp'));
+    expect(wallpapers.list).toHaveBeenCalledWith('windows-ui-assets', '');
     icons.set(folderReady('icons'));
     await vi.waitFor(() => expect(paper.getState().folder).toEqual({ status: 'out_of_reach' }));
     expect(paper.getState().current).toEqual({ kind: 'ours' });
+  });
+
+  it('a picked folder s wallpapers subfolder adds its pictures by name and applies them (#106)', async () => {
+    const { icons, paper, read, wallpapers, storage } = setup([], null, undefined, {
+      own: [
+        { name: 'wallpapers/Green hill.jpg', problem: null },
+        { name: 'wallpapers/Old.bmp', problem: null },
+        { name: 'wallpapers/Huge.png', problem: 'too_big' },
+      ],
+    });
+    paper.start();
+    icons.set(folderReady(null));
+    await vi.waitFor(() => expect(paper.getState().folder.status).toBe('ready'));
+    // Only the subfolder is listed (no collection here), never the folder itself.
+    expect(wallpapers.list).toHaveBeenCalledTimes(1);
+    expect(wallpapers.list).toHaveBeenCalledWith('own', 'wallpapers');
+    expect(paper.getState().entries.map((e) => e.label)).toEqual([
+      '(None)',
+      'Engine XP',
+      'Green hill',
+      'Old',
+    ]);
+    // No Bliss: ours stays the default until the user chooses.
+    expect(paper.getState().current).toEqual({ kind: 'ours' });
+    const hill = { kind: 'folder' as const, file: 'Green hill.jpg', place: 'own' as const };
+    await paper.choose(hill, 'stretch');
+    expect(read).toHaveBeenCalledWith('own', 'wallpapers/Green hill.jpg');
+    expect(paper.getState().shown.kind).toBe('picture');
+    const saved = storage.m.get('engine-xp.wallpaper')!;
+    expect((JSON.parse(saved) as { source: unknown }).source).toEqual(hill);
+    expect(parseSaved(saved).source).toEqual(hill);
+  });
+
+  it('collection and own set together: both lists; the same name stays two entries', async () => {
+    const { icons, paper } = setup(
+      [{ name: `${DESKTOP}/Bliss.bmp`, problem: null }],
+      null,
+      undefined,
+      {
+        own: [{ name: 'wallpapers/Bliss.bmp', problem: null }],
+      },
+    );
+    paper.start();
+    icons.set({
+      status: 'ready',
+      folders: [
+        { source: 'own', path: '/Users/someone/My set', at: null },
+        { source: 'windows-ui-assets', path: '/Users/someone/assets', at: 'root' },
+      ],
+      slots: [],
+    });
+    await vi.waitFor(() => expect(paper.getState().entries).toHaveLength(4));
+    expect(
+      paper
+        .getState()
+        .entries.map((e) => e.key)
+        .sort(),
+    ).toEqual(['none', 'ours', 'folder:Bliss.bmp', 'folder:own:Bliss.bmp'].sort());
+    // Bliss preselected is the collection's.
+    expect(paper.getState().current).toEqual({ kind: 'folder', file: 'Bliss.bmp' });
+  });
+
+  it('a saved place must be a known source', () => {
+    const text = (place: string) =>
+      JSON.stringify({ v: 1, source: { kind: 'folder', file: 'A.jpg', place }, position: 'tile' });
+    expect(parseSaved(text('own')).source).toEqual({ kind: 'folder', file: 'A.jpg', place: 'own' });
+    expect(parseSaved(text('../etc')).source).toBeNull();
+    expect(
+      parseSaved(JSON.stringify({ v: 1, source: { kind: 'picture', file: 'A.jpg', place: 'own' } }))
+        .source,
+    ).toBeNull();
   });
 
   describe('Browse... changes nothing until OK/Apply (QA B6/B7)', () => {

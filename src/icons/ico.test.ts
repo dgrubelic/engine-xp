@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { MAX_DIMENSION, decodeBmpFrame, decodeIco, decodePng, pngDataUrl, pngSize } from './ico';
+import {
+  MAX_DIMENSION,
+  MAX_PNG_FILE_DIMENSION,
+  decodeBmpFrame,
+  decodeIco,
+  decodePng,
+  pngDataUrl,
+  pngSize,
+} from './ico';
 import { bmpFrame, icoFile, pixelAt, readPng, solidPng } from './testImages';
 
 const RED: [number, number, number, number] = [220, 30, 30, 255];
@@ -140,6 +148,14 @@ describe('.ico decoding (generated files only)', () => {
     const bigPng = png.slice();
     new DataView(bigPng.buffer).setUint32(16, MAX_DIMENSION + 1);
     expect(pngSize(bigPng)).toBeNull();
+    // A whole .png file may be as big as the high-resolution pack's 1024 px (#106), no bigger.
+    const packSized = png.slice();
+    new DataView(packSized.buffer).setUint32(16, 1024);
+    new DataView(packSized.buffer).setUint32(20, 1024);
+    expect(pngSize(packSized)).toBeNull();
+    expect(pngSize(packSized, MAX_PNG_FILE_DIMENSION)).toEqual({ width: 1024, height: 1024 });
+    new DataView(packSized.buffer).setUint32(16, MAX_PNG_FILE_DIMENSION + 1);
+    expect(pngSize(packSized, MAX_PNG_FILE_DIMENSION)).toBeNull();
     const zero = png.slice();
     new DataView(zero.buffer).setUint32(20, 0);
     expect(pngSize(zero)).toBeNull();

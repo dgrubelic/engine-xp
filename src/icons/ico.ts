@@ -6,15 +6,19 @@
  * - `.ico`: pick the frame nearest the size asked for among the 256+ colour frames (16-colour
  *   frames only as a last resort; see `byFit`), then decode it ourselves (BMP frames: 1/4/8/24/32
  *   bit with the AND mask) and re-encode as PNG. PNG frames are checked and passed on.
- * - `.png`: signature and IHDR size checked, bytes passed on.
+ * - `.png`: signature and IHDR size checked, bytes passed on. A `.png` file may be up to
+ *   `MAX_PNG_FILE_DIMENSION` (#106: the high-resolution pack draws at 1024 px); a frame inside
+ *   an `.ico` stays at `MAX_DIMENSION`.
  *
  * The result is a `data:` URL (the app's CSP allows `data:` images, not `blob:`).
  */
 
 /** Largest width/height accepted (XP icons are at most 48; Vista-style ones 256). */
 export const MAX_DIMENSION = 256;
-/** Largest file accepted (Rust caps the read at the same size). */
-export const MAX_FILE_BYTES = 512 * 1024;
+/** Largest width/height of a `.png` icon file (#106: the high-resolution pack is 1024 px). */
+export const MAX_PNG_FILE_DIMENSION = 1024;
+/** Largest file accepted (Rust caps the read at the same size, #106: 1 MB). */
+export const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_FRAMES = 64;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -29,21 +33,27 @@ function isPng(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
 }
 
-/** Size of a PNG from its IHDR, or null when the header is wrong or the image too large. */
-export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
+/**
+ * Size of a PNG from its IHDR, or null when the header is wrong or the image is larger than
+ * `max` px on a side.
+ */
+export function pngSize(
+  bytes: Uint8Array,
+  max: number = MAX_DIMENSION,
+): { width: number; height: number } | null {
   if (bytes.length < 33 || bytes.length > MAX_FILE_BYTES || !isPng(bytes)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const type = String.fromCharCode(...bytes.subarray(12, 16));
   if (view.getUint32(8) !== 13 || type !== 'IHDR') return null;
   const width = view.getUint32(16);
   const height = view.getUint32(20);
-  if (width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION) return null;
+  if (width < 1 || height < 1 || width > max || height > max) return null;
   return { width, height };
 }
 
-/** A checked PNG file, unchanged. */
-export function decodePng(bytes: Uint8Array): Decoded | null {
-  const size = pngSize(bytes);
+/** A checked PNG (an .ico frame, or with `max` a whole .png file), unchanged. */
+export function decodePng(bytes: Uint8Array, max: number = MAX_DIMENSION): Decoded | null {
+  const size = pngSize(bytes, max);
   return size ? { ...size, png: bytes } : null;
 }
 

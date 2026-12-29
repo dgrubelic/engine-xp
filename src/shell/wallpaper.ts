@@ -2,9 +2,10 @@
  * The desktop background (#69): XP's Display Properties > Desktop choice.
  *
  * The list holds (None), our own photo (#97, `wallpaper.jpg` in shell.css), every wallpaper
- * lying directly in the own folder's wallpapers folder (`Wallpapers/Windows XP/Desktop` of the
- * windows-ui-assets collection, listed by Rust; whatever .bmp/.jpg files are there), and the
- * picture chosen with Browse... (path kept in Rust). The choice and the Position are remembered
+ * lying directly in the collection's wallpapers folder (`Wallpapers/Windows XP/Desktop` of the
+ * windows-ui-assets collection, listed by Rust; whatever .bmp/.jpg files are there), every
+ * picture lying directly in a picked folder's `wallpapers` subfolder (#106, the open format),
+ * and the picture chosen with Browse... (path kept in Rust). The choice and the Position are remembered
  * in localStorage (file NAMES only, never the image). With no saved choice (or a saved file that
  * is gone), Bliss is shown when the folder has it, else ours.
  *
@@ -17,8 +18,14 @@
  * decode, and never stored anywhere.
  */
 import type { CSSProperties } from 'react';
-import { ownFolder, ownWallpapers, type OwnFileFound } from '../hermes/ownFolder';
-import { kindFolder, mappedPath, type PickPoint } from '../icons/collection';
+import {
+  ownFolder,
+  ownWallpapers,
+  type OwnFileFound,
+  type OwnFolderInfo,
+  type OwnSource,
+} from '../hermes/ownFolder';
+import { COLLECTION, FORMAT, kindFolder, mappedPath, type PickPoint } from '../icons/collection';
 import { ownIcons as appOwnIcons, type OwnIcons, type OwnIconsState } from '../icons/ownIcons';
 
 export type Position = 'center' | 'tile' | 'stretch';
@@ -33,8 +40,11 @@ export const POSITIONS: readonly { value: Position; label: string }[] = [
 export type Source =
   | { kind: 'none' }
   | { kind: 'ours' }
-  /** A wallpaper in the own folder, by its file name (`Bliss.bmp`). */
-  | { kind: 'folder'; file: string }
+  /**
+   * A wallpaper in an own folder, by its file name (`Bliss.bmp`): in the collection's wallpapers
+   * folder, or (`place`) in the `wallpapers` subfolder of the folder of that source (#106).
+   */
+  | { kind: 'folder'; file: string; place?: OwnSource }
   /** The saved Browse... picture, by its file name. */
   | { kind: 'picture'; file: string }
   /** A Browse... picture still waiting for OK/Apply (dialog only, never saved as a choice). */
@@ -61,11 +71,14 @@ export interface WallpaperState {
   position: Position;
   /** What the desktop draws: ours (CSS), none (plain colour) or a read picture. */
   shown: { kind: 'ours' } | { kind: 'none' } | { kind: 'picture'; picture: Picture };
-  /** The own folder's wallpapers, for Control Panel's preview. */
+  /**
+   * The own folders' wallpapers, for Control Panel's preview (`files` names as Rust gave them:
+   * `wallpapers/Sky.jpg` for a subfolder).
+   */
   folder:
     | { status: 'off' }
     | { status: 'loading' }
-    /** The pick is the icons folder: the wallpapers folder is out of reach. */
+    /** Nothing listed, and the collection's pick is its icons folder (wallpapers out of reach). */
     | { status: 'out_of_reach' }
     | { status: 'ready'; files: OwnFileFound[]; bliss: string | null };
   /** A picture that could not be read or decoded (its entry key), shown as ours instead. */
@@ -80,10 +93,18 @@ const NONE: Source = { kind: 'none' };
 const OURS: Source = { kind: 'ours' };
 
 export function sourceKey(source: Source): string {
-  return source.kind === 'none' || source.kind === 'ours'
-    ? source.kind
-    : `${source.kind}:${source.file}`;
+  if (source.kind === 'none' || source.kind === 'ours') return source.kind;
+  if (source.kind === 'folder' && source.place) return `folder:${source.place}:${source.file}`;
+  return `${source.kind}:${source.file}`;
 }
+
+/** A listed wallpaper: its file name and, for a `wallpapers` subfolder, whose folder it is. */
+export interface FolderFile {
+  file: string;
+  place?: OwnSource;
+}
+
+const PLACES: readonly string[] = ['own', COLLECTION, 'marchmountain'];
 
 const byLabel = (a: Entry, b: Entry) =>
   a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
@@ -93,12 +114,16 @@ export const fileOf = (name: string) => name.replace(/^.*\//, '');
 /** XP lists wallpapers by name without the type (`Moon flower`). */
 export const labelOf = (file: string) => file.replace(/\.[^.]+$/, '') || file;
 
-/** The list: (None) first, then ours, the folder's usable files and the picture, by name. */
-export function entriesOf(files: readonly string[], picture: string | null): Entry[] {
+/** The list: (None) first, then ours, the folders' usable files and the picture, by name. */
+export function entriesOf(
+  files: readonly (string | FolderFile)[],
+  picture: string | null,
+): Entry[] {
   const named: Entry[] = [
     { key: 'ours', label: OURS_LABEL, source: OURS },
-    ...files.map((file) => {
-      const source: Source = { kind: 'folder', file };
+    ...files.map((f) => {
+      const { file, place } = typeof f === 'string' ? { file: f, place: undefined } : f;
+      const source: Source = place ? { kind: 'folder', file, place } : { kind: 'folder', file };
       return { key: sourceKey(source), label: labelOf(file), source };
     }),
     ...(picture
@@ -133,11 +158,14 @@ function isSource(v: unknown): v is Source {
   if (typeof v !== 'object' || v === null) return false;
   const o = v as Record<string, unknown>;
   if (o.kind === 'none' || o.kind === 'ours') return true;
+  const placeOk =
+    o.place === undefined || (o.kind === 'folder' && PLACES.includes(o.place as string));
   return (
     (o.kind === 'folder' || o.kind === 'picture') &&
     typeof o.file === 'string' &&
     o.file.length > 0 &&
-    !o.file.includes('/')
+    !o.file.includes('/') &&
+    placeOk
   );
 }
 
@@ -274,11 +302,15 @@ export function listDir(pick: PickPoint | null): string | null {
   return null;
 }
 
-/** The name Rust reads for a listed file, given the pick. */
-function nameAt(file: string, pick: PickPoint | null): string | null {
+/** The folder and name Rust reads for a listed wallpaper, given the collection's pick. */
+function locate(
+  source: { file: string; place?: OwnSource },
+  pick: PickPoint | null,
+): { source: OwnSource; name: string } | null {
+  if (source.place) return { source: source.place, name: `${FORMAT.wallpapers}/${source.file}` };
   const dir = listDir(pick);
   if (dir === null) return null;
-  return dir ? `${dir}/${file}` : file;
+  return { source: COLLECTION, name: dir ? `${dir}/${source.file}` : source.file };
 }
 
 /** Bliss's file name from the mapping (`Bliss.bmp`). */
@@ -340,8 +372,9 @@ export function createWallpaper({
     }
   };
   let saved = readSaved();
+  /** Where the collection's pick sits (null = no collection folder). */
   let pick: PickPoint | null = null;
-  let folderFiles: string[] = [];
+  let folderFiles: FolderFile[] = [];
   let picture: string | null = null;
   let state: WallpaperState = {
     entries: entriesOf([], null),
@@ -368,7 +401,7 @@ export function createWallpaper({
   }
 
   function bliss(): string | null {
-    return folderFiles.find((f) => f === BLISS_FILE) ?? null;
+    return folderFiles.find((f) => !f.place && f.file === BLISS_FILE)?.file ?? null;
   }
 
   function resolve(entries: Entry[]): Source {
@@ -400,12 +433,12 @@ export function createWallpaper({
       cache.delete(key);
       cache.set(key, got);
     } else {
-      const name = source.kind === 'folder' ? nameAt(source.file, pick) : null;
+      const at = source.kind === 'folder' ? locate(source, pick) : null;
       const bytes =
         source.kind === 'picture' || source.kind === 'browsed'
           ? wallpapers.readPicture(source.kind === 'browsed')
-          : name
-            ? files.read(name)
+          : at
+            ? files.read(at.source, at.name)
             : Promise.reject(new Error('out of reach'));
       got = bytes.then((b) => toPicture(b, decode)).catch(() => null);
       cache.set(key, got);
@@ -451,28 +484,49 @@ export function createWallpaper({
       set({ folder: { status: 'loading' } });
       return;
     }
-    pick = iconsState.pick;
-    const dir = listDir(pick);
-    if (dir === null) {
-      folderFiles = [];
-      set({ folder: { status: 'out_of_reach' } });
-      return update();
+    const folders: OwnFolderInfo[] = iconsState.folders;
+    const collection = folders.find((f) => f.source === COLLECTION);
+    pick = collection?.at ?? null;
+    // The collection's wallpapers folder (if its pick reaches it), then every folder's
+    // `wallpapers` subfolder (#106).
+    const listings: { source: OwnSource; dir: string; place?: OwnSource }[] = [];
+    const dir = collection ? listDir(pick) : null;
+    if (dir !== null) listings.push({ source: COLLECTION, dir });
+    for (const f of folders) {
+      listings.push({ source: f.source, dir: FORMAT.wallpapers, place: f.source });
     }
-    let found: OwnFileFound[] = [];
-    try {
-      found = await wallpapers.list(dir);
-    } catch {
-      found = [];
-    }
+    const listed = await Promise.all(
+      listings.map(async (l) => {
+        try {
+          return { ...l, found: await wallpapers.list(l.source, l.dir) };
+        } catch {
+          return { ...l, found: [] as OwnFileFound[] };
+        }
+      }),
+    );
     if (mine !== listRun) return;
-    folderFiles = found.filter((f) => f.problem === null).map((f) => fileOf(f.name));
-    set({ folder: { status: 'ready', files: found, bliss: bliss() } });
+    const found = listed.flatMap((l) => l.found);
+    folderFiles = listed.flatMap((l) =>
+      l.found
+        .filter((f) => f.problem === null)
+        .map((f): FolderFile =>
+          l.place ? { file: fileOf(f.name), place: l.place } : { file: fileOf(f.name) },
+        ),
+    );
+    if (found.length === 0 && collection && dir === null) {
+      set({ folder: { status: 'out_of_reach' } });
+    } else {
+      set({ folder: { status: 'ready', files: found, bliss: bliss() } });
+    }
     return update();
   }
 
   function onIcons() {
     const s = icons.getState();
-    const key = s.status === 'ready' ? `${s.folder}|${s.pick}` : s.status;
+    const key =
+      s.status === 'ready'
+        ? `ready|${s.folders.map((f) => `${f.source}:${f.at}:${f.path}`).join('|')}`
+        : s.status;
     if (key === seenFolder) return;
     seenFolder = key;
     void relist(s);

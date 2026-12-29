@@ -120,6 +120,82 @@ Default wallpaper: 'Rolling green hills under a bright blue sky' by Shibin Josep
 
 **This one image (`src/shell/wallpaper.jpg`) is under the [Unsplash License](https://unsplash.com/license), not the repository's licence.** See [NOTICE](NOTICE) and the licence copy in [docs/licenses/unsplash-license.md](docs/licenses/unsplash-license.md).
 
+### Make your own icon set
+
+Engine XP draws every icon itself (our own XP-style set), but you can replace any of them with your own pictures: put image files in a folder on your Mac, name each one after the slot it replaces, and choose that folder once in **Start › Control Panel › Appearance and Themes › Choose folder…**. That is all: there is no list file and nothing to install.
+
+**The file name rule.** `<slot>.<type>` (any size) or `<slot>-<size>.<type>` with size `16`, `24`, `32` or `48`. Slot names are lowercase with hyphens, exactly as in the list below (`nav-back.png`, `folder-16.ico`, `chats.svg`).
+
+**Formats.** `.png`, `.ico` (Engine XP picks the best frame inside by the same size rule) and `.svg` (scales to any size). Up to 1 MB per file; a `.png` up to 1024 × 1024 px (an `.ico` frame up to 256). An SVG is only ever drawn as an image, never put into the page, so a script or link inside it does nothing.
+
+**The size rule.** For an icon shown at N px: `<slot>-N` if it is there; otherwise the plain `<slot>` file; otherwise the nearest larger sized file; otherwise the nearest smaller one. The chosen picture is scaled to N px. When the same name exists in several formats: `.svg`, then `.png`, then `.ico`.
+
+**Fallback.** Per slot: your file, then a known download's file (below), then Engine XP's own icon. A missing or broken file falls back for that slot only, without an error; Control Panel's preview says per slot what was found and where it came from. Files with other names are ignored and never read: Engine XP only asks for the names in this rule (it never lists the folder).
+
+**Wallpapers.** Put pictures (`.jpg`, `.jpeg`, `.png`, `.bmp`) in a `wallpapers` folder inside your folder. They appear in **Display Properties › Desktop › Background** by file name (without the extension). Pictures at the top of your folder are not wallpapers, and folders inside `wallpapers` are not read.
+
+**One folder per kind.** Engine XP keeps up to one folder of each kind: your own set, the high-resolution icon pack and the XP icon collection (both below). Choosing a folder of a kind you already chose replaces it; **Reset** forgets them all. Your own files come first wherever they are.
+
+**The names are stable.** New slots may be added; existing names are never renamed or removed (if one ever has to change, the old name keeps working). Example folder, using names only:
+
+```
+My icons/
+  folder.svg            every size of the folder icon
+  folder-16.png         ...but this one at 16 px
+  nav-back-24.png       Back button (toolbar, 24 px; 16 px uses it too)
+  chats.ico             Chats, best frame per size
+  wallpapers/
+    Green hills.jpg
+```
+
+Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16.svg` / `<slot>-32.svg` (toolbar slots `-16`/`-24`) and `src/icons/shell/<slot>.svg` follow the same names.
+
+**Every slot** (a test keeps this list and `src/icons/own-folder.json` the same):
+
+<!-- slots:start -->
+
+- `chats`: the Chats app (desktop icon, title bar, taskbar, Start menu)
+- `folder`: a project folder (desktop, My Computer, folder windows)
+- `folder-open`: an open folder (drawn in the set; kept for open-folder views)
+- `my-computer`: My Computer (desktop, Start menu, title bar)
+- `network`: network places (drawn in the set; kept for later machine windows)
+- `control-panel`: Control Panel (Start menu, title bar, Address bar)
+- `chat`: one chat (chat windows, chat rows in folders and agent windows)
+- `file`: a file in a project folder; also the fallback for an unknown icon
+- `agent`: an agent (agent windows, New Project's agent list, Board)
+- `agent-online`: an agent that is online (Chats contact list)
+- `agent-working`: an agent that is working (Chats contact list)
+- `agent-needs-you`: an agent that needs you (Chats contact list)
+- `about`: About Engine XP (desktop icon, Start menu, Help menus, About window)
+- `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
+- `error`: error dialogs and error rows
+- `clippy`: the assistant's window (title bar, taskbar)
+- `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
+- `desktop`: the Desktop place (Address bar, Other Places) and the wallpaper row in Control Panel
+- `system-info`: View system information (My Computer task pane)
+- `new-chat`: New chat (task panes, agent window toolbar)
+- `show-in-finder`: Show in Finder (project folder task pane)
+- `nav-back`: Back button in Explorer-style toolbars
+- `nav-forward`: Forward button in Explorer-style toolbars
+- `nav-up`: Up button in Explorer-style toolbars
+- `nav-refresh`: Refresh button in Explorer-style toolbars (project folders, My Computer, Board; also F5)
+- `views`: Views button in Explorer-style toolbars
+- `go`: Go button next to the Address bar
+- `start`: the Start button's mark
+- `log-off`: Log Off (Start menu)
+- `power`: Turn Off Computer (Start menu)
+- `user-picture`: your user picture (Start menu, Welcome screen)
+- `clippy-figure`: the assistant figure on the desktop
+
+<!-- slots:end -->
+
+### Known downloads: the high-resolution icon pack and the XP collection
+
+Two free downloads already have the right pictures; Engine XP knows where each slot's file is in them, so you can choose them as they come, without renaming anything. **Those files are Microsoft's property (the pack's artist credits only their own redrawing work). They are not part of this project and are not shipped with it**; Engine XP only reads them from the folder you chose.
+
+- **Windows XP High Resolution Icon Pack** (the recommended one for icons): [github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack](https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack/releases), release **02** (`Windows.XP.High.Resolution.Icon.Pack.2.zip`). Unzip it and choose the `Windows XP High Resolution Icon Pack` folder (or its `Windows XP Icons` folder). It fills 22 slots; the others keep Engine XP's own icons (agent states, chat, new chat, the assistant, Start and your picture have no fitting file there, and no Windows logo is used; Chats uses its MSN Messenger icon). The table is `packs.marchmountain` in `src/icons/own-folder.json`, pinned to the recorded file list of that release in `src/icons/fixtures/marchmountain-02.tsv`.
+- **windows-ui-assets** (XP's wallpapers, and icons as a second choice): see the next section. When both are chosen, the pack's icon wins per slot (the order and any per-slot exceptions are data: `order` and `exceptions` in the same file).
+
 ### XP's own icons and wallpapers from your Mac (how to)
 
 Engine XP can show the real Windows XP icons and wallpapers if you have them on your Mac. You download them yourself, once; the app only reads them from that folder.
@@ -141,8 +217,8 @@ Nothing from the folder is copied into the app or this repo; only the folder's p
 
 - The mapping is `src/icons/own-folder.json`: each icon slot with its file in the layout of the [windows-ui-assets](https://github.com/bartekl1/windows-ui-assets) collection, `Icons/Windows XP/ico/<source file>/ICON<n>_1.ico` (for example Chats = `shell32.dll/ICON282_1.ico`), as a path from the collection's root. The paths were checked against that repo at commit `21970f4` (2026-02-05); a test pins them to the recorded file list in `src/icons/fixtures/`.
 - Either folder works as the pick: the collection's root (the whole repo, downloaded or cloned) or its `Icons/Windows XP` folder. Engine XP tells them apart by looking for the mapped file names; it never reads above the picked folder.
-- Any slot also takes `<slot>.png|.ico` or `<slot>-16|-24|-32.png|.ico` in the picked folder, for people with their own files.
-- Wallpapers: the `wallpapers` kind in the same mapping (`Wallpapers/Windows XP/Desktop`, slot `bliss` = the preselected one). Rust lists only that folder and reads only `.bmp`/`.jpg`/`.jpeg` files lying directly in it (bare names directly in the pick only when the pick IS that folder, found by Bliss being there; never in the collection root or the icons folder). Caps: 512 KB per icon, 32 MB per wallpaper or Browse... picture (a 4K 24-bit BMP is ~25 MB); the web view also refuses any picture whose header claims more than 50 megapixels before decoding it. A Browse... picture stays pending in Rust's memory until OK/Apply; only then is its path saved. The choice (file name and Position) is kept in the web view's localStorage (`engine-xp.wallpaper`), never the picture.
+- Any slot also takes the slot-name files of [Make your own icon set](#make-your-own-icon-set) in the picked folder (and in any other chosen folder); they win over the collection's file.
+- Wallpapers: the `wallpapers` kind in the same mapping (`Wallpapers/Windows XP/Desktop`, slot `bliss` = the preselected one). Rust lists only that folder and reads only `.bmp`/`.jpg`/`.jpeg` files lying directly in it (bare names directly in the pick only when the pick IS that folder, found by Bliss being there; never in the collection root or the icons folder). Caps: 1 MB per icon (SVG too, #106), 32 MB per wallpaper or Browse... picture (a 4K 24-bit BMP is ~25 MB); the web view also refuses any picture whose header claims more than 50 megapixels before decoding it. A Browse... picture stays pending in Rust's memory until OK/Apply; only then is its path saved. The choice (file name and Position) is kept in the web view's localStorage (`engine-xp.wallpaper`), never the picture.
 - The Control Panel text names no collection on purpose. Whether this README keeps naming it before the repo goes public is on the founder's go-public list.
 
 ## Licence

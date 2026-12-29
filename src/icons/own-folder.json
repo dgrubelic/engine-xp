@@ -1,5 +1,52 @@
 {
-  "$comment": "Own folder (#68): what Engine XP reads from a copy of github.com/bartekl1/windows-ui-assets (checked at commit 21970f4, listing in src/icons/fixtures/). Per kind: its folder in the collection and its slots, each with its file as a path from the collection ROOT (null = the collection has no fitting XP file). The user may pick the collection root or a kind's folder (then the kind's folder part is taken off the path). File names only; no such file is in this repo. Icon slots also take <slot>.png|.ico and <slot>-16|-24|-32.png|.ico in the picked folder. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name. A kind with \"list\" (wallpapers, #69) also takes any file of those types lying directly in its folder (Display Properties lists them); its slot \"bliss\" is the one preselected.",
+  "$comment": "Own folder (#68, #69, #106). The OPEN FORMAT first: in any picked folder, files named after the icon slots (the keys of kinds.icons.slots, a stable contract listed in the README) as <slot>.<type> or <slot>-<size>.<type> (format.sizes, format.types), and the pictures (format.wallpaperTypes) lying directly in its format.wallpapers subfolder. Then two KNOWN DOWNLOADS, each a table of paths from that download's root (null = no fitting file): packs.marchmountain (the Windows XP High Resolution Icon Pack, release 02, listing in src/icons/fixtures/; its folder may be the pick too) and kinds = the github.com/bartekl1/windows-ui-assets collection (checked at commit 21970f4; the user may pick its root or a kind's folder, then the kind's folder part comes off the path). \"order\" = which download wins per slot, \"exceptions\" = slot -> download that wins for that slot instead. A kind with \"list\" (wallpapers, #69) also takes any file of those types lying directly in its folder; its slot \"bliss\" is the one preselected. File names only; no such file is in this repo. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name.",
+  "format": {
+    "sizes": [16, 24, 32, 48],
+    "types": ["svg", "png", "ico"],
+    "wallpapers": "wallpapers",
+    "wallpaperTypes": ["jpg", "jpeg", "png", "bmp"]
+  },
+  "order": ["marchmountain", "windows-ui-assets"],
+  "exceptions": {},
+  "packs": {
+    "marchmountain": {
+      "folder": "Windows XP Icons",
+      "slots": {
+        "chats": "Windows XP Icons/MSN Messenger.png",
+        "folder": "Windows XP Icons/Folder Closed.png",
+        "folder-open": "Windows XP Icons/Folder Opened.png",
+        "my-computer": "Windows XP Icons/My Computer.png",
+        "network": "Windows XP Icons/My Network Places.png",
+        "control-panel": "Windows XP Icons/Control Panel.png",
+        "chat": null,
+        "file": "Windows XP Icons/Default.png",
+        "agent": null,
+        "agent-online": null,
+        "agent-working": null,
+        "agent-needs-you": null,
+        "about": "Windows XP Icons/Information.png",
+        "notepad": "Windows XP Icons/Notepad.png",
+        "error": "Windows XP Icons/Critical.png",
+        "clippy": null,
+        "board": "Windows XP Icons/Checklist.png",
+        "desktop": "Windows XP Icons/Desktop.png",
+        "system-info": "Windows XP Icons/System Information.png",
+        "new-chat": null,
+        "show-in-finder": "Windows XP Icons/Explorer.png",
+        "nav-back": "Windows XP Icons/Back.png",
+        "nav-forward": "Windows XP Icons/Forward.png",
+        "nav-up": "Windows XP Icons/Up.png",
+        "nav-refresh": "Windows XP Icons/IE Refresh.png",
+        "views": "Windows XP Icons/Icon View.png",
+        "go": "Windows XP Icons/Go.png",
+        "start": null,
+        "log-off": "Windows XP Icons/Logout.png",
+        "power": "Windows XP Icons/Power.png",
+        "user-picture": null,
+        "clippy-figure": null
+      }
+    }
+  },
   "kinds": {
     "icons": {
       "folder": "Icons/Windows XP",

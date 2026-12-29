@@ -616,26 +616,35 @@ async fn acp_close(
     Ok(())
 }
 
-/// The user's own folder (#68), as a path, or null when none is chosen.
+/// The user's own folders (#68, #106) with their sources; empty when none is chosen.
 #[tauri::command]
-fn own_folder(own: State<'_, Arc<OwnFolder>>) -> Option<PathBuf> {
-    own.get()
+async fn own_folder(
+    own: State<'_, Arc<OwnFolder>>,
+) -> Result<Vec<own_folder::Folder>, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || own.folders())
+        .await
+        .map_err(|e| HermesError::File {
+            command: "read own folder".into(),
+            message: e.to_string(),
+        })
 }
 
 /// Only ever on the user's click: the Mac folder picker (opened here, not by the web view).
-/// Resolves with the chosen folder, or null when the user cancelled (the old choice stays).
+/// Resolves with the folders now in use (the new one replaces the folder of its source), or
+/// null when the user cancelled (the old choice stays).
 #[tauri::command]
 async fn own_folder_pick(
     app: AppHandle,
     own: State<'_, Arc<OwnFolder>>,
-) -> Result<Option<PathBuf>, HermesError> {
+) -> Result<Option<Vec<own_folder::Folder>>, HermesError> {
     let own = own.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = app
             .dialog()
             .file()
             .set_title("Choose your folder of XP icons and wallpapers");
-        if let Some(current) = own.get() {
+        if let Some(current) = own.last() {
             dialog = dialog.set_directory(current);
         }
         let Some(picked) = dialog.blocking_pick_folder() else {
@@ -660,14 +669,31 @@ fn own_folder_reset(own: State<'_, Arc<OwnFolder>>) -> Result<(), HermesError> {
     own.clear()
 }
 
-/// Which of the known `names` are present in the chosen folder (missing ones left out).
+/// Remove: forget only the folder of `source` (the others and the picture stay). Resolves
+/// with the folders now in use.
+#[tauri::command]
+async fn own_folder_remove(
+    own: State<'_, Arc<OwnFolder>>,
+    source: String,
+) -> Result<Vec<own_folder::Folder>, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || own.remove(&source))
+        .await
+        .map_err(|e| HermesError::File {
+            command: "remove own folder".into(),
+            message: e.to_string(),
+        })?
+}
+
+/// Which of the known `names` are present in the folder of `source` (missing ones left out).
 #[tauri::command]
 async fn own_folder_probe(
     own: State<'_, Arc<OwnFolder>>,
+    source: String,
     names: Vec<String>,
 ) -> Result<Vec<own_folder::Found>, HermesError> {
     let own = own.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || own.probe(&names))
+    tauri::async_runtime::spawn_blocking(move || own.probe(&source, &names))
         .await
         .map_err(|e| HermesError::File {
             command: "read own folder".into(),
@@ -675,15 +701,17 @@ async fn own_folder_probe(
         })
 }
 
-/// The bytes of one known file in the chosen folder, as a raw IPC response (no JSON array).
+/// The bytes of one known file in the folder of `source`, as a raw IPC response (no JSON
+/// array).
 #[tauri::command]
 async fn own_folder_read(
     own: State<'_, Arc<OwnFolder>>,
+    source: String,
     name: String,
 ) -> Result<Response, HermesError> {
     let own = own.inner().clone();
     let shown = name.clone();
-    tauri::async_runtime::spawn_blocking(move || own.read(&name))
+    tauri::async_runtime::spawn_blocking(move || own.read(&source, &name))
         .await
         .map_err(|e| HermesError::File {
             command: "read own folder".into(),
@@ -696,15 +724,17 @@ async fn own_folder_read(
         })
 }
 
-/// The wallpapers lying directly in `dir` of the chosen folder (#69): `dir` is the wallpapers
-/// folder from the collection root, or "" for a pick of that folder; anything else lists nothing.
+/// The wallpapers lying directly in `dir` of the folder of `source` (#69, #106): `dir` is the
+/// collection's wallpapers folder from its root, "" for a pick of that folder, or the
+/// `wallpapers` subfolder of any pick; anything else lists nothing.
 #[tauri::command]
 async fn own_folder_list(
     own: State<'_, Arc<OwnFolder>>,
+    source: String,
     dir: String,
 ) -> Result<Vec<own_folder::Found>, HermesError> {
     let own = own.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || own.list(&dir))
+    tauri::async_runtime::spawn_blocking(move || own.list(&source, &dir))
         .await
         .map_err(|e| HermesError::File {
             command: "read own folder".into(),
@@ -836,6 +866,7 @@ fn main() {
             own_folder,
             own_folder_pick,
             own_folder_reset,
+            own_folder_remove,
             own_folder_probe,
             own_folder_read,
             own_folder_list,
