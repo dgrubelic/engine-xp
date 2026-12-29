@@ -48,10 +48,23 @@ export function errorText(failure: HermesFailure): ErrorText {
   }
 }
 
+/** A report that is already dialog text, e.g. New Project's per-agent result (#61): Hermes's
+ * words in `text.hermes`, our one line in `text.summary`. Shown as is. */
+export class ReportError extends Error {
+  readonly text: ErrorText;
+
+  constructor(text: ErrorText) {
+    super(text.summary);
+    this.name = 'ReportError';
+    this.text = text;
+  }
+}
+
 /** Any thrown value as dialog text; errors that are not `HermesError`s (bugs of ours) are
  * shown too, never swallowed. */
 export function toErrorText(error: unknown): ErrorText {
   if (error instanceof HermesError) return errorText(error.failure);
+  if (error instanceof ReportError) return error.text;
   return { summary: 'Something went wrong in Chats.', hermes: String(error) };
 }
 

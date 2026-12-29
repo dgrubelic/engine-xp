@@ -132,7 +132,7 @@ fn checked<'a>(profile: &str, args: &[&'a str]) -> Result<Vec<&'a str>, HermesEr
         Ok(args.to_vec())
     } else {
         Err(HermesError::Spawn {
-            command: format!("hermes sessions {}", args[3]),
+            command: format!("hermes {} {}", args[2], args[3]),
             message: format!("not a profile name Hermes accepts: {profile:?}"),
         })
     }
@@ -180,6 +180,26 @@ fn create_args(
     args.push("--".into());
     args.push(name.into());
     Ok(args)
+}
+
+/// `hermes -p <profile> project create -- <name> <folder>` (New Project, #61): only from the
+/// user's click. Hermes 1.1.0 takes the folders as positionals after the name (the first is the
+/// primary); `--` keeps a name or folder that starts with `-` a value. Hermes decides on
+/// duplicates; its error comes back unchanged. Returns what Hermes printed.
+pub fn project_create(
+    hermes: &Path,
+    profile: &str,
+    name: &str,
+    folder: &str,
+) -> Result<String, HermesError> {
+    if name.trim().is_empty() || folder.is_empty() {
+        return Err(HermesError::Spawn {
+            command: "hermes project create".into(),
+            message: "a project needs a name and a folder".into(),
+        });
+    }
+    let args = ["-p", profile, "project", "create", "--", name, folder];
+    Ok(spawn_hermes(hermes, &checked(profile, &args)?, QUICK)?.stdout)
 }
 
 /// An agent's default model, Hermes's own non-interactive way (#62): `hermes -p <profile>
@@ -692,6 +712,53 @@ echo "✓ Set $6 = $7 in config.yaml""#,
             );
         }
         assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn project_create_passes_name_and_folder_as_single_args() {
+        let h = one_arg_per_line("projcreate");
+        project_create(&h, "coder", "-Garden journal; $(id)", "/Users/a b/-site").unwrap();
+        assert_eq!(
+            argv(&h),
+            "-p\ncoder\nproject\ncreate\n--\n-Garden journal; $(id)\n/Users/a b/-site\n--end--\n"
+        );
+    }
+
+    #[test]
+    fn project_create_refuses_bad_profiles_and_blank_input() {
+        let h = one_arg_per_line("projcreatebad");
+        for (profile, name, folder) in [
+            ("-x", "n", "/f"),
+            ("a b", "n", "/f"),
+            ("coder", "  ", "/f"),
+            ("coder", "n", ""),
+        ] {
+            assert!(
+                matches!(
+                    project_create(&h, profile, name, folder),
+                    Err(HermesError::Spawn { .. })
+                ),
+                "{profile:?} {name:?} {folder:?}"
+            );
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn project_create_returns_hermes_errors_unchanged() {
+        // Hermes 1.1.0, live on a throwaway profile: exit 2, its text on stderr.
+        let text = "project: folder already belongs to project 'my-proj' (p_d469c309); switch to it instead of creating a duplicate";
+        let h = fake_hermes(
+            &tmp("projcreatefail"),
+            &format!("echo \"{text}\" >&2; exit 2"),
+        );
+        match project_create(&h, "coder", "My Proj", "/f") {
+            Err(HermesError::Exit { stderr, code, .. }) => {
+                assert_eq!(stderr, format!("{text}\n"));
+                assert_eq!(code, Some(2));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

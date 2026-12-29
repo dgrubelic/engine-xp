@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { ClippyAgent } from '../apps/clippy/ClippyAgent';
+import { NewProjectProvider } from '../apps/newProject/NewProjectProvider';
 import { apps } from '../apps/registry';
 import { ErrorDialogProvider } from '../hermes/ErrorDialog';
 import { ProjectsProvider } from '../hermes/ProjectsProvider';
@@ -27,23 +28,25 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
     <div className="desktop-screen">
       <ErrorDialogProvider>
         <ProjectsProvider>
-          <WindowManager apps={apps}>
-            <DesktopIcons />
-            <ClippyAgent />
-            <Taskbar
-              startOpen={startOpen}
-              startButtonRef={startButtonRef}
-              onToggleStart={onToggleStart}
-            />
-            {startOpen && (
-              <StartMenu
+          <NewProjectProvider>
+            <WindowManager apps={apps}>
+              <DesktopIcons />
+              <ClippyAgent />
+              <Taskbar
+                startOpen={startOpen}
                 startButtonRef={startButtonRef}
-                onClose={onCloseStart}
-                onLogOff={onLogOff}
-                onTurnOff={onTurnOff}
+                onToggleStart={onToggleStart}
               />
-            )}
-          </WindowManager>
+              {startOpen && (
+                <StartMenu
+                  startButtonRef={startButtonRef}
+                  onClose={onCloseStart}
+                  onLogOff={onLogOff}
+                  onTurnOff={onTurnOff}
+                />
+              )}
+            </WindowManager>
+          </NewProjectProvider>
         </ProjectsProvider>
       </ErrorDialogProvider>
     </div>

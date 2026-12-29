@@ -91,6 +91,14 @@ export const hermes = {
     connectionId: string,
     agent: { name: string; description: string; cloneFrom: string | null },
   ) => call<string>('profile_create', { connectionId, ...agent }),
+  /** Only ever on the user's Create (New Project, #61): `hermes -p <profile> project create --
+   * <name> <folder>` for ONE agent. Resolves with what Hermes printed. */
+  projectCreate: (
+    connectionId: string,
+    project: { profile: string; name: string; folder: string },
+  ) => call<string>('project_create', { connectionId, ...project }),
+  /** Only ever on the user's click: the Mac folder picker (folders only). null = Cancel. */
+  pickFolder: () => call<string | null>('pick_folder'),
   /** Only ever on the user's click: Hermes's global pause for new work. */
   pause: (connectionId: string) => call<string>('hermes_pause', { connectionId }),
   resume: (connectionId: string) => call<string>('hermes_resume', { connectionId }),

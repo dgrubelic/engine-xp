@@ -176,6 +176,7 @@ describe('Start menu', () => {
       .map((item) => item.textContent);
     expect(names).toEqual([
       ...apps.filter(isLauncher).map((a) => a.name),
+      'New Project',
       'All Programs',
       'My Computer',
       'Control Panel',

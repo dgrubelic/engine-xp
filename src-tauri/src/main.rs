@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
 
 type Shared = Arc<Connections>;
 
@@ -259,6 +260,44 @@ async fn session_pin(
         calls::session_pin(&h, &profile, &session_id, pinned)
     })
     .await
+}
+
+/// `project create` for ONE agent (New Project, #61); only from the user's Create. The dialog
+/// calls it once per listed agent, in order. Returns what Hermes printed.
+#[tauri::command]
+async fn project_create(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    name: String,
+    folder: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::project_create(&h, &profile, &name, &folder)
+    })
+    .await
+}
+
+/// Only ever on the user's click (New Project's Browse...): the Mac folder picker, folders only,
+/// opened here, not by the web view. Resolves with the chosen folder, or null on Cancel.
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Result<Option<PathBuf>, HermesError> {
+    let failed = |message: String| HermesError::File {
+        command: "choose folder".into(),
+        message,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Choose the project folder")
+            .blocking_pick_folder();
+        picked
+            .map(|p| p.into_path().map_err(|e| failed(e.to_string())))
+            .transpose()
+    })
+    .await
+    .map_err(|e| failed(e.to_string()))?
 }
 
 /// `profile create` (Add agent, #27); only from the user's click. `clone_from` null = a bare
@@ -555,6 +594,7 @@ fn main() {
     let app = tauri::Builder::default()
         // macOS notifications for Clippy (#31); the UI asks for permission first.
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("connections.json");
             let connections = Connections::load(file)?;
@@ -577,6 +617,8 @@ fn main() {
             open_path,
             session_rename,
             session_pin,
+            project_create,
+            pick_folder,
             profile_create,
             set_default_model,
             hermes_pause,

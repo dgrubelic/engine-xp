@@ -8,8 +8,16 @@ import { useProjects } from '../hermes/projectsContext';
 import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { openChatWindow } from './chat/openChatWindow';
-import { DetailsView, DropButton, Explorer, ExplorerStatusBar, TaskBox } from './explorer/Explorer';
+import {
+  DetailsView,
+  DropButton,
+  Explorer,
+  ExplorerStatusBar,
+  MenuBar,
+  TaskBox,
+} from './explorer/Explorer';
 import { SystemProperties } from './explorer/SystemProperties';
+import { newProjectItems, useNewProject } from './newProject/newProjectContext';
 import { useConnectionInfo, versionState } from './explorer/useHermesVersion';
 import {
   agentChatGroups,
@@ -40,6 +48,7 @@ export function MyComputer({ windowId }: AppProps) {
   const connection = useConnectionInfo(THIS_MAC);
   const [properties, setProperties] = useState(false);
   const [grouped, setGrouped] = useState(true);
+  const newProject = useNewProject();
 
   // Read Hermes again on open (the store shares a refresh already running).
   useEffect(() => {
@@ -110,6 +119,12 @@ export function MyComputer({ windowId }: AppProps) {
   return (
     <div className="my-computer">
       <Explorer
+        // File > New Project (#61). Until the XP menu bar of #64 lands, the smallest entry.
+        menuBar={
+          <MenuBar
+            menus={[{ label: 'File', items: newProjectItems(newProject, 'New Project...') }]}
+          />
+        }
         toolbar={
           <>
             <DropButton

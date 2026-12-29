@@ -3,6 +3,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { openChatWindow } from '../apps/chat/openChatWindow';
 import { MY_COMPUTER_APP } from '../apps/MyComputer';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
+import { useNewProject } from '../apps/newProject/newProjectContext';
 import { isLauncher } from '../apps/types';
 import { acpAgent } from '../hermes/acp';
 import { hermes, THIS_MAC } from '../hermes/bridge';
@@ -48,6 +49,7 @@ export function DesktopIcons() {
   const [agents, setAgents] = useState<NewAgents>(null);
   const [sorted, setSorted] = useState(false);
   const [area, setArea] = useState<HTMLDivElement | null>(null);
+  const newProject = useNewProject();
 
   const myComputer = apps.find((app) => app.id === MY_COMPUTER_APP);
   const icons: Icon[] = [
@@ -119,6 +121,12 @@ export function DesktopIcons() {
   }
 
   const close = () => setMenu(null);
+  const openNewProject =
+    newProject &&
+    (() => {
+      close();
+      newProject();
+    });
 
   return (
     // The desktop itself is focusable (tabIndex -1) only so Shift+F10 reaches it after a click.
@@ -196,8 +204,11 @@ export function DesktopIcons() {
               close();
               void refresh();
             },
+            // #61 has two desktop entries (founder: "multiple ways"): this one and New ▸ Project.
+            newProject: openNewProject,
             newItems: newMenuItems({
               agents,
+              project: openNewProject,
               chatWith: (profile) => {
                 close();
                 void chatWith(profile);

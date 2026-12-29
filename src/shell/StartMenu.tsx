@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import { useNewProject } from '../apps/newProject/newProjectContext';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
 import type { ProjectFolder } from '../hermes/projects';
@@ -55,6 +56,7 @@ function folderLabel(folder: ProjectFolder): string {
 export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Props) {
   const { apps, openApp } = useWindowManager();
   const { snapshot } = useProjects();
+  const newProject = useNewProject();
   const folders = snapshot?.folders ?? [];
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -214,6 +216,18 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
                     <span>{app.name}</span>
                   </button>
                 ))}
+                {newProject && (
+                  // #61: the same New Project dialog as the desktop and File menus.
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xp-plain start-menu__app"
+                    onClick={() => choose(newProject)}
+                  >
+                    <img src={iconUrl('folder', 32)} alt="" width={32} height={32} />
+                    <span>New Project</span>
+                  </button>
+                )}
               </div>
               {folders.length > 0 && (
                 <div role="group" aria-label="Projects" className="start-menu__projects">

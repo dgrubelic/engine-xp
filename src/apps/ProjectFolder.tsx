@@ -35,6 +35,7 @@ import {
   withoutGroups,
   type NewChatAgent,
 } from './projectFolderView';
+import { newProjectItems, useNewProject } from './newProject/newProjectContext';
 import type { AppProps } from './types';
 
 const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
@@ -66,6 +67,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [grouped, setGrouped] = useState(true);
   const taskMenu = useDropMenu('New chat here');
+  const newProject = useNewProject();
   const folder = snapshot?.folders.find((f) => f.key === params.folder);
 
   // Read Hermes again on open (the store shares a refresh already running).
@@ -219,6 +221,8 @@ export function ProjectFolder({ windowId, params }: AppProps) {
           label: 'File',
           items: [
             ...newChatItems,
+            // File > New Project (#61); #64's File › New ▸ takes it as "Project".
+            ...newProjectItems(newProject, 'New Project...'),
             ...(here ? [{ label: 'Show in Finder', onSelect: () => open(here) }] : []),
             { label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) },
           ],

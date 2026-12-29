@@ -160,12 +160,12 @@ describe('desktop right-click (#66)', () => {
     return container.querySelector('.desktop-area') as HTMLElement;
   }
 
-  test('Arrange Icons By ▸, Refresh, New ▸; a right-click highlights nothing', async () => {
+  test('Arrange Icons By ▸, Refresh, New ▸, New Project...; a right-click highlights nothing', async () => {
     profiles = [{ name: 'ann' }, { name: 'bob' }];
     const { container } = renderDesktop();
     fireEvent.contextMenu(area(container));
     const menu = screen.getByRole('menu', { name: 'Desktop' });
-    expect(names(menu)).toEqual(['Arrange Icons By', 'Refresh', 'New']);
+    expect(names(menu)).toEqual(['Arrange Icons By', 'Refresh', 'New', 'New Project...']);
     expect(document.activeElement).toBe(menu);
     expect(menu.classList.contains('desktop-menu--key')).toBe(false);
     expect(within(menu).getAllByRole('separator')).toHaveLength(1);
@@ -173,7 +173,8 @@ describe('desktop right-click (#66)', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'New' }), { detail: 1 });
     const newMenu = await screen.findByRole('menu', { name: 'New' });
     await within(newMenu).findByRole('menuitem', { name: 'Chat with ann' });
-    expect(names(newMenu)).toEqual(['Chat with ann', 'Chat with bob']);
+    expect(names(newMenu)).toEqual(['Project', 'Chat with ann', 'Chat with bob']);
+    expect(within(newMenu).getAllByRole('separator')).toHaveLength(1);
   });
 
   test('Shift+F10 on the desktop opens it with the first item focused', () => {

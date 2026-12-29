@@ -1,0 +1,262 @@
+/* New Project (#61), designer spec v1: XP's Access Permission layout, 400 px wide. Its own
+   file so the parallel v1.1 restyles of index.css don't collide with it. */
+
+.new-project__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 9; /* over windows, taskbar and Start menu; the error dialog (10) above it */
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 8%);
+}
+
+.new-project__backdrop--busy,
+.new-project__backdrop--busy * {
+  cursor: wait;
+}
+
+/* Add Agents: drawn into New Project's backdrop, beside its window, centred over it. */
+.new-project__backdrop--inner {
+  z-index: 3;
+  background: transparent;
+}
+
+/* Tahoma 11 like the rest of the dialog (XP.css gives labels and text fields its pixel font). */
+.new-project label,
+.new-project input[type='text'],
+.new-project__add label {
+  font-family: var(--shell-font);
+  font-size: 11px;
+}
+
+/* XP greys the close button while it does nothing (Creating...). */
+.new-project .title-bar-controls button:disabled {
+  opacity: 0.5;
+}
+
+/* While Add Agents is open, New Project is the inactive owner: grey list selection too. */
+.new-project.wm-window--inactive .new-project__item--selected {
+  background: #d4d0c8;
+  color: #000;
+}
+
+.new-project {
+  position: relative;
+  width: min(400px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.new-project__body {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* One XP tab ("Project") on the panel's top border, like System Properties. */
+.new-project__tab {
+  align-self: flex-start;
+  position: relative;
+  top: 1px;
+  margin-left: 2px;
+  padding: 3px 8px 4px;
+  background: #fcfcfe;
+  border: 1px solid #919b9c;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  box-shadow: inset 0 2px 0 #ffc73c;
+}
+
+.new-project__panel {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 10px 12px;
+  background: #fcfcfe;
+  border: 1px solid #919b9c;
+}
+
+.new-project__label {
+  display: block;
+  margin: 0 0 3px;
+}
+
+.new-project__gap {
+  margin-top: 10px;
+}
+
+/* XP.css's input[type=text], select rule makes it 23; the spec has 21 like the folder box. */
+.new-project input.new-project__name {
+  width: 100%;
+  height: 21px;
+}
+
+.new-project__folder-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Read-only field: RTL box so a long path is cut off with … at its start; LTR text inside. */
+.new-project__folder {
+  flex: 1;
+  min-width: 0;
+  height: 21px;
+  padding: 3px 4px;
+  box-sizing: border-box;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  direction: rtl;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 13px;
+}
+
+.new-project__folder-text {
+  direction: ltr;
+}
+
+/* The sketch's Browse... is about 69 wide (padding alone gives 66 in the button font). */
+.new-project__browse {
+  min-width: 69px;
+  padding: 0 12px;
+}
+
+/* XP list box: 6 rows of 19 px (118 with the border and 1 px padding). */
+.new-project__list {
+  height: 118px;
+  margin: 0;
+  padding: 1px;
+  box-sizing: border-box;
+  list-style: none;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  overflow-y: auto;
+}
+
+.new-project__list:focus {
+  outline: none;
+}
+
+.new-project__list--short {
+  height: 80px;
+}
+
+.new-project__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 3px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.new-project__item img {
+  flex: none;
+}
+
+.new-project__item-name {
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.new-project__item--selected {
+  background: #316ac5;
+  color: #fff;
+}
+
+/* XP: the focused list draws a dotted box around the selected name. */
+.new-project__list:focus .new-project__item--selected .new-project__item-name {
+  outline: 1px dotted #fff;
+}
+
+/* Greyed selection while the list is not focused or is disabled. */
+.new-project__list[aria-disabled='true'] .new-project__item--selected {
+  background: #d4d0c8;
+  color: #000;
+}
+
+/* Add Agents: tick box + icon + name per row (XP.css draws the box on the label). */
+.new-project__add .new-project__item label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.new-project__add {
+  width: min(310px, calc(100% - 16px));
+}
+
+.new-project__add-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.new-project__row-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.new-project__perm-head {
+  display: flex;
+  align-items: flex-end;
+  margin: 12px 0 3px;
+}
+
+.new-project__perm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-project__perm-col {
+  width: 52px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
+.new-project__perm {
+  height: 48px;
+  box-sizing: border-box;
+  padding: 6px 0 6px 12px;
+  border: 1px solid #7f9db9;
+  background: #fff;
+}
+
+.new-project__perm-row {
+  display: flex;
+  align-items: center;
+  height: 18px;
+}
+
+/* An empty label only draws XP.css's tick box: no text gap to its right. */
+.new-project__perm-col label {
+  margin-left: 13px;
+  width: 0;
+  height: 13px;
+}
+
+.new-project__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 2px 2px;
+}
+
+/* Create = the default button (Enter): XP's blue inner rim. */
+.new-project__default:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 1px #8fa9e8,
+    inset 0 0 0 2px #c4d2f5;
+}
