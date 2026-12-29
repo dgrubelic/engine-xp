@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '../../hermes/bridge';
+import { ALL_PROJECTS, folderTree, inFolder, NEEDS_YOU, type BoardItem } from '../board/boardModel';
 import {
   blockedItems,
   boardStatus,
   boardTasks,
   contactsOf,
+  isNeedsYou,
   sectionsOf,
   type StatusOf,
 } from './contacts';
@@ -83,8 +85,8 @@ describe('status from the Hermes board', () => {
     ]);
   });
 
-  it('lists blocked tasks of known profiles in the Needs-you box', () => {
-    expect(blockedItems(tasks, team)).toEqual([
+  it('lists blocked tasks in the Needs-you box, with the task for Show task (#95)', () => {
+    expect(blockedItems(tasks)).toEqual([
       {
         id: 'task:t_c3d4e5f6',
         once: 'task:t_c3d4e5f6',
@@ -92,8 +94,46 @@ describe('status from the Hermes board', () => {
         profile: 'ops',
         title: 'blocked task',
         detail: 'Which colour for the logo?',
+        taskId: 't_c3d4e5f6',
+      },
+      // Board's Needs you folder lists it too, so the box does (it hid it before #95).
+      {
+        id: 'task:t_a7b8c9d0',
+        once: 'task:t_a7b8c9d0',
+        kind: 'task',
+        profile: 'ghost',
+        title: 'blocked task',
+        detail: 'Task of a removed profile',
+        taskId: 't_a7b8c9d0',
       },
     ]);
+  });
+
+  it("one rule (#95): the box lists exactly Board's Needs you folder, whoever the assignee", () => {
+    const mixed: BoardItem[] = [
+      ...tasks,
+      { id: 't_a1', title: 'Nobody has it', assignee: null, status: 'blocked' },
+      { id: 't_a3', title: 'Waiting for a parent', assignee: 'ops', status: 'todo' },
+      { id: 't_a4', title: 'Answered', assignee: 'ops', status: 'done' },
+      { id: 't_a5', title: 'Old and blocked', assignee: 'ops', status: 'archived' },
+    ];
+    const box = blockedItems(mixed).map((i) => i.taskId);
+    const folder = mixed.filter((t) => inFolder(NEEDS_YOU, t, new Map())).map((t) => t.id);
+    expect(box).toEqual(folder);
+    expect(box).toEqual(['t_c3d4e5f6', 't_a7b8c9d0', 't_a1']);
+    expect(mixed.filter(isNeedsYou).map((t) => t.id)).toEqual(box);
+    // No assignee, or one that is no profile any more: listed all the same.
+    expect(blockedItems(mixed).map((i) => i.profile)).toEqual(['ops', 'ghost', '(no assignee)']);
+    // Board's folder count follows the same rule.
+    const tree = folderTree(mixed, new Map(), {
+      showDone: false,
+      showArchived: false,
+      archivedKnown: false,
+      filter: ALL_PROJECTS,
+      projects: [],
+      placed: false,
+    });
+    expect(tree.needsYou.count).toBe(box.length);
   });
 
   it('an empty board leaves everyone Online', () => {

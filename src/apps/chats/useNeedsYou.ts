@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { THIS_MAC, type Profile } from '../../hermes/bridge';
+import { THIS_MAC } from '../../hermes/bridge';
 import type { ShowError } from '../../hermes/errorContext';
 import { toErrorText } from '../../hermes/errorText';
 import { useWindowManager } from '../../wm/context';
@@ -10,6 +10,8 @@ import {
   type OpenApproval,
 } from '../chat/openChats';
 import { CHAT_APP } from '../chat/openChatWindow';
+import { BOARD_APP } from '../board/Board';
+import { showTaskRequests } from '../board/showTask';
 import {
   approvalItems,
   blockedItems,
@@ -29,6 +31,8 @@ export interface NeedsYou {
   items: readonly NeedsYouItem[];
   /** Brings the chat window with that key to the front (and out of the taskbar). */
   goToChat: (chatKey: string) => void;
+  /** "Show task": the one Board window, on Needs you with that task selected (#95). */
+  showTask: (taskId: string) => void;
 }
 
 /** What "Hermes error" shows: Hermes's own words, else our one-line summary. */
@@ -40,11 +44,10 @@ function errorLine(error: unknown): string {
 /**
  * Everything waiting for the user on This Mac, from the data #24 and #25 already keep: open
  * approval cards and Hermes failures of open chats (`openChats`), plus blocked tasks of the
- * shared board read. `profiles` = the known profiles (blocked tasks of others are left out);
- * null while unknown, then no blocked tasks are listed yet.
+ * shared board read (every task `isNeedsYou` holds: the same ones as Board's Needs you folder).
  */
-export function useNeedsYou(profiles: readonly Profile[] | null, showError: ShowError): NeedsYou {
-  const { state: wm, dispatch } = useWindowManager();
+export function useNeedsYou(showError: ShowError): NeedsYou {
+  const { state: wm, dispatch, openApp } = useWindowManager();
   const board = useBoard(THIS_MAC, showError);
   const allApprovals = useSyncExternalStore(subscribePendingApprovals, openApprovals);
   const allErrors = useSyncExternalStore(subscribePendingApprovals, openErrors);
@@ -79,7 +82,7 @@ export function useNeedsYou(profiles: readonly Profile[] | null, showError: Show
           ...where(e.target.profile, e.target.sessionId),
         })),
     ),
-    ...(board && profiles ? blockedItems(board, profiles) : []),
+    ...(board ? blockedItems(board) : []),
   ];
 
   function goToChat(chatKey: string) {
@@ -87,5 +90,10 @@ export function useNeedsYou(profiles: readonly Profile[] | null, showError: Show
     if (win) dispatch({ type: 'focus', id: win.id });
   }
 
-  return { board, approvals, items, goToChat };
+  // Opens the one Board window (or brings it forward) on that task (#95).
+  function showTask(taskId: string) {
+    if (showTaskRequests.ask(taskId)) openApp(BOARD_APP);
+  }
+
+  return { board, approvals, items, goToChat, showTask };
 }

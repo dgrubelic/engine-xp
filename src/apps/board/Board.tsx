@@ -8,7 +8,15 @@
  * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
  * (`useBoardRead`, the same one Chats and Clippy use): no second poll, no `kanban stats`.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { placeTasks, type TaskPlacement } from '../../hermes/board';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
@@ -23,6 +31,7 @@ import { Grip, Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
 import type { AppProps } from '../types';
 import { ReadingPane } from './ReadingPane';
+import { showTaskRequests, type ShowTaskRequest } from './showTask';
 import {
   ALL_PROJECTS,
   dateGroups,
@@ -99,6 +108,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const focusPane = useRef(false);
   const scrollToRow = useRef<string | null>(null);
 
+  const jump = useSyncExternalStore(showTaskRequests.subscribe, showTaskRequests.get);
+  const [jumped, setJumped] = useState<ShowTaskRequest | null>(null);
+
   const { read, refresh } = useBoardRead(THIS_MAC, showError, showArchived);
   const projects = useMemo(() => snapshot?.folders ?? [], [snapshot]);
   const tasks = useMemo<BoardItem[]>(() => {
@@ -163,6 +175,21 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const allFolders = [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)];
   // A folder that went away (Show done unticked, an agent without tasks) falls back to Needs you.
   const current: FolderId = allFolders.some((f) => f.id === folder) ? folder : NEEDS_YOU;
+  // "Show task" from the Needs-you box or Clippy (#95): Needs you opens with that task selected
+  // and the reading pane on (its block reason is the pane's first part). Look for and the
+  // Project: filter step aside so the row shows; Back returns to the folder that was open.
+  if (jump !== null && jump.seq !== jumped?.seq) {
+    setJumped(jump);
+    setFind('');
+    setFilter(ALL_PROJECTS);
+    setReadingPane(true);
+    setSelected(jump.taskId);
+    setRevealing(jump.taskId);
+    if (current !== NEEDS_YOU) {
+      setBack((b) => [...b, current]);
+      setFolder(NEEDS_YOU);
+    }
+  }
   const currentLabel = folderLabel(current, projects);
   const dated = current === statusFolder('done') || current === statusFolder('archived');
   const inCurrent = useMemo(
@@ -184,8 +211,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const isOpenGroup = (g: TaskGroup) => groupOpen.get(`${current}/${g.key}`) ?? !g.closed;
   // A task revealed by a reading-pane link (`revealTask`): on the first render of its folder,
   // the group that holds it opens (a closed date group such as Yesterday, or one the user shut),
-  // so its row shows, selected.
-  if (revealing !== null) {
+  // so its row shows, selected. A "Show task" before the first read waits for it.
+  if (revealing !== null && read) {
     setRevealing(null);
     const g = groups.find((x) => x.tasks.some((t) => t.id === revealing));
     if (g && !isOpenGroup(g)) setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, true));
@@ -217,11 +244,30 @@ function BoardWindow({ windowId }: { windowId: string }) {
   useEffect(() => {
     const id = scrollToRow.current;
     if (id === null) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
+    // Before the first read (Board just opened by "Show task") the row is still to come.
+    if (!row && !read) return;
     scrollToRow.current = null;
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    row?.scrollIntoView({ block: 'nearest' });
   });
+
+  // "Show task" handled: the request is taken, the pane shows the task from its top (the block
+  // reason) and gets focus, as an item opened from Outlook's Reminder window had it. The window
+  // comes to the front through the WM (`openApp` on the one Board window).
+  useEffect(() => {
+    if (jumped === null) return;
+    showTaskRequests.done(jumped.seq);
+    const pane = paneRef.current;
+    if (pane) {
+      pane.scrollTop = 0;
+      pane.focus();
+    }
+    const row = listRef.current?.querySelector<HTMLElement>(
+      `[data-task="${CSS.escape(jumped.taskId)}"]`,
+    );
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    else scrollToRow.current = jumped.taskId;
+  }, [jumped]);
 
   function go(next: FolderId) {
     if (next === current) return;

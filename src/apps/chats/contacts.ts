@@ -64,7 +64,7 @@ export function boardStatus(
 ): StatusOf {
   return (profile) => {
     const own = tasks.filter((t) => t.assignee === profile.name);
-    const blocked = own.find((t) => t.status === 'blocked');
+    const blocked = own.find(isNeedsYou);
     if (blocked) return { status: 'needs_you', detail: `Blocked: ${blocked.title}` };
     if (pendingApprovals.has(profile.name)) {
       return { status: 'needs_you', detail: 'Waiting for your approval' };
@@ -75,22 +75,28 @@ export function boardStatus(
   };
 }
 
-/** Blocked board tasks as Needs-you items, in Hermes's order. Only tasks of known profiles. */
-export function blockedItems(
-  tasks: readonly BoardTask[],
-  profiles: readonly Profile[],
-): NeedsYouItem[] {
-  const names = new Set(profiles.map((p) => p.name));
-  return tasks
-    .filter((t) => t.status === 'blocked' && t.assignee !== null && names.has(t.assignee))
-    .map((t) => ({
-      id: `task:${t.id}`,
-      once: `task:${t.id}`,
-      kind: 'task' as const,
-      profile: t.assignee ?? '',
-      title: 'blocked task',
-      detail: t.title,
-    }));
+/** How a task without an assignee is named (Board rows, Needs-you items). */
+export const NO_ASSIGNEE = '(no assignee)';
+
+/** The ONE Needs-you rule for board tasks (#95): Hermes's status `blocked`, nothing of our own.
+ * The contact list's Needs-you box, Clippy's Waiting list and Board's Needs you folder all use
+ * it, so they always list the same tasks. */
+export function isNeedsYou(t: Pick<BoardTask, 'status'>): boolean {
+  return t.status === 'blocked';
+}
+
+/** Blocked board tasks as Needs-you items, in Hermes's order: every task `isNeedsYou` holds,
+ * whoever it is assigned to (Board's Needs you folder lists the same ones). */
+export function blockedItems(tasks: readonly BoardTask[]): NeedsYouItem[] {
+  return tasks.filter(isNeedsYou).map((t) => ({
+    id: `task:${t.id}`,
+    once: `task:${t.id}`,
+    kind: 'task' as const,
+    profile: t.assignee ?? NO_ASSIGNEE,
+    title: 'blocked task',
+    detail: t.title,
+    taskId: t.id,
+  }));
 }
 
 export interface Contact {
@@ -119,6 +125,8 @@ export interface NeedsYouItem {
   chatKey?: string;
   /** That chat window's title (for "Go to chat: <chat>"). */
   chat?: string;
+  /** The board task "Show task" opens in Board (#95): blocked tasks only. */
+  taskId?: string;
 }
 
 /** An approval card waiting in an open chat (see `openApprovals`). */

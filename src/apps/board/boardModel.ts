@@ -5,7 +5,7 @@
  * assignees and titles. Nothing of our own on top: "Needs you" is Hermes's `blocked`, the same
  * rule as the contact list's box. Display grouping and hiding done/archived happen here.
  */
-import type { BoardTask } from '../chats/contacts';
+import { isNeedsYou, NO_ASSIGNEE, type BoardTask } from '../chats/contacts';
 import type { KanbanTask } from '../../hermes/board';
 import type { ProjectFolder } from '../../hermes/projects';
 
@@ -48,7 +48,7 @@ export const projectFolder = (key: string): FolderId => `project:${key}`;
 
 export type GroupBy = 'status' | 'agent' | 'project' | 'none';
 
-export const NO_ASSIGNEE = '(no assignee)';
+export { NO_ASSIGNEE };
 export const NO_PROJECT_NAME = 'No project';
 
 export function isOpen(t: Pick<BoardTask, 'status'>): boolean {
@@ -71,7 +71,7 @@ export function matchesFind(t: BoardTask, find: string): boolean {
 
 /** The tasks a folder holds, before the project filter and Find. */
 export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolean {
-  if (folder === NEEDS_YOU) return t.status === 'blocked';
+  if (folder === NEEDS_YOU) return isNeedsYou(t);
   const [kind, ...rest] = folder.split(':');
   const value = rest.join(':');
   switch (kind) {
@@ -137,11 +137,13 @@ export function folderTree(
   const byAgent = new Map<string, number>();
   const agents = new Set<string>();
   const byProject = new Map<string, number>();
+  let needsYou = 0;
   for (const t of tasks) {
     if (t.status === 'archived' && !o.showArchived) continue;
     if (t.status === 'done' && !o.showDone) continue;
     agents.add(t.assignee ?? '');
     if (!matchesProject(t, o.filter, places)) continue;
+    if (isNeedsYou(t)) needsYou += 1;
     byStatus.set(t.status, (byStatus.get(t.status) ?? 0) + 1);
     if (!isOpen(t)) continue;
     byAgent.set(t.assignee ?? '', (byAgent.get(t.assignee ?? '') ?? 0) + 1);
@@ -177,7 +179,7 @@ export function folderTree(
     ...(o.placed ? {} : { dim: true }),
   }));
   return {
-    needsYou: { id: NEEDS_YOU, label: 'Needs you', count: byStatus.get('blocked') ?? 0 },
+    needsYou: { id: NEEDS_YOU, label: 'Needs you', count: needsYou },
     sections: [
       { id: 'status', label: 'By status', folders: statuses },
       {

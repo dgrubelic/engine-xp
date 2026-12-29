@@ -1,16 +1,15 @@
 /**
- * What Clippy knows while the app runs (#31): the profiles (for the Waiting list), the log,
- * and the balloons still to show. One store for the desktop figure and the Waiting / Log
+ * What Clippy knows while the app runs (#31): the log and the balloons still to show. One
+ * store for the desktop figure and the Waiting / Log
  * window. Restarting the app starts it empty; the board part of the log is then read from
  * Hermes again (`ClippyAgent`).
  *
  * Each Needs-you item is announced once (by its id), even if it disappears and comes back,
  * and never again after a reload or restart: the item's `once` key (and a board task's
  * finished run) is kept in the webview's localStorage, the newest `ANNOUNCED_MAX` of them.
- * Clippy never answers anything: a balloon only leads to the chat.
+ * Clippy never answers anything: a balloon only leads to the chat or to Board (#95).
  */
 import type { BoardRun } from '../../hermes/board';
-import type { Profile } from '../../hermes/bridge';
 import type { BoardTask, NeedsYouItem } from '../chats/contacts';
 import { needEntry, runEntries, sortLog, type LogEntry } from './clippyLog';
 
@@ -24,10 +23,11 @@ export interface Balloon {
   text: string;
   chatKey?: string;
   chat?: string;
+  /** A blocked board task: "Show task" opens it in Board (#95). */
+  taskId?: string;
 }
 
 export interface ClippyState {
-  profiles: readonly Profile[] | null;
   log: readonly LogEntry[];
   /** The first board read for the log has finished (or failed). */
   logReady: boolean;
@@ -64,7 +64,7 @@ function writeAnnounced(keys: readonly string[]) {
   }
 }
 
-const EMPTY: ClippyState = { profiles: null, log: [], logReady: false, balloons: [] };
+const EMPTY: ClippyState = { log: [], logReady: false, balloons: [] };
 
 /** The balloon headline for a new Needs-you item. */
 export function needsHeadline(item: NeedsYouItem): string {
@@ -112,10 +112,6 @@ export class ClippyStore {
 
   get = (): ClippyState => this.state;
 
-  setProfiles(profiles: readonly Profile[]) {
-    this.set({ profiles });
-  }
-
   /** True only the first time: the board part of the log is read once per app run. */
   claimLogBuild(): boolean {
     if (this.logClaimed) return false;
@@ -152,6 +148,7 @@ export class ClippyStore {
         text: needsText(item),
         ...(item.chatKey !== undefined ? { chatKey: item.chatKey } : {}),
         ...(item.chat !== undefined ? { chat: item.chat } : {}),
+        ...(item.taskId !== undefined ? { taskId: item.taskId } : {}),
       }));
     for (const item of fresh) {
       const line = needEntry(item, now);

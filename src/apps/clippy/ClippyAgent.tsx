@@ -15,7 +15,7 @@ import {
   type BoardRun,
   type WatchEvent,
 } from '../../hermes/board';
-import { hermes, HermesError, THIS_MAC } from '../../hermes/bridge';
+import { HermesError, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { appInBackground, askNotifyPermission, notify } from '../../hermes/notify';
 import { iconUrl } from '../../icons';
@@ -64,11 +64,13 @@ function ClippyBalloon({
   more,
   figure,
   goToChat,
+  showTask,
 }: {
   balloon: Balloon;
   more: number;
   figure: RefObject<HTMLButtonElement | null>;
   goToChat: (chatKey: string) => void;
+  showTask: (taskId: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState(false);
@@ -128,6 +130,19 @@ function ClippyBalloon({
             Go to chat
           </button>
         )}
+        {balloon.kind === 'needs' && balloon.taskId !== undefined && (
+          <button
+            type="button"
+            aria-label={`Show task: ${balloon.text}`}
+            onKeyDown={onKeyDown}
+            onClick={() => {
+              showTask(balloon.taskId ?? '');
+              clippy.dismiss(balloon.id);
+            }}
+          >
+            Show task
+          </button>
+        )}
         <button type="button" onKeyDown={onKeyDown} onClick={() => close(balloon.id)}>
           {balloon.kind === 'needs' ? 'Later' : 'OK'}
         </button>
@@ -154,7 +169,7 @@ export function ClippyAgent() {
   const showError = useShowError();
   const { openApp, state: wm } = useWindowManager();
   const state = useSyncExternalStore(clippy.subscribe, clippy.get);
-  const { board, items, goToChat } = useNeedsYou(state.profiles, showError);
+  const { board, items, goToChat, showTask } = useNeedsYou(showError);
 
   // Latest values for the event handlers below.
   const latest = useRef({ board, wm, showError });
@@ -162,18 +177,9 @@ export function ClippyAgent() {
     latest.current = { board, wm, showError };
   });
 
-  // The profiles (Waiting lists blocked tasks of known agents only), and macOS's permission.
+  // macOS's permission for notifications.
   useEffect(() => {
     void askNotifyPermission();
-    if (clippy.get().profiles !== null) return;
-    let live = true;
-    hermes.profileList(THIS_MAC).then(
-      (profiles) => live && clippy.setProfiles(profiles),
-      (e: unknown) => live && latest.current.showError(e),
-    );
-    return () => {
-      live = false;
-    };
   }, []);
 
   // Each new Needs-you item: one balloon (and a notification when the app is not in front).
@@ -296,6 +302,7 @@ export function ClippyAgent() {
           more={state.balloons.length - 1}
           figure={figure}
           goToChat={goToChat}
+          showTask={showTask}
         />
       )}
       <button

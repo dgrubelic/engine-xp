@@ -74,12 +74,7 @@ function ContactList({ windowId }: { windowId: string }) {
     (pause.paused !== null ? resumeRef : pauseRef).current?.focus();
   }, [pause.busy, pause.paused]);
   // The shared board read and everything waiting (also what Clippy shows, #31).
-  const {
-    board,
-    approvals,
-    items: needsYou,
-    goToChat,
-  } = useNeedsYou(snapshot?.profiles ?? null, showError);
+  const { board, approvals, items: needsYou, goToChat, showTask } = useNeedsYou(showError);
   // Agents with an approval waiting in an open chat window.
   const waiting = useMemo(() => new Set(approvals.map((a) => a.target.profile)), [approvals]);
 
@@ -282,7 +277,9 @@ function ContactList({ windowId }: { windowId: string }) {
                   <span aria-hidden="true">{open ? '▼' : '▶'}</span> {section.title} ({total})
                 </button>
               </h2>
-              {open && items && <NeedsYouBox items={items} onGoToChat={goToChat} />}
+              {open && items && (
+                <NeedsYouBox items={items} onGoToChat={goToChat} onShowTask={showTask} />
+              )}
               {open && section.contacts.length > 0 && (
                 <ul className="chats__contacts" aria-labelledby={headId}>
                   {section.contacts.map((contact) => (
@@ -415,13 +412,16 @@ function useWaitingAnnouncement(count: number): string {
 }
 
 /** The box on top of the list: everything waiting for the user (open approvals, then
- * blocked tasks). An approval's item only leads to its chat; it never answers anything. */
+ * blocked tasks). An approval's item only leads to its chat, a blocked task's item to Board
+ * ("Show task", #95); neither answers anything. */
 function NeedsYouBox({
   items,
   onGoToChat,
+  onShowTask,
 }: {
   items: readonly NeedsYouItem[];
   onGoToChat: (chatKey: string) => void;
+  onShowTask: (taskId: string) => void;
 }) {
   // Contacts in Needs you without a box item: the group shows, the box does not.
   if (items.length === 0) return null;
@@ -443,6 +443,16 @@ function NeedsYouBox({
               onClick={() => onGoToChat(item.chatKey ?? '')}
             >
               Go to chat
+            </button>
+          )}
+          {item.taskId !== undefined && (
+            <button
+              type="button"
+              className="chats__go"
+              aria-label={`Show task: ${item.detail}`}
+              onClick={() => onShowTask(item.taskId ?? '')}
+            >
+              Show task
             </button>
           )}
         </li>

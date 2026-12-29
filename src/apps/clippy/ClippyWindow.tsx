@@ -15,7 +15,7 @@ type Tab = 'waiting' | 'log';
 export function ClippyWindow({ windowId }: AppProps) {
   const showError = useShowError();
   const state = useSyncExternalStore(clippy.subscribe, clippy.get);
-  const { items, goToChat } = useNeedsYou(state.profiles, showError);
+  const { items, goToChat, showTask } = useNeedsYou(showError);
   const [tab, setTab] = useState<Tab>('waiting');
   const [copied, setCopied] = useState(false);
   const id = (t: Tab) => `${windowId}-${t}`;
@@ -58,7 +58,7 @@ export function ClippyWindow({ windowId }: AppProps) {
           className="clippy-window__panel"
         >
           <p className="clippy-window__note">The same items as Needs you in Chats.</p>
-          <WaitingList items={items} onGoToChat={goToChat} />
+          <WaitingList items={items} onGoToChat={goToChat} onShowTask={showTask} />
         </article>
       ) : (
         <article
@@ -90,9 +90,11 @@ export function ClippyWindow({ windowId }: AppProps) {
 function WaitingList({
   items,
   onGoToChat,
+  onShowTask,
 }: {
   items: readonly NeedsYouItem[];
   onGoToChat: (chatKey: string) => void;
+  onShowTask: (taskId: string) => void;
 }) {
   if (items.length === 0) {
     return <p className="clippy-window__empty">Nothing is waiting for you.</p>;
@@ -114,6 +116,15 @@ function WaitingList({
               onClick={() => onGoToChat(item.chatKey ?? '')}
             >
               Go to chat
+            </button>
+          )}
+          {item.taskId !== undefined && (
+            <button
+              type="button"
+              aria-label={`Show task: ${item.detail}`}
+              onClick={() => onShowTask(item.taskId ?? '')}
+            >
+              Show task
             </button>
           )}
         </li>
