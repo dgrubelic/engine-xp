@@ -1,0 +1,516 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { emit } from '@tauri-apps/api/event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { useEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AcpPayload } from '../../hermes/acp';
+import type { WatchPayload } from '../../hermes/board';
+import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
+import { useWindowManager } from '../../wm/context';
+import { WindowManager } from '../../wm/WindowManager';
+import { openChatWindow } from '../chat/openChatWindow';
+import { approvalItems } from '../chats/contacts';
+import { BOARD_POLL_MS } from '../chats/useBoard';
+import { apps } from '../registry';
+import { ClippyAgent, FINISHED_MS } from './ClippyAgent';
+import { ANNOUNCED_KEY, ANNOUNCED_MAX, clippy, ClippyStore } from './clippyStore';
+
+const notifier = vi.hoisted(() => ({ background: false, sent: [] as [string, string][] }));
+vi.mock('../../hermes/notify', () => ({
+  askNotifyPermission: () => Promise.resolve(true),
+  appInBackground: () => notifier.background,
+  notify: (title: string, body: string) => {
+    notifier.sent.push([title, body]);
+    return Promise.resolve();
+  },
+}));
+
+const desktop = globalThis as { isTauri?: boolean };
+
+const profile = (name: string) => ({ name, model: 'm', gateway: 'stopped', active: false });
+
+interface Hermes {
+  board: unknown[];
+  runs: Record<string, unknown[]>;
+  calls: { cmd: string; args: unknown }[];
+  answered: unknown[];
+}
+
+/** A fake bridge; `state` is read on every call, so a test can change Hermes's answers. */
+function fakeHermes(state: Hermes) {
+  desktop.isTauri = true;
+  mockIPC(
+    (cmd, args) => {
+      state.calls.push({ cmd, args });
+      switch (cmd) {
+        case 'profile_list':
+          return [profile('coder'), profile('ops')];
+        case 'kanban_list':
+          return state.board;
+        case 'kanban_runs':
+          return state.runs[(args as { taskId: string }).taskId] ?? [];
+        case 'acp_prompt':
+          return { stopReason: 'end_turn' };
+        case 'acp_answer_permission':
+          state.answered.push(args);
+          return null;
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+}
+
+function hermesState(): Hermes {
+  return { board: [], runs: {}, calls: [], answered: [] };
+}
+
+function Desktop({ chats = [] as { sessionId: string; title: string }[] }) {
+  return (
+    <ErrorDialogProvider>
+      <WindowManager apps={apps}>
+        <OpenChats chats={chats} />
+        <ClippyAgent />
+      </WindowManager>
+    </ErrorDialogProvider>
+  );
+}
+
+function OpenChats({ chats }: { chats: { sessionId: string; title: string }[] }) {
+  const { openApp } = useWindowManager();
+  useEffect(() => {
+    for (const c of chats) {
+      openChatWindow(openApp, {
+        profile: 'coder',
+        sessionId: c.sessionId,
+        title: c.title,
+        cwd: '/tmp/x',
+        place: 'No project',
+        source: null,
+        fresh: true,
+      });
+    }
+    // Opened once, like a user would.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openApp]);
+  return null;
+}
+
+const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+const balloon = () => screen.queryByRole('status', { name: 'Clippy says' });
+
+const windowNamed = (name: string) => screen.getAllByRole('region', { name })[0] as HTMLElement;
+
+const blocked = (id: string, title: string) => ({
+  id,
+  title,
+  assignee: 'ops',
+  status: 'blocked',
+  started_at: 1_798_500_000,
+  completed_at: null,
+});
+
+/** Hermes asks for an approval in chat `s1` (again after `session/load`: same tool call). */
+function askApproval(toolCallId: string, title: string) {
+  return act(async () => {
+    await emit('acp', {
+      connectionId: 'this-mac',
+      profile: 'coder',
+      event: {
+        type: 'permission_request',
+        generation: 1,
+        requestId: 0,
+        sessionId: 's1',
+        toolCall: { toolCallId, title },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    } satisfies AcpPayload);
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  clippy.reset();
+  notifier.background = false;
+  notifier.sent = [];
+});
+
+afterEach(async () => {
+  cleanup();
+  // Closed chats let go on a timer: run it before the fake clock goes.
+  if (vi.isFakeTimers()) await act(() => vi.runOnlyPendingTimersAsync());
+  vi.useRealTimers();
+  await tick(); // closed chats and Clippy let go first
+  clearMocks();
+  delete desktop.isTauri;
+});
+
+describe('Clippy', () => {
+  it('announces each new Needs-you item once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = hermesState();
+    state.board = [blocked('t_1', 'Which logo colour?')];
+    fakeHermes(state);
+    render(<Desktop />);
+
+    expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
+    expect(within(balloon() as HTMLElement).getByText('“Which logo colour?”')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Clippy: 1 waiting/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(balloon()).toBeNull();
+
+    // The next board read has the same item: no second balloon.
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(state.calls.filter((c) => c.cmd === 'kanban_list').length).toBeGreaterThan(1);
+    expect(balloon()).toBeNull();
+
+    // A new item: one balloon, for it only. "Later" left the first one waiting.
+    state.board = [blocked('t_1', 'Which logo colour?'), blocked('t_2', 'Approve the font?')];
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(await screen.findByText('“Approve the font?”')).toBeTruthy();
+    expect(screen.queryByText('“Which logo colour?”')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Clippy: 2 waiting/ })).toBeTruthy();
+    // The app was in front: no macOS notification.
+    expect(notifier.sent).toEqual([]);
+  });
+
+  it('never announces a still-waiting item again after a reload or restart', async () => {
+    const state = hermesState();
+    state.board = [blocked('t_1', 'Which logo colour?')];
+    fakeHermes(state);
+    notifier.background = true;
+    const chats = [{ sessionId: 's1', title: 'Fix it' }];
+    render(<Desktop chats={chats} />);
+    expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
+    await askApproval('tc-1', 'Approve edit: note.txt');
+    await screen.findByRole('button', { name: /^Clippy: 2 waiting/ });
+    expect(notifier.sent.map(([title]) => title)).toEqual([
+      'ops: board task blocked.',
+      'coder asks for your approval.',
+    ]);
+    expect(localStorage.getItem(ANNOUNCED_KEY)).not.toContain('note.txt');
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(balloon()).toBeNull();
+
+    // Reload: the task is still blocked and Hermes asks the same approval again.
+    cleanup();
+    await tick();
+    clippy.reset();
+    render(<Desktop chats={chats} />);
+    await tick();
+    await askApproval('tc-1', 'Approve edit: note.txt');
+    await screen.findByRole('button', { name: /^Clippy: 2 waiting/ });
+    await tick();
+    expect(balloon()).toBeNull();
+    expect(notifier.sent).toHaveLength(2);
+    // Only Clippy keeps quiet: the card is in the chat and both wait in the Waiting tab.
+    expect(within(windowNamed('Fix it · coder')).getByText('Approve edit: note.txt')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 2 waiting/ }));
+    expect(within(windowNamed('Clippy')).getByRole('tab', { name: 'Waiting (2)' })).toBeTruthy();
+
+    // A new request is still announced.
+    await askApproval('tc-2', 'Approve edit: menu.txt');
+    expect(await screen.findByText('coder asks for your approval.')).toBeTruthy();
+    expect(within(balloon() as HTMLElement).getByText('Approve edit: menu.txt')).toBeTruthy();
+    expect(notifier.sent).toHaveLength(3);
+  });
+
+  it('keeps the newest announced keys only', () => {
+    const store = new ClippyStore();
+    const item = (n: number) => ({
+      id: `task:t_${n}`,
+      once: `task:t_${n}`,
+      kind: 'task' as const,
+      profile: 'ops',
+      title: 'blocked task',
+      detail: `Task ${n}`,
+    });
+    store.announce(Array.from({ length: ANNOUNCED_MAX + 1 }, (_, n) => item(n)));
+    const kept = JSON.parse(localStorage.getItem(ANNOUNCED_KEY) ?? '[]') as string[];
+    expect(kept).toHaveLength(ANNOUNCED_MAX);
+    expect(kept[0]).toBe('task:t_1');
+    // After a restart the oldest one, no longer kept, is announced again; the others not.
+    const restarted = new ClippyStore();
+    expect(restarted.announce([item(0), item(1), item(ANNOUNCED_MAX)]).map((b) => b.id)).toEqual([
+      'task:t_0',
+    ]);
+  });
+
+  it('stores only ids for approvals, never what Hermes asks', () => {
+    const asks = 'Run: deploy --token SECRET_LOOKING_ARG';
+    const approval = (id: string, call?: string) => ({
+      id,
+      profile: 'coder',
+      asks,
+      ...(call !== undefined ? { call } : {}),
+      chatKey: 'chat:s1:coder',
+      chat: 'Fix it',
+    });
+    // An older stored approval key (with the asked text) and a current one.
+    localStorage.setItem(
+      ANNOUNCED_KEY,
+      JSON.stringify(['approval:chat:s1:coder/tc-0\nRun: old --token X', 'task:t_9']),
+    );
+    const store = new ClippyStore();
+    const balloons = store.announce(approvalItems([approval('a1', 'tc-1'), approval('a2')]));
+    expect(balloons).toHaveLength(2); // Both announced in this run.
+    const raw = localStorage.getItem(ANNOUNCED_KEY) ?? '';
+    expect(raw).not.toContain('SECRET_LOOKING_ARG');
+    expect(raw).not.toContain('--token');
+    // Without a tool call id nothing is stored; the old-shape key is dropped.
+    expect(JSON.parse(raw)).toEqual(['task:t_9', 'approval:chat:s1:coder/tc-1']);
+  });
+
+  it('Esc closes the balloon; focus goes to Clippy only from inside it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = hermesState();
+    state.board = [blocked('t_1', 'Which logo colour?')];
+    fakeHermes(state);
+    render(<Desktop chats={[{ sessionId: 's1', title: 'Fix it' }]} />);
+    await screen.findByText('ops: board task blocked.');
+    const figure = screen.getByRole('button', { name: /^Clippy: / });
+
+    // Esc on Later: closed, and focus is on Clippy, not lost on <body>.
+    const later = screen.getByRole('button', { name: 'Later' });
+    act(() => later.focus());
+    fireEvent.keyDown(later, { key: 'Escape' });
+    expect(balloon()).toBeNull();
+    expect(document.activeElement).toBe(figure);
+
+    // Typing in a chat: the "finished" balloon goes after 10 s and focus stays in the chat.
+    const chat = windowNamed('Fix it · coder');
+    const box = within(chat).getByRole('textbox');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.submit(box.closest('form') as HTMLFormElement);
+    await screen.findByText('coder finished a reply.');
+    await act(() => vi.advanceTimersByTimeAsync(FINISHED_MS));
+    expect(balloon()).toBeNull();
+    expect(document.activeElement).toBe(box);
+
+    // The timer waits while the mouse is over the balloon or focus is in it.
+    fireEvent.change(box, { target: { value: 'again' } });
+    fireEvent.submit(box.closest('form') as HTMLFormElement);
+    await screen.findByText('coder finished a reply.');
+    fireEvent.mouseEnter(balloon() as HTMLElement);
+    await act(() => vi.advanceTimersByTimeAsync(FINISHED_MS * 2));
+    expect(balloon()).not.toBeNull();
+    const ok = screen.getByRole('button', { name: 'OK' });
+    act(() => ok.focus());
+    fireEvent.mouseLeave(balloon() as HTMLElement);
+    await act(() => vi.advanceTimersByTimeAsync(FINISHED_MS * 2));
+    expect(balloon()).not.toBeNull();
+    fireEvent.click(ok);
+    expect(balloon()).toBeNull();
+    expect(document.activeElement).toBe(figure);
+  });
+
+  it('Go to chat opens the chat window the item is in, and answers nothing', async () => {
+    const state = hermesState();
+    fakeHermes(state);
+    render(
+      <Desktop
+        chats={[
+          { sessionId: 's1', title: 'Fix it' },
+          { sessionId: 's2', title: 'Menu' },
+        ]}
+      />,
+    );
+    await tick();
+    notifier.background = true;
+    await act(async () => {
+      await emit('acp', {
+        connectionId: 'this-mac',
+        profile: 'coder',
+        event: {
+          type: 'permission_request',
+          generation: 1,
+          requestId: 0,
+          sessionId: 's1',
+          toolCall: { toolCallId: 'clarify-7', title: 'Kaffee or Café on the menu?' },
+          options: [
+            { optionId: 'choice-0', name: 'Kaffee', kind: 'allow_once' },
+            { optionId: 'skip', name: 'Skip', kind: 'reject_once' },
+          ],
+        },
+      } satisfies AcpPayload);
+    });
+    expect(await screen.findByText('coder asks a question.')).toBeTruthy();
+    expect(within(balloon() as HTMLElement).getByText('Kaffee or Café on the menu?')).toBeTruthy();
+    // Not in front: the same words as a macOS notification.
+    expect(notifier.sent).toEqual([['coder asks a question.', 'Kaffee or Café on the menu?']]);
+
+    const fixIt = windowNamed('Fix it · coder');
+    const menu = windowNamed('Menu · coder');
+    expect(fixIt.className).toContain('wm-window--inactive'); // Menu opened last
+    fireEvent.click(screen.getByRole('button', { name: 'Go to chat: Fix it' }));
+    expect(fixIt.className).not.toContain('wm-window--inactive');
+    expect(menu.className).toContain('wm-window--inactive');
+    expect(balloon()).toBeNull();
+    expect(state.answered).toEqual([]);
+
+    // Clicking Clippy: the Waiting tab has the same item, with the same way to the chat.
+    fireEvent.pointerDown(menu);
+    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 1 waiting/ }));
+    const clippyWindow = windowNamed('Clippy');
+    expect(within(clippyWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
+    expect(
+      within(clippyWindow).getByText('coder · asks: Kaffee or Café on the menu?'),
+    ).toBeTruthy();
+    fireEvent.click(within(clippyWindow).getByRole('button', { name: 'Go to chat: Fix it' }));
+    expect(fixIt.className).not.toContain('wm-window--inactive');
+    expect(state.answered).toEqual([]);
+  });
+
+  it('rebuilds the log from Hermes records after a restart, summaries word for word', async () => {
+    const state = hermesState();
+    state.board = [
+      {
+        id: 't_9',
+        title: 'Rotate logs',
+        assignee: 'ops',
+        status: 'done',
+        started_at: 1_798_500_000,
+        completed_at: 1_798_500_600,
+      },
+      { id: 't_8', title: 'Never ran', assignee: 'ops', status: 'todo', started_at: null },
+    ];
+    state.runs = {
+      t_9: [
+        {
+          id: 1,
+          profile: 'ops',
+          status: 'crashed',
+          outcome: 'crashed',
+          started_at: 1_798_499_000,
+          ended_at: 1_798_499_100,
+          summary: null,
+          error: 'worker exited 137',
+        },
+        {
+          id: 2,
+          profile: 'ops',
+          status: 'done',
+          outcome: 'completed',
+          started_at: 1_798_500_000,
+          ended_at: 1_798_500_600,
+          summary: 'Rotated 4 logs, freed 1.2 GB.\nDetails in the task.',
+          error: null,
+        },
+      ],
+    };
+    fakeHermes(state);
+
+    async function openLog() {
+      fireEvent.click(await screen.findByRole('button', { name: /^Clippy: / }));
+      const win = windowNamed('Clippy');
+      fireEvent.click(within(win).getByRole('tab', { name: 'Log' }));
+      await within(win).findByText('Hermes summary: “Rotated 4 logs, freed 1.2 GB.”');
+      return [...win.querySelectorAll('.clippy-window__log > li')].map((li) =>
+        (li.querySelector('.clippy-window__text')?.textContent ?? '').trim(),
+      );
+    }
+
+    render(<Desktop />);
+    const before = await openLog();
+    expect(before).toEqual([
+      'ops board task “Rotate logs” · completedHermes summary: “Rotated 4 logs, freed 1.2 GB.”',
+      'ops board task “Rotate logs” · crashedHermes error: “worker exited 137”',
+    ]);
+    const runsCalls = () => state.calls.filter((c) => c.cmd === 'kanban_runs');
+    expect(runsCalls().map((c) => c.args)).toEqual([{ connectionId: 'this-mac', taskId: 't_9' }]);
+
+    // Restart: Clippy knows nothing, reads Hermes again, and shows the same list.
+    cleanup();
+    await tick();
+    clippy.reset();
+    render(<Desktop />);
+    expect(await openLog()).toEqual(before);
+    expect(runsCalls()).toHaveLength(2);
+  });
+
+  it('says when an agent finished: board tasks from kanban watch, chats from the turn end', async () => {
+    const state = hermesState();
+    fakeHermes(state);
+    render(<Desktop chats={[{ sessionId: 's1', title: 'Fix it' }]} />);
+    await tick();
+    expect(state.calls.filter((c) => c.cmd === 'board_watch')).not.toHaveLength(0);
+
+    // Board task: Hermes's watch line, then its runs.
+    state.board = [{ id: 't_5', title: 'Rotate logs', assignee: 'ops', status: 'done' }];
+    state.runs = {
+      t_5: [
+        {
+          id: 3,
+          profile: 'ops',
+          status: 'done',
+          outcome: 'completed',
+          started_at: 1_798_500_000,
+          ended_at: 1_798_500_600,
+          summary: 'Rotated 4 logs.',
+          error: null,
+        },
+      ],
+    };
+    notifier.background = true;
+    await act(async () => {
+      await emit('board-watch', {
+        connectionId: 'this-mac',
+        event: {
+          type: 'task',
+          taskId: 't_5',
+          kind: 'completed',
+          assignee: 'ops',
+          line: "[2026-12-29 07:41] t_5 completed (@ops) {'summary': 'Rotated 4 logs.'}",
+        },
+      } satisfies WatchPayload);
+    });
+    expect(await screen.findByText('ops: board task completed.')).toBeTruthy();
+    expect(balloon()?.textContent).toContain('Hermes summary: “Rotated 4 logs.”');
+    expect(notifier.sent[0]?.[0]).toBe('ops: board task completed.');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    // A chat opened here: its turn ends.
+    notifier.background = false;
+    const chat = windowNamed('Fix it · coder');
+    fireEvent.change(within(chat).getByRole('textbox'), { target: { value: 'hi' } });
+    fireEvent.submit(within(chat).getByRole('textbox').closest('form') as HTMLFormElement);
+    expect(await screen.findByText('coder finished a reply.')).toBeTruthy();
+    expect(within(balloon() as HTMLElement).getByText('In “Fix it”')).toBeTruthy();
+    expect(notifier.sent).toHaveLength(1);
+
+    // Both are in the log.
+    fireEvent.click(screen.getByRole('button', { name: /^Clippy: / }));
+    const win = windowNamed('Clippy');
+    fireEvent.click(within(win).getByRole('tab', { name: 'Log' }));
+    expect(
+      within(win).getByText('finished a reply in “Fix it” (this app)', { exact: false }),
+    ).toBeTruthy();
+    expect(within(win).getByText('Hermes summary: “Rotated 4 logs.”')).toBeTruthy();
+  });
+
+  it('a stopped board watch shows Hermes error text as Hermes wrote it', async () => {
+    fakeHermes(hermesState());
+    render(<Desktop />);
+    await tick();
+    await act(async () => {
+      await emit('board-watch', {
+        connectionId: 'this-mac',
+        event: {
+          type: 'ended',
+          command: 'hermes kanban watch --kinds completed,blocked,gave_up,crashed,timed_out',
+          code: 1,
+          stderr: "kanban: board 'default' not found\n",
+        },
+      } satisfies WatchPayload);
+    });
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain("kanban: board 'default' not found");
+  });
+});

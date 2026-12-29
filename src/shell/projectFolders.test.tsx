@@ -31,16 +31,23 @@ beforeEach(() => {
   snapshot = { folders: [bakery, homeLab, site, otherSite], chats: [], errors: [] };
   reply = () => snapshot;
   desktop.isTauri = true;
-  mockIPC((cmd) => {
-    // Folder windows show the connection's Hermes version in their status bar.
-    if (cmd === 'connections') return [{ id: 'this-mac', version: 'Hermes Agent v1.1.0' }];
-    if (cmd !== 'projects') throw new Error(`unexpected command ${cmd}`);
-    return reply();
-  });
+  mockIPC(
+    (cmd) => {
+      // Folder windows show the connection's Hermes version in their status bar.
+      if (cmd === 'connections') return [{ id: 'this-mac', version: 'Hermes Agent v1.1.0' }];
+      // Clippy (#31): no profiles, an empty board, the board watch.
+      if (cmd === 'profile_list' || cmd === 'kanban_list') return [];
+      if (cmd === 'board_watch') return null;
+      if (cmd !== 'projects') throw new Error(`unexpected command ${cmd}`);
+      return reply();
+    },
+    { shouldMockEvents: true },
+  );
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await act(() => new Promise((r) => setTimeout(r, 0))); // Clippy stops listening first
   clearMocks();
   delete desktop.isTauri;
 });

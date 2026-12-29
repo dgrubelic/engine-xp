@@ -34,6 +34,9 @@ export interface BoardTask {
   title: string;
   assignee: string | null;
   status: string;
+  /** Epoch seconds, as Hermes stores them (Clippy's log picks recent tasks by these). */
+  started_at?: number | null;
+  completed_at?: number | null;
 }
 
 /** Hermes's `kanban list --json` answer as is: a JSON list of tasks. Anything else fails
@@ -82,6 +85,8 @@ export function blockedItems(
     .filter((t) => t.status === 'blocked' && t.assignee !== null && names.has(t.assignee))
     .map((t) => ({
       id: `task:${t.id}`,
+      once: `task:${t.id}`,
+      kind: 'task' as const,
       profile: t.assignee ?? '',
       title: 'blocked task',
       detail: t.title,
@@ -94,10 +99,16 @@ export interface Contact {
   detail: string;
 }
 
-/** One item waiting for the user in the Needs-you box (approval in an open chat, blocked
- * task; later questions, Hermes errors). */
+/** One item waiting for the user in the Needs-you box and Clippy's Waiting tab: an approval
+ * or agent question in an open chat, a Hermes error in an open chat, a blocked board task. */
 export interface NeedsYouItem {
+  /** Stable while the item waits; Clippy announces each id once (#31). */
   id: string;
+  /** What Clippy remembers across a reload or restart so the item is not announced again
+   * (#31): the board task, or the chat + Hermes's tool call id (never what it asks). None for
+   * Hermes errors and approvals without a tool call id: they are announced once per app run. */
+  once?: string;
+  kind: 'approval' | 'question' | 'error' | 'task';
   /** Profile name. */
   profile: string;
   /** e.g. "asks: Run: ls". */
@@ -106,6 +117,8 @@ export interface NeedsYouItem {
   detail: string;
   /** The chat window to go to (window key), when the item is answered in a chat. */
   chatKey?: string;
+  /** That chat window's title (for "Go to chat: <chat>"). */
+  chat?: string;
 }
 
 /** An approval card waiting in an open chat (see `openApprovals`). */
@@ -114,6 +127,10 @@ export interface ApprovalToShow {
   profile: string;
   /** What Hermes asks, verbatim ("" when it sent nothing). */
   asks: string;
+  /** An agent question (Hermes's clarify) rather than a tool approval. */
+  question?: boolean;
+  /** Hermes's tool call id, when it sent one. */
+  call?: string;
   /** The chat window's key. */
   chatKey: string;
   /** The chat window's title. */
@@ -125,10 +142,39 @@ export interface ApprovalToShow {
 export function approvalItems(approvals: readonly ApprovalToShow[]): NeedsYouItem[] {
   return approvals.map((a) => ({
     id: `approval:${a.id}`,
+    // Our card id restarts with every load; Hermes's tool call id stays the same when it
+    // asks again after `session/load`. Only ids are stored, never what Hermes asks (it may
+    // hold command arguments). Without a tool call id: announced once per app run only.
+    ...(a.call !== undefined ? { once: `approval:${a.chatKey}/${a.call}` } : {}),
+    kind: a.question === true ? 'question' : 'approval',
     profile: a.profile,
     title: a.asks === '' ? 'asks for your approval' : `asks: ${a.asks}`,
     detail: a.chat,
     chatKey: a.chatKey,
+    chat: a.chat,
+  }));
+}
+
+/** A Hermes failure in an open chat (see `openErrors`). */
+export interface ErrorToShow {
+  id: string;
+  profile: string;
+  /** Hermes's own text, unchanged (our one-line summary when Hermes said nothing). */
+  text: string;
+  chatKey: string;
+  chat: string;
+}
+
+/** Hermes errors in open chats as Needs-you items, with Hermes's words as the detail. */
+export function errorItems(errors: readonly ErrorToShow[]): NeedsYouItem[] {
+  return errors.map((e) => ({
+    id: `error:${e.id}`,
+    kind: 'error',
+    profile: e.profile,
+    title: 'Hermes error',
+    detail: e.text,
+    chatKey: e.chatKey,
+    chat: e.chat,
   }));
 }
 

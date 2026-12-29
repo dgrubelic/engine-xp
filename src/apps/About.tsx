@@ -47,7 +47,8 @@ export function About({ windowId }: AppProps) {
         <li>
           Icons: our own line set, drawn for {APP_TITLE} after the generic system icons of the XP
           era (no Microsoft files). Wallpaper, shell icons, boot and welcome screens: also drawn for{' '}
-          {APP_TITLE} (our own SVG and CSS).
+          {APP_TITLE} (our own SVG and CSS). Clippy is our own paper-clip look-alike, not
+          Microsoft&rsquo;s Office Assistant art.
         </li>
         <li>
           Desktop text uses Tahoma, Segoe UI or Verdana if your system has one of them; no font file

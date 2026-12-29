@@ -14,3 +14,4 @@ pub mod files;
 pub mod hermes;
 pub mod profiles;
 pub mod projects;
+pub mod watch;

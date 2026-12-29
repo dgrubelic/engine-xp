@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { ClippyAgent } from '../apps/clippy/ClippyAgent';
 import { apps } from '../apps/registry';
 import { ErrorDialogProvider } from '../hermes/ErrorDialog';
 import { ProjectsProvider } from '../hermes/ProjectsProvider';
@@ -28,6 +29,7 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
         <ProjectsProvider>
           <WindowManager apps={apps}>
             <DesktopIcons />
+            <ClippyAgent />
             <Taskbar
               startOpen={startOpen}
               startButtonRef={startButtonRef}

@@ -1,18 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
-import { openApprovals, subscribePendingApprovals } from '../chat/openChats';
-import { CHAT_APP } from '../chat/openChatWindow';
 import type { AppProps } from '../types';
 import { AddAgentDialog } from './AddAgentDialog';
 import { PauseAllDialog } from './PauseAllDialog';
 import { usePause } from './usePause';
 import {
-  approvalItems,
-  blockedItems,
   boardStatus,
   contactsOf,
   sectionsOf,
@@ -20,7 +16,8 @@ import {
   type ContactStatus,
   type NeedsYouItem,
 } from './contacts';
-import { BOARD_SOURCE_TEXT, useBoard } from './useBoard';
+import { BOARD_SOURCE_TEXT } from './useBoard';
+import { useNeedsYou } from './useNeedsYou';
 
 /** The Chats app: the contact list of every Hermes profile, behind the Hermes check. */
 export function Chats({ windowId }: AppProps) {
@@ -56,7 +53,7 @@ async function load(connectionId: string): Promise<Loaded> {
 
 function ContactList({ windowId }: { windowId: string }) {
   const showError = useShowError();
-  const { openApp, state: wm, dispatch } = useWindowManager();
+  const { openApp } = useWindowManager();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -74,14 +71,15 @@ function ContactList({ windowId }: { windowId: string }) {
     focusAfterPause.current = false;
     (pause.paused !== null ? resumeRef : pauseRef).current?.focus();
   }, [pause.busy, pause.paused]);
-  const board = useBoard(THIS_MAC, showError);
-  const approvals = useSyncExternalStore(subscribePendingApprovals, openApprovals);
-  // Approvals of this connection waiting in an open chat window, and their agents.
-  const ours = useMemo(
-    () => approvals.filter((a) => a.target.connectionId === THIS_MAC),
-    [approvals],
-  );
-  const waiting = useMemo(() => new Set(ours.map((a) => a.target.profile)), [ours]);
+  // The shared board read and everything waiting (also what Clippy shows, #31).
+  const {
+    board,
+    approvals,
+    items: needsYou,
+    goToChat,
+  } = useNeedsYou(snapshot?.profiles ?? null, showError);
+  // Agents with an approval waiting in an open chat window.
+  const waiting = useMemo(() => new Set(approvals.map((a) => a.target.profile)), [approvals]);
 
   const apply = useCallback(
     (result: Loaded) => {
@@ -130,22 +128,6 @@ function ContactList({ windowId }: { windowId: string }) {
   // Before the first board answer only approvals count; everyone else is Online.
   const statusOf = boardStatus(board ?? [], waiting);
   const sections = sectionsOf(contactsOf(profiles, statusOf));
-  const chatWindows = wm.windows.filter((w) => w.appId === CHAT_APP);
-  const needsYou: readonly NeedsYouItem[] = [
-    ...approvalItems(
-      ours.map((a) => {
-        const chatKey = `${THIS_MAC}/${a.target.profile}/${a.target.sessionId}`;
-        const chat = chatWindows.find((w) => w.key === chatKey)?.title ?? 'a chat';
-        return { id: a.id, profile: a.target.profile, asks: a.asks, chatKey, chat };
-      }),
-    ),
-    ...(board ? blockedItems(board, profiles) : []),
-  ];
-
-  function goToChat(chatKey: string) {
-    const win = chatWindows.find((w) => w.key === chatKey);
-    if (win) dispatch({ type: 'focus', id: win.id });
-  }
   const count = snapshot?.profiles.length ?? 0;
 
   return (
@@ -339,7 +321,7 @@ function NeedsYouBox({
             <button
               type="button"
               className="chats__go"
-              aria-label={`Go to chat: ${item.detail}`}
+              aria-label={`Go to chat: ${item.chat ?? item.detail}`}
               onClick={() => onGoToChat(item.chatKey ?? '')}
             >
               Go to chat

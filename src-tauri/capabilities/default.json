@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core events only. The app's own Hermes commands are allowed by default; no shell, fs or process plugins.",
+  "description": "Main window: core events plus notifications (Clippy, #31). The app's own Hermes commands are allowed by default; no shell, fs or process plugins.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify"
+  ]
 }

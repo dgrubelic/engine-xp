@@ -1,0 +1,172 @@
+import { useState, useSyncExternalStore } from 'react';
+import { useShowError } from '../../hermes/errorContext';
+import type { NeedsYouItem } from '../chats/contacts';
+import { useNeedsYou } from '../chats/useNeedsYou';
+import type { AppProps } from '../types';
+import { logText, timeLabel, type LogEntry } from './clippyLog';
+import { clippy } from './clippyStore';
+
+type Tab = 'waiting' | 'log';
+
+/**
+ * Clippy's window (#31): Waiting = the same items as the Needs-you box; Log = the plain list
+ * (`clippyLog`), newest first. Go to chat only brings that chat's window to the front.
+ */
+export function ClippyWindow({ windowId }: AppProps) {
+  const showError = useShowError();
+  const state = useSyncExternalStore(clippy.subscribe, clippy.get);
+  const { items, goToChat } = useNeedsYou(state.profiles, showError);
+  const [tab, setTab] = useState<Tab>('waiting');
+  const [copied, setCopied] = useState(false);
+  const id = (t: Tab) => `${windowId}-${t}`;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(logText(state.log));
+      setCopied(true);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  const tabButton = (t: Tab, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      id={`${id(t)}-tab`}
+      aria-selected={tab === t}
+      aria-controls={id(t)}
+      onClick={() => setTab(t)}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="clippy-window">
+      {/* XP.css draws tabs only for `menu[role=tablist]`. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
+      <menu role="tablist" aria-label="Clippy">
+        {tabButton('waiting', `Waiting (${items.length})`)}
+        {tabButton('log', 'Log')}
+      </menu>
+      {tab === 'waiting' ? (
+        <article
+          role="tabpanel"
+          id={id('waiting')}
+          aria-labelledby={`${id('waiting')}-tab`}
+          className="clippy-window__panel"
+        >
+          <p className="clippy-window__note">The same items as Needs you in Chats.</p>
+          <WaitingList items={items} onGoToChat={goToChat} />
+        </article>
+      ) : (
+        <article
+          role="tabpanel"
+          id={id('log')}
+          aria-labelledby={`${id('log')}-tab`}
+          className="clippy-window__panel"
+        >
+          <p className="clippy-window__note">
+            Plain list from Hermes records. Newest first. No AI summary.
+          </p>
+          <LogList entries={state.log} ready={state.logReady} onGoToChat={goToChat} />
+          <p className="clippy-window__note">
+            Not in the log: chats that finish in Telegram or the CLI (Hermes sends no event the app
+            can watch). Lines about chats opened here last until the app quits.
+          </p>
+          <div className="clippy-window__foot">
+            <button type="button" disabled={state.log.length === 0} onClick={() => void copy()}>
+              Copy list
+            </button>
+            <span role="status">{copied ? 'Copied.' : ''}</span>
+          </div>
+        </article>
+      )}
+    </div>
+  );
+}
+
+function WaitingList({
+  items,
+  onGoToChat,
+}: {
+  items: readonly NeedsYouItem[];
+  onGoToChat: (chatKey: string) => void;
+}) {
+  if (items.length === 0) {
+    return <p className="clippy-window__empty">Nothing is waiting for you.</p>;
+  }
+  return (
+    <ul className="clippy-window__list">
+      {items.map((item) => (
+        <li key={item.id} className="clippy-window__row">
+          <span className="clippy-window__text">
+            <span className="clippy-window__who">
+              {item.profile} · {item.title}
+            </span>{' '}
+            <span className="clippy-window__detail">{item.detail}</span>
+          </span>
+          {item.chatKey !== undefined && (
+            <button
+              type="button"
+              aria-label={`Go to chat: ${item.chat ?? item.detail}`}
+              onClick={() => onGoToChat(item.chatKey ?? '')}
+            >
+              Go to chat
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LogList({
+  entries,
+  ready,
+  onGoToChat,
+}: {
+  entries: readonly LogEntry[];
+  ready: boolean;
+  onGoToChat: (chatKey: string) => void;
+}) {
+  // "Today" for the time labels: when the window opened (a stale day label is harmless).
+  const [now] = useState(Date.now);
+  if (entries.length === 0) {
+    return (
+      <p className="clippy-window__empty">
+        {ready ? 'Nothing in the log yet.' : 'Reading the Hermes board…'}
+      </p>
+    );
+  }
+  return (
+    <ol className="clippy-window__list clippy-window__log">
+      {entries.map((e) => (
+        <li key={e.id} className="clippy-window__row">
+          <time className="clippy-window__time" dateTime={new Date(e.at).toISOString()}>
+            {timeLabel(e.at, now)}
+          </time>
+          <span className="clippy-window__text">
+            <span className="clippy-window__who">{e.profile}</span> {e.text}
+            {e.summary && (
+              <span className="clippy-window__summary">
+                {e.summary.label}: “{e.summary.text}”
+              </span>
+            )}
+          </span>
+          {e.chatKey !== undefined && (
+            <button
+              type="button"
+              className="clippy-window__link"
+              aria-label={`Go to chat: ${e.chat ?? ''}`}
+              onClick={() => onGoToChat(e.chatKey ?? '')}
+            >
+              Go to chat
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}

@@ -105,19 +105,52 @@ export interface OpenApproval {
   target: ChatTarget;
   /** What Hermes asks (its `toolCall.title`), or "" when it sent none. */
   asks: string;
+  /** An agent question, not a tool approval: Hermes's ACP adapter sends `clarify` as a
+   * permission request whose `toolCallId` starts with `clarify-` (#24). */
+  question: boolean;
+  /** Hermes's `toolCall.toolCallId`, when it sent one (the same when it asks again after
+   * `session/load`). */
+  call?: string;
+}
+
+/** A Hermes failure in an open chat (its last one, until a turn there ends well). */
+export interface OpenError {
+  /** `<connectionId>/<profile>/<sessionId>/error-<n>`. */
+  id: string;
+  target: ChatTarget;
+  error: unknown;
+}
+
+/** A Hermes turn that ended in an open chat (`session/prompt` answered). */
+export interface ChatTurn {
+  target: ChatTarget;
+  /** Hermes's `stopReason` as it sent it (`end_turn`, `cancelled`, ...). */
+  stopReason: string | null;
 }
 
 let approvals: readonly OpenApproval[] = [];
+let errors: readonly OpenError[] = [];
 let pending: ReadonlySet<string> = new Set();
 const pendingListeners = new Set<() => void>();
+const turnListeners = new Set<(turn: ChatTurn) => void>();
+const turnsSeen = new WeakMap<ChatSession, number>();
 
 /** Every open approval card of every open chat, in the order the chats were opened. */
 export const openApprovals = (): readonly OpenApproval[] => approvals;
 
+/** The Hermes failure of every open chat that has one, in the order the chats were opened. */
+export const openErrors = (): readonly OpenError[] => errors;
+
+/** Called once for every turn that ends in an open chat (Clippy's "agent finished", #31). */
+export function subscribeChatTurns(listener: (turn: ChatTurn) => void): () => void {
+  turnListeners.add(listener);
+  return () => turnListeners.delete(listener);
+}
+
 /** `<connectionId>/<profile>` of every agent with an open approval card in an open chat. */
 export const pendingApprovals = (): ReadonlySet<string> => pending;
 
-/** Called when the open approvals (and so the pending agents) change. */
+/** Called when the open approvals (and so the pending agents) or open errors change. */
 export function subscribePendingApprovals(listener: () => void): () => void {
   pendingListeners.add(listener);
   return () => pendingListeners.delete(listener);
@@ -128,25 +161,55 @@ function asksOf(item: ApprovalItem): string {
   return typeof call?.title === 'string' ? call.title : '';
 }
 
+function callOf(item: ApprovalItem): string | undefined {
+  const call = item.request.toolCall as { toolCallId?: unknown } | null;
+  return typeof call?.toolCallId === 'string' ? call.toolCallId : undefined;
+}
+
+function isQuestion(item: ApprovalItem): boolean {
+  return callOf(item)?.startsWith('clarify-') === true;
+}
+
 function updatePending() {
   const next: OpenApproval[] = [];
+  const nextErrors: OpenError[] = [];
+  const ended: ChatTurn[] = [];
   for (const { session } of open.values()) {
     for (const id of session.getOrder()) {
       const item = session.item(id);
       if (item?.kind === 'approval' && (item.state === 'open' || item.state === 'sending')) {
+        const call = callOf(item);
         next.push({
           id: `${keyOf(session.target)}/${id}`,
           target: session.target,
           asks: asksOf(item),
+          question: isQuestion(item),
+          ...(call !== undefined ? { call } : {}),
         });
       }
     }
+    const status = session.getStatus();
+    if (status.failure) {
+      nextErrors.push({
+        id: `${keyOf(session.target)}/error-${status.failure.n}`,
+        target: session.target,
+        error: status.failure.error,
+      });
+    }
+    if (status.turns > (turnsSeen.get(session) ?? 0)) {
+      turnsSeen.set(session, status.turns);
+      ended.push({ target: session.target, stopReason: status.stopReason });
+    }
   }
+  for (const turn of ended) for (const l of turnListeners) l(turn);
   const same =
     next.length === approvals.length &&
-    next.every((a, i) => a.id === approvals[i]?.id && a.asks === approvals[i]?.asks);
+    next.every((a, i) => a.id === approvals[i]?.id && a.asks === approvals[i]?.asks) &&
+    nextErrors.length === errors.length &&
+    nextErrors.every((e, i) => e.id === errors[i]?.id);
   if (same) return;
   approvals = next;
+  errors = nextErrors;
   pending = new Set(next.map((a) => `${a.target.connectionId}/${a.target.profile}`));
   for (const l of pendingListeners) l();
 }

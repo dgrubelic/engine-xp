@@ -87,6 +87,8 @@ describe('status from the Hermes board', () => {
     expect(blockedItems(tasks, team)).toEqual([
       {
         id: 'task:t_c3d4e5f6',
+        once: 'task:t_c3d4e5f6',
+        kind: 'task',
         profile: 'ops',
         title: 'blocked task',
         detail: 'Which colour for the logo?',

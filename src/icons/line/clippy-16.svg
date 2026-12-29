@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="#24406e" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
+  <path d="M5.5 14.5V4.5a2.5 2.5 0 0 1 5 0V12a1.5 1.5 0 0 1-3 0V6.5" stroke="#bfdcf7" stroke-width="2.2"/>
+  <path d="M5.5 14.5V4.5a2.5 2.5 0 0 1 5 0V12a1.5 1.5 0 0 1-3 0V6.5"/>
+  <circle cx="6" cy="5.5" r="1.2" fill="#ffffff"/>
+  <circle cx="10" cy="5.5" r="1.2" fill="#ffffff"/>
+</svg>

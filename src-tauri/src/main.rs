@@ -11,6 +11,7 @@ use hermes_bridge::files::{self, Roots};
 use hermes_bridge::hermes::HermesError;
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
+use hermes_bridge::watch::{BoardWatch, WatchEvent};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -88,6 +89,74 @@ async fn kanban_list(
         calls::kanban_list(&h)
     })
     .await
+}
+
+/// `hermes kanban runs --json <task>` (Clippy's log, #31): Hermes's JSON as is.
+#[tauri::command]
+async fn kanban_runs(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    task_id: String,
+) -> Result<Value, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::kanban_runs(&h, &task_id)
+    })
+    .await
+}
+
+// ---- Board watch (#31): one `hermes kanban watch` per connection --------------------------
+
+/// The Tauri event every board watch event goes out on (`WatchPayload`).
+const WATCH_EVENT: &str = "board-watch";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WatchPayload {
+    connection_id: String,
+    event: WatchEvent,
+}
+
+/// Running watches by connection. Started by the desktop (`board_watch`), stopped at quit.
+#[derive(Default)]
+struct Watches(Mutex<HashMap<String, BoardWatch>>);
+
+impl Watches {
+    fn stop_all(&self) {
+        for (_, w) in self.0.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+            w.stop();
+        }
+    }
+}
+
+/// Make sure `hermes kanban watch` runs for the connection (a no-op while it does; started
+/// again if it had exited). Events arrive as the `board-watch` event.
+#[tauri::command]
+async fn board_watch(app: AppHandle, connection_id: String) -> Result<(), HermesError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let watches = app.state::<Arc<Watches>>();
+        let mut map = watches.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(&connection_id).is_some_and(BoardWatch::is_running) {
+            return Ok(());
+        }
+        let hermes = app.state::<Shared>().hermes_path(&connection_id)?;
+        let (emitter, id) = (app.clone(), connection_id.clone());
+        let watch = BoardWatch::start(&hermes, move |event| {
+            let _ = emitter.emit(
+                WATCH_EVENT,
+                WatchPayload {
+                    connection_id: id.clone(),
+                    event,
+                },
+            );
+        })?;
+        map.insert(connection_id, watch);
+        Ok(())
+    })
+    .await
+    .map_err(|e| HermesError::Spawn {
+        command: "hermes kanban watch".into(),
+        message: e.to_string(),
+    })?
 }
 
 /// Projects (desktop folders) and every listed chat with its place, for all profiles (#21).
@@ -457,12 +526,15 @@ async fn acp_close(
 
 fn main() {
     let app = tauri::Builder::default()
+        // macOS notifications for Clippy (#31); the UI asks for permission first.
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("connections.json");
             let connections = Connections::load(file)?;
             app.manage::<Shared>(Arc::new(connections));
             app.manage(Arc::new(Agents::default()));
             app.manage(Arc::new(Roots::default()));
+            app.manage(Arc::new(Watches::default()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -471,6 +543,8 @@ fn main() {
             hermes_version,
             profile_list,
             kanban_list,
+            kanban_runs,
+            board_watch,
             projects,
             project_files,
             open_path,
@@ -493,10 +567,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Engine XP");
     app.run(|app, event| {
-        // Quit: no `hermes acp` stays behind (a hard crash closes their stdin, which ends them
-        // the same way).
+        // Quit: no `hermes acp` or `kanban watch` stays behind. After a hard crash,
+        // `hermes acp` ends because its stdin closes; `kanban watch` does not read stdin, so
+        // it lingers until its next event, when writing to the closed pipe ends it.
         if let RunEvent::Exit = event {
             app.state::<Arc<Agents>>().stop_all();
+            app.state::<Arc<Watches>>().stop_all();
         }
     });
 }

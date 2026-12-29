@@ -10,14 +10,24 @@ import { msToNextMinute } from './shell/time';
 
 const desktop = globalThis as { isTauri?: boolean };
 
-// The desktop reads Hermes's projects on start: a Hermes with no projects.
+// The desktop reads Hermes's projects on start, and Clippy the profiles and the board (#31):
+// a Hermes with no projects, profiles or tasks.
 beforeEach(() => {
   desktop.isTauri = true;
-  mockIPC((cmd) => (cmd === 'projects' ? { folders: [], chats: [], errors: [] } : null));
+  mockIPC(
+    (cmd) => {
+      if (cmd === 'projects') return { folders: [], chats: [], errors: [] };
+      if (cmd === 'kanban_list' || cmd === 'profile_list') return [];
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
+  await act(() => new Promise((r) => setTimeout(r, 0))); // Clippy stops listening first
   clearMocks();
   delete desktop.isTauri;
   vi.useRealTimers();

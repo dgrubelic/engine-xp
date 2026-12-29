@@ -52,6 +52,34 @@ pub fn kanban_list(hermes: &Path) -> Result<Value, HermesError> {
     })
 }
 
+/// `hermes kanban runs --json <task>`: one task's attempts (profile, outcome, started/ended,
+/// Hermes's own summary), passed on as Hermes's JSON. Clippy's log is built from these (#31).
+pub fn kanban_runs(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
+    if !valid_task_id(task_id) {
+        return Err(HermesError::Spawn {
+            command: "hermes kanban runs".into(),
+            message: format!("not a task id Hermes uses: {task_id:?}"),
+        });
+    }
+    let out = spawn_hermes(hermes, &["kanban", "runs", "--json", task_id], BOARD)?;
+    serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
+        command: format!("hermes kanban runs --json {task_id}"),
+        message: format!("not JSON: {e}"),
+        output: out.stdout,
+    })
+}
+
+/// A board task id as Hermes makes them (`t_` + hex); only letters, digits, `_` and `-`, never
+/// starting with `-`, so it can only ever be read as the task id.
+pub fn valid_task_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// `hermes -p <profile> project list` (active projects; the text, parsed in `projects`).
 pub fn project_list(hermes: &Path, profile: &str) -> Result<String, HermesError> {
     Ok(spawn_hermes(hermes, &["-p", profile, "project", "list"], QUICK)?.stdout)
@@ -254,6 +282,39 @@ esac"#,
         let h = fake_hermes(&tmp("kanbanbad"), "echo 'Board not found'");
         match kanban_list(&h) {
             Err(HermesError::Parse { output, .. }) => assert_eq!(output, "Board not found\n"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn kanban_runs_passes_hermes_json_through() {
+        let h = fake_hermes(
+            &tmp("runs"),
+            r#"echo "$*" >> "$0.argv"
+printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary":"Done: x"}]\n'"#,
+        );
+        let v = kanban_runs(&h, "t_e5a68fe0").unwrap();
+        assert_eq!(v[0]["summary"], "Done: x");
+        assert_eq!(argv(&h), "kanban runs --json t_e5a68fe0\n");
+    }
+
+    #[test]
+    fn kanban_runs_refuses_ids_hermes_would_not_make() {
+        let h = fake("runsbad");
+        for id in ["", "-h", "--all", "t 1", "t;id", "$(id)", "t_1\n"] {
+            assert!(
+                matches!(kanban_runs(&h, id), Err(HermesError::Spawn { .. })),
+                "{id:?}"
+            );
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn kanban_runs_errors_come_back_as_hermes_wrote_them() {
+        let h = fake_hermes(&tmp("runsfail"), "echo 'no such task: t_x' >&2; exit 1");
+        match kanban_runs(&h, "t_x") {
+            Err(HermesError::Exit { stderr, .. }) => assert_eq!(stderr, "no such task: t_x\n"),
             other => panic!("{other:?}"),
         }
     }

@@ -38,10 +38,11 @@ export const LINE_ICONS = [
   'about',
   'notepad',
   'error',
+  'clippy',
 ] as const;
 
-/** One-size shell glyphs. */
-export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture'] as const;
+/** One-size shell glyphs (`clippy-figure`: our own paper-clip look-alike, #31). */
+export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture', 'clippy-figure'] as const;
 
 export type IconName = (typeof LINE_ICONS)[number] | (typeof SHELL_ICONS)[number];
 export type IconSize = 16 | 32;

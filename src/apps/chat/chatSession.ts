@@ -69,6 +69,13 @@ export interface Status {
   title: string | null;
   /** Why the chat ended, when `phase` is `ended`. */
   ended: string | null;
+  /** Hermes turns that ended with an answer (`session/prompt` returned), and how the last one
+   * ended (Hermes's `stopReason`). Clippy's "agent finished" for chats opened here (#31). */
+  turns: number;
+  stopReason: string | null;
+  /** The last Hermes failure of this chat (a failed turn, load or restart), until a turn ends
+   * well again. `n` counts failures, so each one is its own Needs-you item (#31). */
+  failure: { n: number; error: unknown } | null;
 }
 
 export type Agent = ReturnType<typeof acpAgent>;
@@ -105,6 +112,8 @@ export class ChatSession {
   private inFlight = 0;
   /** `hermes acp` restarts seen; a turn that outlived one leaves the re-asked cards alone. */
   private restarts = 0;
+  /** Hermes failures seen (see `Status.failure`). */
+  private failures = 0;
   /** Hermes has this chat open (loaded, made, or answered a prompt in it). A chat whose
    * `session/load` failed was never opened, and Hermes answers its `session/close` with
    * not_found, so it is not sent. */
@@ -113,7 +122,17 @@ export class ChatSession {
   constructor(target: ChatTarget, agent: Agent, phase: Phase) {
     this.target = target;
     this.agent = agent;
-    this.status = { phase, replying: 0, waiting: 0, stopping: false, title: null, ended: null };
+    this.status = {
+      phase,
+      replying: 0,
+      waiting: 0,
+      stopping: false,
+      title: null,
+      ended: null,
+      turns: 0,
+      stopReason: null,
+      failure: null,
+    };
     this.opened = phase === 'ready';
   }
 
@@ -146,7 +165,7 @@ export class ChatSession {
     } catch (e) {
       this.opened = false;
       this.setStatus({ phase: 'ended', ended: 'Hermes could not open this chat.' });
-      this.onError(e);
+      this.fail(e);
     }
   }
 
@@ -169,8 +188,13 @@ export class ChatSession {
         this.add({ kind: 'note', id: this.nextId('n'), text: `Reply ended: ${result.stopReason}` });
       }
       if (this.status.phase === 'ended') this.setStatus({ phase: 'ready', ended: null });
+      this.setStatus({
+        turns: this.status.turns + 1,
+        stopReason: result.stopReason,
+        failure: null,
+      });
     } catch (e) {
-      this.onError(e);
+      this.fail(e);
     } finally {
       this.inFlight -= 1;
       // A finished turn leaves no question of Hermes's open. (After a restart the old turn's
@@ -260,7 +284,7 @@ export class ChatSession {
         return;
       case 'restart_failed':
         this.setStatus({ phase: 'ended', ended: 'Hermes could not be started again.' });
-        this.onError(new HermesError(e.error));
+        this.fail(new HermesError(e.error));
         return;
       default:
         break;
@@ -307,12 +331,19 @@ export class ChatSession {
         return;
       case 'reload_failed':
         this.setStatus({ phase: 'ended', ended: 'Hermes could not open this chat again.' });
-        this.onError(new HermesError(e.error));
+        this.fail(new HermesError(e.error));
         return;
     }
   };
 
   // ---- internals ----
+
+  /** A Hermes failure of the chat: the error dialog, and a Needs-you item while it lasts. */
+  private fail(error: unknown) {
+    this.failures += 1;
+    this.setStatus({ failure: { n: this.failures, error } });
+    this.onError(error);
+  }
 
   private chunk(kind: ChunkKind, messageId: string | null, text: string) {
     if (messageId !== null) {

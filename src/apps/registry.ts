@@ -3,6 +3,8 @@ import { AgentWindow } from './agent/AgentWindow';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
+import { CLIPPY_APP } from './clippy/ClippyAgent';
+import { ClippyWindow } from './clippy/ClippyWindow';
 import { MY_COMPUTER_APP, MyComputer } from './MyComputer';
 import { Notepad } from './Notepad';
 import { ProjectFolder } from './ProjectFolder';
@@ -41,6 +43,17 @@ export const apps: readonly AppDefinition[] = [
     component: ChatWindow,
     defaultSize: { width: 480, height: 560 },
     minSize: { width: 320, height: 300 },
+    launcher: false,
+  },
+  {
+    // Opened by clicking Clippy on the desktop (#31): Waiting and Log.
+    id: CLIPPY_APP,
+    name: 'Clippy',
+    icon: 'clippy',
+    component: ClippyWindow,
+    defaultSize: { width: 420, height: 460 },
+    minSize: { width: 320, height: 280 },
+    singleInstance: true,
     launcher: false,
   },
   {
