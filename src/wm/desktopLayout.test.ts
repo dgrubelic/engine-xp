@@ -145,6 +145,33 @@ describe('saved desktop (#82)', () => {
     expect(parseLayout(raw)).toBeNull();
   });
 
+  test("a window saved under the assistant's old app id comes back as Wingy (#148)", () => {
+    const saved = {
+      v: LAYOUT_VERSION,
+      windows: [
+        {
+          appId: 'clippy',
+          title: 'Clippy',
+          params: {},
+          rect: { x: 40, y: 30, width: 360, height: 420 },
+          minimized: false,
+          maximized: false,
+          z: 1,
+        },
+      ],
+      active: 0,
+    };
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved));
+    const [spec] = readLayout(apps);
+    expect(spec).toMatchObject({ appId: 'assistant', title: 'Wingy', active: true });
+    expect(spec?.rect).toEqual(saved.windows[0]?.rect);
+    // Saving again writes the new id only.
+    const state = desktop({ type: 'restore', windows: readLayout(apps) });
+    writeLayout(state);
+    expect(localStorage.getItem(LAYOUT_KEY)).not.toContain('clippy');
+    expect(parseLayout(localStorage.getItem(LAYOUT_KEY))?.windows[0]?.appId).toBe('assistant');
+  });
+
   test('a corrupt stored value gives an empty desktop, never a throw', () => {
     localStorage.setItem(LAYOUT_KEY, '\u0000{garbage');
     expect(readLayout(apps)).toEqual([]);

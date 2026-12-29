@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Engine XP icon (#148), Wingy: the wing from the Engine XP app icon (#78), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs><linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9E2FF"/></linearGradient></defs>
+  <rect x="2" y="15" width="8" height="1" fill="#0a2a12" opacity=".28"/>
+  <path d="M1.5 14.5V10.5C1.5 6.5 4 4 8.5 3.5H14.5L11.5 6.5H14.5L11.5 9.5H13.5L10.5 12.5H11.5L9.5 14.5Z" fill="url(#w)" stroke="#0B3C9C" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M4.5 13.5V11C4.5 8.5 6 7 8.5 6.5" fill="none" stroke="#0B3C9C" stroke-width="1" stroke-linecap="round"/>
+</svg>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOG_TASKS, logTasks, runEntries, sortLog, timeLabel } from './clippyLog';
+import { LOG_TASKS, logTasks, runEntries, sortLog, timeLabel } from './assistantLog';
 
 const task = (id: string, started: number | null, completed: number | null = null) => ({
   id,
@@ -10,7 +10,7 @@ const task = (id: string, started: number | null, completed: number | null = nul
   completed_at: completed,
 });
 
-describe('Clippy log', () => {
+describe('Wingy log', () => {
   it('reads runs only for tasks that ran, most recent first, at most LOG_TASKS', () => {
     const board = [
       task('never', null),

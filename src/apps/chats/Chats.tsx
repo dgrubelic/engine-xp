@@ -77,7 +77,7 @@ function ContactList({ windowId }: { windowId: string }) {
     focusAfterPause.current = false;
     (pause.paused !== null ? resumeRef : pauseRef).current?.focus();
   }, [pause.busy, pause.paused]);
-  // The shared board read and everything waiting (also what Clippy shows, #31).
+  // The shared board read and everything waiting (also what Wingy shows, #31).
   const { board, approvals, items: needsYou, goToChat, showTask } = useNeedsYou(showError);
   // Agents with an approval waiting in an open chat window.
   const waiting = useMemo(() => new Set(approvals.map((a) => a.target.profile)), [approvals]);

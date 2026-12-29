@@ -1,6 +1,6 @@
 /**
  * The saved desktop (#82): which windows were open, where, and in which state, so the next
- * start puts them back. One versioned localStorage key, like Clippy's announced list.
+ * start puts them back. One versioned localStorage key, like Wingy's announced list.
  *
  * Only what reopening needs is kept: the app, its window key and params (ids such as profile,
  * session id, project folder, cwd), the title, geometry, stacking, min/max and focus. Never a
@@ -66,6 +66,12 @@ export function layoutOf(state: WmState): SavedLayout {
   return { v: LAYOUT_VERSION, windows, active: active < 0 ? null : active };
 }
 
+/** Apps renamed since a layout may have been saved: old app id -> its id and window title now.
+ * Mapped once on load; the next save writes the new id (#148: Clippy became Wingy). */
+const RENAMED_APPS: Readonly<Record<string, { appId: string; title: string }>> = {
+  clippy: { appId: 'assistant', title: 'Wingy' },
+};
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -82,9 +88,10 @@ function parseWindow(v: unknown): SavedWindow | null {
   if (!isObject(rect)) return null;
   const { x, y, width, height } = rect;
   if (!isNum(x) || !isNum(y) || !isNum(width) || !isNum(height)) return null;
+  const renamed = RENAMED_APPS[appId];
   return {
-    appId,
-    title,
+    appId: renamed?.appId ?? appId,
+    title: renamed?.title ?? title,
     ...(titleTail !== undefined ? { titleTail } : {}),
     ...(key !== undefined ? { key } : {}),
     params: params as Record<string, string>,

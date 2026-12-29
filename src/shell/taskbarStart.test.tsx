@@ -99,10 +99,10 @@ describe('Start menu All Programs (#66)', () => {
       'About Engine XP',
       'Board',
       'Chats',
-      'Clippy',
       'Control Panel',
       'My Computer',
       'Notepad',
+      'Wingy',
       'zebra-shop',
       'bakery-site',
     ]);

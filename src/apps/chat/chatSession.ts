@@ -70,7 +70,7 @@ export interface Status {
   /** Why the chat ended, when `phase` is `ended`. */
   ended: string | null;
   /** Hermes turns that ended with an answer (`session/prompt` returned), and how the last one
-   * ended (Hermes's `stopReason`). Clippy's "agent finished" for chats opened here (#31). */
+   * ended (Hermes's `stopReason`). Wingy's "agent finished" for chats opened here (#31). */
   turns: number;
   stopReason: string | null;
   /** The last Hermes failure of this chat (a failed turn, load or restart), until a turn ends

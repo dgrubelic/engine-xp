@@ -186,6 +186,63 @@ describe('own icon format (#106)', () => {
     expect(candidates('folder', 24, [OWN]).every((c) => c.origin === 'file')).toBe(true);
   });
 
+  test('old slot names still work (#148): clippy.png fills assistant, the new name wins', async () => {
+    expect([
+      ...new Set(slotFileNames('assistant', 16).map((n) => n.replace(/\.\w+$/, ''))),
+    ]).toEqual([
+      'assistant-16',
+      'assistant',
+      'assistant-24',
+      'assistant-32',
+      'assistant-48',
+      'clippy-16',
+      'clippy',
+      'clippy-24',
+      'clippy-32',
+      'clippy-48',
+    ]);
+    const { api } = fakeFolder({
+      'clippy.png': solidPng(32, [1, 1, 0, 255]),
+      'clippy-figure.png': solidPng(48, [3, 3, 0, 255]),
+    });
+    const { slots, urls } = await scanFolder(api, [OWN], testRasterize);
+    expect(usedNames(slotOf(slots, 'assistant'))).toEqual({
+      16: 'clippy.png',
+      24: 'clippy.png',
+      32: 'clippy.png',
+    });
+    expect(colourOf(urls.get('assistant-32')!)).toEqual({ width: 32, rgba: [1, 1, 0, 255] });
+    // Any file with the new name wins over every old-name file.
+    const both = fakeFolder({
+      'clippy.png': solidPng(32, [1, 1, 0, 255]),
+      'assistant-16.png': solidPng(16, [2, 2, 0, 255]),
+    });
+    const mixed = await scanFolder(both.api, [OWN], testRasterize);
+    expect(usedNames(slotOf(mixed.slots, 'assistant'))).toEqual({
+      16: 'assistant-16.png',
+      24: 'assistant-16.png',
+      32: 'assistant-16.png',
+    });
+    // The figure under its old name; the announcing pose has no file, so it takes the figure's.
+    expect(usedNames(slotOf(slots, 'assistant-figure'))[32]).toBe('clippy-figure.png');
+    expect(usedNames(slotOf(slots, 'assistant-figure-announcing'))[32]).toBe('clippy-figure.png');
+    // The old names are no slots of their own.
+    expect(slots.map((s) => s.slot)).not.toContain('clippy');
+    expect(slots.map((s) => s.slot)).not.toContain('clippy-figure');
+  });
+
+  test('the announcing pose takes its own file before the figure (#148)', async () => {
+    const { api } = fakeFolder({
+      'assistant-figure.png': solidPng(48, [4, 4, 0, 255]),
+      'assistant-figure-announcing.png': solidPng(48, [5, 5, 0, 255]),
+    });
+    const { slots } = await scanFolder(api, [OWN], testRasterize);
+    expect(usedNames(slotOf(slots, 'assistant-figure-announcing'))[32]).toBe(
+      'assistant-figure-announcing.png',
+    );
+    expect(usedNames(slotOf(slots, 'assistant-figure'))[32]).toBe('assistant-figure.png');
+  });
+
   test('a flat folder with some slot files fills exactly those slots by the size rule; unknown files are never read', async () => {
     const { api, reads, probes } = fakeFolder({
       'folder-16.png': solidPng(16, [1, 0, 0, 255]),

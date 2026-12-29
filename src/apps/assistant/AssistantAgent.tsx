@@ -25,11 +25,11 @@ import { CHAT_APP } from '../chat/openChatWindow';
 import type { BoardTask } from '../chats/contacts';
 import { useNeedsYou } from '../chats/useNeedsYou';
 import { chatInFront } from './chatInFront';
-import { firstLine, logTasks } from './clippyLog';
-import { clippy, type Balloon } from './clippyStore';
+import { firstLine, logTasks } from './assistantLog';
+import { assistant, type Balloon } from './assistantStore';
 
 /** The Waiting / Log window's app id. */
-export const CLIPPY_APP = 'clippy';
+export const ASSISTANT_APP = 'assistant';
 
 /** How long an "agent finished" balloon stays (Needs-you balloons stay until handled). */
 export const FINISHED_MS = 10_000;
@@ -55,11 +55,11 @@ function lastEnded(runs: readonly BoardRun[]): BoardRun | null {
 
 /**
  * The balloon on screen. Esc does what Later / OK does. When it closes (button, Esc or the
- * timer) with focus inside it, focus goes to Clippy, never away from e.g. a chat being typed
+ * timer) with focus inside it, focus goes to Wingy, never away from e.g. a chat being typed
  * in. An "agent finished" balloon goes by itself after `FINISHED_MS`, counted again from the
  * start once the mouse and focus have left it.
  */
-function ClippyBalloon({
+function AssistantBalloon({
   balloon,
   more,
   figure,
@@ -80,7 +80,7 @@ function ClippyBalloon({
   const close = useCallback(
     (id: string) => {
       const inside = box.current?.contains(document.activeElement) === true;
-      clippy.dismiss(id);
+      assistant.dismiss(id);
       if (inside) {
         setFocused(false);
         figure.current?.focus();
@@ -104,9 +104,9 @@ function ClippyBalloon({
   return (
     <div
       ref={box}
-      className="clippy-balloon"
+      className="assistant-balloon"
       role="status"
-      aria-label="Clippy says"
+      aria-label="Wingy says"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -114,9 +114,9 @@ function ClippyBalloon({
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
       }}
     >
-      <p className="clippy-balloon__head">{balloon.headline}</p>
-      <p className="clippy-balloon__text">{balloon.text}</p>
-      <div className="clippy-balloon__actions">
+      <p className="assistant-balloon__head">{balloon.headline}</p>
+      <p className="assistant-balloon__text">{balloon.text}</p>
+      <div className="assistant-balloon__actions">
         {balloon.kind === 'needs' && balloon.chatKey !== undefined && (
           <button
             type="button"
@@ -124,7 +124,7 @@ function ClippyBalloon({
             onKeyDown={onKeyDown}
             onClick={() => {
               goToChat(balloon.chatKey ?? '');
-              clippy.dismiss(balloon.id);
+              assistant.dismiss(balloon.id);
             }}
           >
             Go to chat
@@ -137,7 +137,7 @@ function ClippyBalloon({
             onKeyDown={onKeyDown}
             onClick={() => {
               showTask(balloon.taskId ?? '');
-              clippy.dismiss(balloon.id);
+              assistant.dismiss(balloon.id);
             }}
           >
             Show task
@@ -146,7 +146,7 @@ function ClippyBalloon({
         <button type="button" onKeyDown={onKeyDown} onClick={() => close(balloon.id)}>
           {balloon.kind === 'needs' ? 'Later' : 'OK'}
         </button>
-        {more > 0 && <span className="clippy-balloon__more">+{more} more</span>}
+        {more > 0 && <span className="assistant-balloon__more">+{more} more</span>}
       </div>
     </div>
   );
@@ -158,17 +158,19 @@ function announceOutside(balloons: readonly Pick<Balloon, 'headline' | 'text'>[]
 }
 
 /**
- * Clippy on the desktop (#31): our own paper-clip figure, bottom right. It announces each new
+ * Wingy on the desktop (#31; #148): the white wing from our app icon, bottom right. It announces each new
  * Needs-you item once in a balloon (Go to chat leads to that chat's window, Later only hides
  * the balloon), says when an agent finished (board tasks via `hermes kanban watch`, chats
  * opened here via the ACP turn end), keeps the log, and sends a macOS notification for the
- * same when the app is not in front. About the chat the user is looking at he keeps quiet
- * (#58): log line only. Clicking him opens the Waiting / Log window. He never answers anything.
+ * same when the app is not in front. About the chat the user is looking at it keeps quiet
+ * (#58): log line only. Clicking it opens the Waiting / Log window. It never answers anything.
+ * While a balloon is open the figure shows its announcing pose (wing raised, two short flaps
+ * in CSS, none with reduced motion).
  */
-export function ClippyAgent() {
+export function AssistantAgent() {
   const showError = useShowError();
   const { openApp, state: wm } = useWindowManager();
-  const state = useSyncExternalStore(clippy.subscribe, clippy.get);
+  const state = useSyncExternalStore(assistant.subscribe, assistant.get);
   const { board, items, goToChat, showTask } = useNeedsYou(showError);
 
   // Latest values for the event handlers below.
@@ -189,7 +191,7 @@ export function ClippyAgent() {
     const { wm } = latest.current;
     const appInFront = !appInBackground();
     announceOutside(
-      clippy.announce(items, Date.now(), (i) => chatInFront(i.chatKey, wm, appInFront)),
+      assistant.announce(items, Date.now(), (i) => chatInFront(i.chatKey, wm, appInFront)),
     );
     // `ids` stands for `items` (a new array every render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,16 +199,16 @@ export function ClippyAgent() {
 
   // The log after a (re)start: the most recent board tasks' runs, read once per app run.
   useEffect(() => {
-    if (!board || !clippy.claimLogBuild()) return;
+    if (!board || !assistant.claimLogBuild()) return;
     let reported = false;
     void inBatches(logTasks(board), RUNS_AT_ONCE, async (task) => {
       try {
-        clippy.setRuns(task, await kanbanRuns(THIS_MAC, task.id));
+        assistant.setRuns(task, await kanbanRuns(THIS_MAC, task.id));
       } catch (e) {
         if (!reported) latest.current.showError(e);
         reported = true;
       }
-    }).then(() => clippy.setLogReady());
+    }).then(() => assistant.setLogReady());
   }, [board]);
 
   // "Agent finished" for board tasks: Hermes's watch line, then the task's runs.
@@ -225,7 +227,7 @@ export function ClippyAgent() {
         latest.current.showError(error);
         return;
       }
-      clippy.setRuns(task, runs);
+      assistant.setRuns(task, runs);
       // Blocked tasks get their Needs-you balloon from the board read.
       if (e.kind === 'blocked') return;
       const run = lastEnded(runs);
@@ -237,16 +239,16 @@ export function ClippyAgent() {
       };
       // Once per run of the task, also over a restart.
       const once = run ? `finished:${task.id}/${run.id}` : undefined;
-      if (clippy.finished(balloon, undefined, once) !== null) announceOutside([balloon]);
+      if (assistant.finished(balloon, undefined, once) !== null) announceOutside([balloon]);
     }
 
     const unlisten = onBoardWatch(({ connectionId, event }) => {
       if (connectionId !== THIS_MAC) return;
       if (event.type === 'task') void onTask(event);
       else if (event.type === 'unreadable') {
-        clippy.note({ at: Date.now(), profile: 'Hermes', text: event.line });
+        assistant.note({ at: Date.now(), profile: 'Hermes', text: event.line });
       } else {
-        clippy.note({
+        assistant.note({
           at: Date.now(),
           profile: 'Hermes',
           text: 'board watch stopped (hermes kanban watch); it starts again with the app',
@@ -274,7 +276,7 @@ export function ClippyAgent() {
           headline: `${target.profile} finished a reply.`,
           text: `In “${chat}”${how}`,
         };
-        const said = clippy.finished(
+        const said = assistant.finished(
           { ...balloon, chatKey, chat },
           {
             at: Date.now(),
@@ -295,9 +297,9 @@ export function ClippyAgent() {
   const balloon = state.balloons[0];
   const waiting = items.length;
   return (
-    <div className="clippy">
+    <div className="assistant">
       {balloon && (
-        <ClippyBalloon
+        <AssistantBalloon
           balloon={balloon}
           more={state.balloons.length - 1}
           figure={figure}
@@ -308,14 +310,19 @@ export function ClippyAgent() {
       <button
         ref={figure}
         type="button"
-        className="xp-plain clippy__figure"
-        aria-label={`Clippy: ${waiting} waiting. Open Waiting and Log`}
-        data-tip="Clippy: Waiting and Log"
-        onClick={() => openApp(CLIPPY_APP)}
+        className={`xp-plain assistant__figure${balloon ? ' is-announcing' : ''}`}
+        aria-label={`Wingy: ${waiting} waiting. Open Waiting and Log`}
+        data-tip="Wingy: Waiting and Log"
+        onClick={() => openApp(ASSISTANT_APP)}
       >
-        <img src={iconUrl('clippy-figure')} alt="" width={48} height={72} />
+        <img
+          src={iconUrl(balloon ? 'assistant-figure-announcing' : 'assistant-figure')}
+          alt=""
+          width={48}
+          height={72}
+        />
         {waiting > 0 && (
-          <span className="clippy__count" aria-hidden="true">
+          <span className="assistant__count" aria-hidden="true">
             {waiting}
           </span>
         )}

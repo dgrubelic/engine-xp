@@ -27,6 +27,8 @@ import {
   downloadOrder,
   downloadPath,
   downloadPathAt,
+  fallbackSlot,
+  slotNames,
   slotsOf,
   type DownloadId,
 } from './collection';
@@ -170,18 +172,22 @@ export interface Candidate {
 /**
  * The slot-name file names for one slot shown at `size`, best first (the one size rule, then
  * per name svg, png, ico): `<slot>-N`, `<slot>`, the nearest larger sized file, then the
- * nearest smaller one.
+ * nearest smaller one; the same for each old name of the slot (#148 aliases), then for the
+ * slot it falls back to.
  */
 export function slotFileNames(slot: string, size: number): string[] {
   const sizes = [...FORMAT.sizes];
   const larger = sizes.filter((s) => s > size).sort((a, b) => a - b);
   const smaller = sizes.filter((s) => s < size).sort((a, b) => b - a);
-  const bases = [
-    ...(sizes.includes(size) ? [`${slot}-${size}`] : []),
-    slot,
-    ...larger.map((s) => `${slot}-${s}`),
-    ...smaller.map((s) => `${slot}-${s}`),
-  ];
+  // The slot's own name first, then its old names (#148), then the fallback slot's names.
+  const fallback = fallbackSlot(slot);
+  const names = [...slotNames(slot), ...(fallback ? slotNames(fallback) : [])];
+  const bases = names.flatMap((name) => [
+    ...(sizes.includes(size) ? [`${name}-${size}`] : []),
+    name,
+    ...larger.map((s) => `${name}-${s}`),
+    ...smaller.map((s) => `${name}-${s}`),
+  ]);
   return bases.flatMap((base) => FORMAT.types.map((ext) => `${base}.${ext}`));
 }
 

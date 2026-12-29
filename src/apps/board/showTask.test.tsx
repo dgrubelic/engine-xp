@@ -1,5 +1,5 @@
 /**
- * "Show task" (#95): the Needs-you box in Chats and Clippy open the one Board window on Needs
+ * "Show task" (#95): the Needs-you box in Chats and Wingy open the one Board window on Needs
  * you with that task selected and its block reason in the reading pane. Made-up data only.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -11,8 +11,8 @@ import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { ProjectsProvider } from '../../hermes/ProjectsProvider';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
-import { ClippyAgent } from '../clippy/ClippyAgent';
-import { clippy } from '../clippy/clippyStore';
+import { AssistantAgent } from '../assistant/AssistantAgent';
+import { assistant } from '../assistant/assistantStore';
 import { apps } from '../registry';
 import { BOARD_APP } from './boardLinks';
 import { task } from './fixtures/bigBoard';
@@ -129,7 +129,7 @@ async function renderDesktop(appIds: string[]) {
       <ProjectsProvider>
         <WindowManager apps={apps}>
           <Open appIds={appIds} />
-          <ClippyAgent />
+          <AssistantAgent />
         </WindowManager>
       </ProjectsProvider>
     </ErrorDialogProvider>,
@@ -165,7 +165,7 @@ function expectShown(t: KanbanTask, reason: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  clippy.reset();
+  assistant.reset();
   showTaskRequests.reset();
 });
 
@@ -195,10 +195,10 @@ describe('Show task (#95)', () => {
     expect(showTaskRequests.get()).toBeNull();
   });
 
-  it("from Clippy's balloon: opens Board on that task and the balloon goes", async () => {
+  it("from Wingy's balloon: opens Board on that task and the balloon goes", async () => {
     fakeBridge();
     await renderDesktop([]);
-    const balloon = await screen.findByRole('status', { name: 'Clippy says' });
+    const balloon = await screen.findByRole('status', { name: 'Wingy says' });
     expect(within(balloon).getByText('researcher: board task blocked.')).toBeTruthy();
     fireEvent.click(
       within(balloon).getByRole('button', { name: 'Show task: “Compare 3 till systems”' }),

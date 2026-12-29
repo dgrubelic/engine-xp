@@ -11,7 +11,7 @@ import { msToNextMinute } from './shell/time';
 
 const desktop = globalThis as { isTauri?: boolean };
 
-// The desktop reads Hermes's projects on start, and Clippy the profiles and the board (#31):
+// The desktop reads Hermes's projects on start, and Wingy the profiles and the board (#31):
 // a Hermes with no projects, profiles or tasks.
 beforeEach(() => {
   desktop.isTauri = true;
@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.useRealTimers();
-  await act(() => new Promise((r) => setTimeout(r, 0))); // Clippy stops listening first
+  await act(() => new Promise((r) => setTimeout(r, 0))); // Wingy stops listening first
   clearMocks();
   delete desktop.isTauri;
   vi.useRealTimers();

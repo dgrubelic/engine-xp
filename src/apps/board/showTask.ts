@@ -1,5 +1,5 @@
 /**
- * "Show task" (#95): the Needs-you box and Clippy open the one Board window on a task, as
+ * "Show task" (#95): the Needs-you box and Wingy open the one Board window on a task, as
  * Outlook 2003 opened an item from its Reminder window. The caller puts the task here and opens
  * (or brings forward) Board; Board takes the request, opens Needs you with the task selected and
  * its block reason in the reading pane. One request at a time; a later one replaces it.

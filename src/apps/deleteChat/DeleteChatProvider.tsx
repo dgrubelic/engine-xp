@@ -35,7 +35,7 @@ interface Asking {
  * - A turn running or an approval waiting in the chat's open window: the XP error box, no call.
  * - Otherwise Confirm Chat Delete. Only Yes goes on: an open window is closed first (its ACP
  *   session ends), then Hermes deletes, once. Hermes's refusal or error is shown word for word.
- * - The projects snapshot (every list, and with it Clippy's items for that chat) is read again
+ * - The projects snapshot (every list, and with it Wingy's items for that chat) is read again
  *   right after, whatever Hermes answered. If the row is gone, focus moves to the next row in
  *   its list, or the previous one if it was the last (XP Explorer).
  */

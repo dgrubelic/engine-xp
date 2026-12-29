@@ -1,5 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react';
-import { ClippyAgent } from '../apps/clippy/ClippyAgent';
+import { AssistantAgent } from '../apps/assistant/AssistantAgent';
 import { DeleteChatProvider } from '../apps/deleteChat/DeleteChatProvider';
 import { NewProjectProvider } from '../apps/newProject/NewProjectProvider';
 import { apps } from '../apps/registry';
@@ -43,7 +43,7 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
               {/* The open windows are saved and come back on the next start (#82). */}
               <WindowManager apps={apps} persist>
                 <DesktopIcons />
-                <ClippyAgent />
+                <AssistantAgent />
                 <Taskbar
                   startOpen={startOpen}
                   startButtonRef={startButtonRef}

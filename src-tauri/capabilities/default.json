@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core events plus notifications (Clippy, #31). The app's own Hermes commands are allowed by default; no shell, fs or process plugins.",
+  "description": "Main window: core events plus notifications (Wingy (assistant), #31). The app's own Hermes commands are allowed by default; no shell, fs or process plugins.",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -107,6 +107,26 @@ export function downloadPathAt(
     : null;
 }
 
+/** Old slot names (#148: `clippy` -> `assistant`) -> the slot they are read as now. */
+const ALIASES: Readonly<Record<string, string>> = data.aliases;
+/** Slots that take another slot's files when they have none of their own. */
+const FALLBACKS: Readonly<Record<string, string>> = data.fallbacks;
+
+/**
+ * The names a slot's files may carry, best first: the slot's own name, then any old name that
+ * points to it (for `assistant`: `assistant`, then `clippy`), so a folder made before a rename
+ * still works and a file with the new name wins.
+ */
+export function slotNames(slot: string): string[] {
+  return [slot, ...Object.keys(ALIASES).filter((old) => ALIASES[old] === slot)];
+}
+
+/** The slot whose files `slot` takes when it has none (`assistant-figure-announcing` ->
+ * `assistant-figure`), or null. */
+export function fallbackSlot(slot: string): string | null {
+  return FALLBACKS[slot] ?? null;
+}
+
 /** Which download's file a slot takes first (the JSON's `order`, or the slot's exception). */
 export function downloadOrder(slot: string): DownloadId[] {
   const first = EXCEPTIONS[slot];

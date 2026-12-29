@@ -63,9 +63,9 @@ export function About({ windowId }: AppProps) {
         <li>
           Icons: our own XP-style colour set, drawn for {APP_TITLE} after the generic system icons
           of the XP era (no Microsoft files). Shell icons, boot and welcome screens: also drawn for{' '}
-          {APP_TITLE} (our own SVG and CSS). Clippy is our own paper-clip look-alike, not
-          Microsoft&rsquo;s Office Assistant art. The app icon, a wing after the messenger god
-          Hermes, is drawn for {APP_TITLE} too.
+          {APP_TITLE} (our own SVG and CSS). The app icon, a wing after the messenger god Hermes, is
+          drawn for {APP_TITLE} too, and so is Wingy, the assistant on the desktop: the same wing,
+          not Microsoft&rsquo;s Office Assistant art.
         </li>
         <li>
           Default wallpaper: &lsquo;Rolling green hills under a bright blue sky&rsquo; by Shibin

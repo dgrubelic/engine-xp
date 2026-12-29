@@ -1,5 +1,5 @@
 /**
- * Clippy's log as plain data (#31): one line per thing that happened, newest first. Board
+ * Wingy's log as plain data (#31): one line per thing that happened, newest first. Board
  * lines come from Hermes's own records (`kanban list --json` + `kanban runs --json`), with
  * Hermes's summary line word for word, so they are rebuilt the same after a restart. Lines
  * about chats opened in this app (a reply finished, a question, an error) are kept only while

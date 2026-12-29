@@ -110,7 +110,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   const newProject = useNewProject();
   const folder = snapshot?.folders.find((f) => f.key === params.folder);
   // "View board tasks (N)" (#94): open board tasks placed in this folder, by the Board's own
-  // rule (#91), from the shared board read (Clippy keeps it going); never a read of its own.
+  // rule (#91), from the shared board read (Wingy keeps it going); never a read of its own.
   const board = useBoardPeek(THIS_MAC);
   const openTasks = useMemo(() => ((board ?? []) as BoardItem[]).filter((t) => isOpen(t)), [board]);
   const taskPlaces = useTaskPlaces(snapshot, openTasks, (e) => showError(e, { title: 'Board' }));

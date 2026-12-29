@@ -27,7 +27,7 @@ export interface NeedsYou {
   /** Approvals of this connection waiting in an open chat window. */
   approvals: readonly OpenApproval[];
   /** Everything waiting for the user, oldest kind first: approvals and questions, Hermes
-   * errors, blocked board tasks. The Chats box and Clippy's Waiting tab show this list. */
+   * errors, blocked board tasks. The Chats box and Wingy's Waiting tab show this list. */
   items: readonly NeedsYouItem[];
   /** Brings the chat window with that key to the front (and out of the taskbar). */
   goToChat: (chatKey: string) => void;

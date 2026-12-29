@@ -8,7 +8,7 @@ export const START_PROJECTS_MAX = 6;
 
 /**
  * Start ▸ All Programs lists every app that opens on its own, by name: the launchers plus
- * single-instance apps without a launcher (Clippy, My Computer, Control Panel). Apps that need a target (agent, chat and project folder windows) are left out, and so are settings
+ * single-instance apps without a launcher (Wingy, My Computer, Control Panel). Apps that need a target (agent, chat and project folder windows) are left out, and so are settings
  * dialogs XP never listed there (`allPrograms: false`, Display Properties).
  */
 export function allProgramsApps(apps: readonly AppDefinition[]): AppDefinition[] {

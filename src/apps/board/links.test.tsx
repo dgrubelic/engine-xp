@@ -148,8 +148,8 @@ function Open({
   return null;
 }
 
-/** The shared board read, as Clippy keeps it going on the desktop. */
-function Clippy() {
+/** The shared board read, as Wingy keeps it going on the desktop. */
+function Wingy() {
   useBoard(THIS_MAC, () => {});
   return null;
 }
@@ -159,7 +159,7 @@ async function renderWith(appId: string, options: Parameters<typeof Open>[0]['op
     <ErrorDialogProvider>
       <ProjectsProvider>
         <WindowManager apps={apps}>
-          <Clippy />
+          <Wingy />
           <Open appId={appId} options={options} />
         </WindowManager>
       </ProjectsProvider>

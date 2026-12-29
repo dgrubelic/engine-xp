@@ -8,7 +8,7 @@ export const BOARD_POLL_MS = 10_000;
 
 /** What the list says about its status source (help line). */
 export const BOARD_SOURCE_TEXT =
-  'Status reads the Hermes board (hermes kanban list) every 10 s; Clippy shares the same read.';
+  'Status reads the Hermes board (hermes kanban list) every 10 s; Wingy shares the same read.';
 
 /** One reader of the shared board: where its errors go, and whether it wants archived tasks. */
 interface Reader {
@@ -26,7 +26,7 @@ export interface BoardRead {
 
 /**
  * One board read per connection, shared by everyone who shows it (the Chats contact list,
- * Clippy, #31, and the Board, #92): `hermes kanban list --json` now and then every
+ * Wingy, #31, and the Board, #92): `hermes kanban list --json` now and then every
  * `BOARD_POLL_MS` after the last answer, only while at least one of them is mounted; the last
  * one leaving stops it and drops the tasks. While any reader wants archived tasks (the Board's
  * View ▸ Show archived tasks), the same read adds `--archived`; the others never see those.

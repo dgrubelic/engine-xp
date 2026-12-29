@@ -43,7 +43,7 @@ export const LINE_ICONS = [
   'error',
   // Confirm Chat Delete (#131); own-folder slot warning.png (no mapped XP file).
   'warning',
-  'clippy',
+  'assistant',
   // Board (#92): our own line clipboard; own-folder slot board.png (no XP file exists).
   'board',
   // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
@@ -70,8 +70,20 @@ export const TOOLBAR_ICONS = [
   'go',
 ] as const;
 
-/** One-size shell glyphs (`clippy-figure`: our own paper-clip look-alike, #31). */
-export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture', 'clippy-figure'] as const;
+/**
+ * One-size shell glyphs. `assistant-figure` (48 x 72): Wingy, the white wing from our app icon
+ * (#148); `assistant-figure-announcing`: the same with the wing raised, while a balloon is open
+ * (an own folder without that file uses its `assistant-figure` file, own-folder.json
+ * `fallbacks`).
+ */
+export const SHELL_ICONS = [
+  'start',
+  'log-off',
+  'power',
+  'user-picture',
+  'assistant-figure',
+  'assistant-figure-announcing',
+] as const;
 
 export type IconName =
   (typeof LINE_ICONS)[number] | (typeof TOOLBAR_ICONS)[number] | (typeof SHELL_ICONS)[number];

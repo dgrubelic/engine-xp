@@ -8,8 +8,8 @@ import { RUN_CHAT_APP } from './board/runChatModel';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
-import { CLIPPY_APP } from './clippy/ClippyAgent';
-import { ClippyWindow } from './clippy/ClippyWindow';
+import { ASSISTANT_APP } from './assistant/AssistantAgent';
+import { AssistantWindow } from './assistant/AssistantWindow';
 import { CONTROL_PANEL_APP, ControlPanel } from './controlPanel/ControlPanel';
 import { DisplayProperties } from './displayProperties/DisplayProperties';
 import { DISPLAY_PROPERTIES_APP } from './displayProperties/displayPropertiesApp';
@@ -77,11 +77,11 @@ export const apps: readonly AppDefinition[] = [
     allPrograms: false,
   },
   {
-    // Opened by clicking Clippy on the desktop (#31): Waiting and Log.
-    id: CLIPPY_APP,
-    name: 'Clippy',
-    icon: 'clippy',
-    component: ClippyWindow,
+    // Opened by clicking Wingy on the desktop (#31): Waiting and Log.
+    id: ASSISTANT_APP,
+    name: 'Wingy',
+    icon: 'assistant',
+    component: AssistantWindow,
     defaultSize: { width: 420, height: 460 },
     minSize: { width: 320, height: 280 },
     singleInstance: true,

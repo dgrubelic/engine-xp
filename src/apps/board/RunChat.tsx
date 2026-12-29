@@ -47,7 +47,7 @@ export function RunChat({ windowId, params }: AppProps) {
   const busy = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // The shared board read (Clippy keeps it going on the desktop): the task's status, and the
+  // The shared board read (Wingy keeps it going on the desktop): the task's status, and the
   // tick on which the chat is read again. Never a read of its own.
   const board = useBoardPeek(THIS_MAC);
   const status = board?.find((t) => t.id === task)?.status ?? null;

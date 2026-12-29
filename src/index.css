@@ -2392,9 +2392,9 @@ button.xp-plain.chat-approval__option:disabled {
   color: #b00000;
 }
 
-/* ---- Clippy (#31): figure + balloon on the desktop, Waiting / Log window ---- */
+/* ---- Wingy (#31): figure + balloon on the desktop, Waiting / Log window ---- */
 
-.clippy {
+.assistant {
   position: absolute;
   right: 20px;
   bottom: calc(var(--taskbar-height) + 12px);
@@ -2408,28 +2408,48 @@ button.xp-plain.chat-approval__option:disabled {
   user-select: none;
 }
 
-.clippy > * {
+.assistant > * {
   pointer-events: auto;
 }
 
-.clippy__figure {
+.assistant__figure {
   position: relative;
   padding: 2px;
   border-radius: 6px;
   cursor: pointer;
 }
 
-button.xp-plain.clippy__figure:focus-visible {
+button.xp-plain.assistant__figure:focus-visible {
   outline: 1px dotted #fff;
   outline-offset: 1px;
 }
 
-.clippy__figure img {
+.assistant__figure img {
   display: block;
   filter: drop-shadow(1px 2px 1px rgb(0 0 0 / 35%));
 }
 
-.clippy__count {
+/* While a balloon is open (#148): the announcing pose, two short flaps from the foot of the
+   wing, then it holds the raised pose. No idle animation; no flap with reduced motion. */
+.assistant__figure.is-announcing img {
+  animation: wingy-flap 300ms ease-in-out 2;
+  transform-origin: 35% 93%; /* the foot of the wing */
+}
+
+@keyframes wingy-flap {
+  50% {
+    transform: rotate(-6deg);
+  }
+}
+
+/* Same selector as the flap rule, so it wins on specificity too. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant__figure.is-announcing img {
+    animation: none;
+  }
+}
+
+.assistant__count {
   position: absolute;
   top: 0;
   right: -4px;
@@ -2446,7 +2466,7 @@ button.xp-plain.clippy__figure:focus-visible {
   text-align: center;
 }
 
-.clippy-balloon {
+.assistant-balloon {
   position: relative;
   box-sizing: border-box;
   width: 280px;
@@ -2467,34 +2487,34 @@ button.xp-plain.clippy__figure:focus-visible {
   user-select: text;
 }
 
-/* The tail, pointing down at Clippy. */
-.clippy-balloon::before,
-.clippy-balloon::after {
+/* The tail, pointing down at Wingy. */
+.assistant-balloon::before,
+.assistant-balloon::after {
   content: '';
   position: absolute;
   right: 18px;
   border: solid transparent;
 }
 
-.clippy-balloon::before {
+.assistant-balloon::before {
   bottom: -14px;
   border-width: 14px 0 0 14px;
   border-top-color: #000;
 }
 
-.clippy-balloon::after {
+.assistant-balloon::after {
   bottom: -12px;
   right: 19px;
   border-width: 12px 0 0 12px;
   border-top-color: #ffffe1;
 }
 
-.clippy-balloon__head {
+.assistant-balloon__head {
   margin: 0 0 2px;
   font-weight: bold;
 }
 
-.clippy-balloon__text {
+.assistant-balloon__text {
   margin: 0 0 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2504,18 +2524,18 @@ button.xp-plain.clippy__figure:focus-visible {
   overflow: hidden;
 }
 
-.clippy-balloon__actions {
+.assistant-balloon__actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.clippy-balloon__more {
+.assistant-balloon__more {
   margin-left: auto;
   color: #555;
 }
 
-.clippy-window {
+.assistant-window {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2524,11 +2544,11 @@ button.xp-plain.clippy__figure:focus-visible {
   box-sizing: border-box;
 }
 
-.clippy-window menu[role='tablist'] {
+.assistant-window menu[role='tablist'] {
   flex: none;
 }
 
-.clippy-window__panel {
+.assistant-window__panel {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2537,19 +2557,19 @@ button.xp-plain.clippy__figure:focus-visible {
   overflow: hidden;
 }
 
-.clippy-window__note {
+.assistant-window__note {
   flex: none;
   margin: 0;
   color: #555;
 }
 
-.clippy-window__empty {
+.assistant-window__empty {
   margin: 0;
   padding: 6px 2px;
   color: #555;
 }
 
-.clippy-window__list {
+.assistant-window__list {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -2560,18 +2580,18 @@ button.xp-plain.clippy__figure:focus-visible {
   background: #fff;
 }
 
-.clippy-window__row {
+.assistant-window__row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 5px 6px;
 }
 
-.clippy-window__row + .clippy-window__row {
+.assistant-window__row + .assistant-window__row {
   border-top: 1px dashed #d0d0d0;
 }
 
-.clippy-window__time {
+.assistant-window__time {
   flex: none;
   min-width: 3.6em;
   white-space: nowrap;
@@ -2579,7 +2599,7 @@ button.xp-plain.clippy__figure:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.clippy-window__text {
+.assistant-window__text {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -2587,28 +2607,28 @@ button.xp-plain.clippy__figure:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.clippy-window__log .clippy-window__text {
+.assistant-window__log .assistant-window__text {
   display: block;
 }
 
-.clippy-window__who {
+.assistant-window__who {
   font-weight: bold;
 }
 
-.clippy-window__detail,
-.clippy-window__summary {
+.assistant-window__detail,
+.assistant-window__summary {
   color: #444;
 }
 
-.clippy-window__summary {
+.assistant-window__summary {
   display: block;
 }
 
-.clippy-window__row > button {
+.assistant-window__row > button {
   flex: none;
 }
 
-.clippy-window__foot {
+.assistant-window__foot {
   flex: none;
   display: flex;
   align-items: center;

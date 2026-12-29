@@ -6,14 +6,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AcpPayload } from '../../hermes/acp';
 import type { WatchPayload } from '../../hermes/board';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
+import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { openChatWindow } from '../chat/openChatWindow';
 import { approvalItems } from '../chats/contacts';
 import { BOARD_POLL_MS } from '../chats/useBoard';
 import { apps } from '../registry';
-import { ClippyAgent, FINISHED_MS } from './ClippyAgent';
-import { ANNOUNCED_KEY, ANNOUNCED_MAX, clippy, ClippyStore } from './clippyStore';
+import { AssistantAgent, FINISHED_MS } from './AssistantAgent';
+import {
+  ANNOUNCED_KEY,
+  ANNOUNCED_MAX,
+  OLD_ANNOUNCED_KEY,
+  assistant,
+  AssistantStore,
+} from './assistantStore';
 
 const notifier = vi.hoisted(() => ({ background: false, sent: [] as [string, string][] }));
 vi.mock('../../hermes/notify', () => ({
@@ -71,7 +78,7 @@ function Desktop({ chats = [] as { sessionId: string; title: string }[] }) {
     <ErrorDialogProvider>
       <WindowManager apps={apps}>
         <OpenChats chats={chats} />
-        <ClippyAgent />
+        <AssistantAgent />
       </WindowManager>
     </ErrorDialogProvider>
   );
@@ -99,7 +106,7 @@ function OpenChats({ chats }: { chats: { sessionId: string; title: string }[] })
 
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
 
-const balloon = () => screen.queryByRole('status', { name: 'Clippy says' });
+const balloon = () => screen.queryByRole('status', { name: 'Wingy says' });
 
 const windowNamed = (name: string) => screen.getAllByRole('region', { name })[0] as HTMLElement;
 
@@ -135,7 +142,7 @@ function askApproval(toolCallId: string, title: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  clippy.reset();
+  assistant.reset();
   notifier.background = false;
   notifier.sent = [];
 });
@@ -145,12 +152,12 @@ afterEach(async () => {
   // Closed chats let go on a timer: run it before the fake clock goes.
   if (vi.isFakeTimers()) await act(() => vi.runOnlyPendingTimersAsync());
   vi.useRealTimers();
-  await tick(); // closed chats and Clippy let go first
+  await tick(); // closed chats and Wingy let go first
   clearMocks();
   delete desktop.isTauri;
 });
 
-describe('Clippy', () => {
+describe('Wingy', () => {
   it('announces each new Needs-you item once', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const state = hermesState();
@@ -160,9 +167,17 @@ describe('Clippy', () => {
 
     expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('“Which logo colour?”')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Clippy: 1 waiting/ })).toBeTruthy();
+    const figure = screen.getByRole('button', { name: /^Wingy: 1 waiting/ });
+    // While the balloon is open: the announcing pose (#148); after it, the idle figure.
+    const img = figure.querySelector('img') as HTMLImageElement;
+    expect(figure.classList.contains('is-announcing')).toBe(true);
+    expect(img.getAttribute('src')).toBe(iconUrl('assistant-figure-announcing'));
+    expect(img.getAttribute('alt')).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(balloon()).toBeNull();
+    expect(figure.classList.contains('is-announcing')).toBe(false);
+    expect(img.getAttribute('src')).toBe(iconUrl('assistant-figure'));
+    expect(iconUrl('assistant-figure')).not.toBe(iconUrl('assistant-figure-announcing'));
 
     // The next board read has the same item: no second balloon.
     await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
@@ -174,7 +189,7 @@ describe('Clippy', () => {
     await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
     expect(await screen.findByText('“Approve the font?”')).toBeTruthy();
     expect(screen.queryByText('“Which logo colour?”')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Clippy: 2 waiting/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Wingy: 2 waiting/ })).toBeTruthy();
     // The app was in front: no macOS notification.
     expect(notifier.sent).toEqual([]);
   });
@@ -188,7 +203,7 @@ describe('Clippy', () => {
     render(<Desktop chats={chats} />);
     expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
     await askApproval('tc-1', 'Approve edit: note.txt');
-    await screen.findByRole('button', { name: /^Clippy: 2 waiting/ });
+    await screen.findByRole('button', { name: /^Wingy: 2 waiting/ });
     expect(notifier.sent.map(([title]) => title)).toEqual([
       'ops: board task blocked.',
       'coder asks for your approval.',
@@ -201,18 +216,18 @@ describe('Clippy', () => {
     // Reload: the task is still blocked and Hermes asks the same approval again.
     cleanup();
     await tick();
-    clippy.reset();
+    assistant.reset();
     render(<Desktop chats={chats} />);
     await tick();
     await askApproval('tc-1', 'Approve edit: note.txt');
-    await screen.findByRole('button', { name: /^Clippy: 2 waiting/ });
+    await screen.findByRole('button', { name: /^Wingy: 2 waiting/ });
     await tick();
     expect(balloon()).toBeNull();
     expect(notifier.sent).toHaveLength(2);
-    // Only Clippy keeps quiet: the card is in the chat and both wait in the Waiting tab.
+    // Only Wingy keeps quiet: the card is in the chat and both wait in the Waiting tab.
     expect(within(windowNamed('Fix it · coder')).getByText('Approve edit: note.txt')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 2 waiting/ }));
-    expect(within(windowNamed('Clippy')).getByRole('tab', { name: 'Waiting (2)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Wingy: 2 waiting/ }));
+    expect(within(windowNamed('Wingy')).getByRole('tab', { name: 'Waiting (2)' })).toBeTruthy();
 
     // A new request is still announced.
     await askApproval('tc-2', 'Approve edit: menu.txt');
@@ -238,20 +253,20 @@ describe('Clippy', () => {
     expect(fixIt.className).not.toContain('wm-window--inactive');
 
     await askApproval('tc-1', 'Approve edit: note.txt');
-    await screen.findByRole('button', { name: /^Clippy: 1 waiting/ });
+    await screen.findByRole('button', { name: /^Wingy: 1 waiting/ });
     await tick();
     expect(balloon()).toBeNull();
     expect(notifier.sent).toEqual([]);
     // It waits in the Waiting tab and is in the log.
-    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 1 waiting/ }));
-    const clippyWindow = windowNamed('Clippy');
-    expect(within(clippyWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
-    fireEvent.click(within(clippyWindow).getByRole('tab', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Wingy: 1 waiting/ }));
+    const assistantWindow = windowNamed('Wingy');
+    expect(within(assistantWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
+    fireEvent.click(within(assistantWindow).getByRole('tab', { name: 'Log' }));
     expect(
-      within(clippyWindow).getByText('asks for approval in “Fix it”', { exact: false }),
+      within(assistantWindow).getByText('asks for approval in “Fix it”', { exact: false }),
     ).toBeTruthy();
 
-    // Switching away (Clippy's window is active now): no late balloon for it. A new approval
+    // Switching away (Wingy's window is active now): no late balloon for it. A new approval
     // in "Fix it", now in the background, is announced, and only that one.
     expect(fixIt.className).toContain('wm-window--inactive');
     await askApproval('tc-2', 'Approve edit: menu.txt');
@@ -262,7 +277,7 @@ describe('Clippy', () => {
   });
 
   it('a quiet item counts as announced and keeps its log line', () => {
-    const store = new ClippyStore();
+    const store = new AssistantStore();
     const item = {
       id: 'approval:a1',
       once: 'approval:this-mac/coder/s1/tc-1',
@@ -278,7 +293,7 @@ describe('Clippy', () => {
     expect(store.get().log).toHaveLength(1);
     // Later (the chat no longer in front): not announced again, also not after a restart.
     expect(store.announce([item], 2)).toEqual([]);
-    expect(new ClippyStore().announce([item], 3)).toEqual([]);
+    expect(new AssistantStore().announce([item], 3)).toEqual([]);
     // A quiet "finished": the log line, no balloon.
     expect(
       store.finished(
@@ -293,7 +308,7 @@ describe('Clippy', () => {
   });
 
   it('keeps the newest announced keys only', () => {
-    const store = new ClippyStore();
+    const store = new AssistantStore();
     const item = (n: number) => ({
       id: `task:t_${n}`,
       once: `task:t_${n}`,
@@ -307,10 +322,41 @@ describe('Clippy', () => {
     expect(kept).toHaveLength(ANNOUNCED_MAX);
     expect(kept[0]).toBe('task:t_1');
     // After a restart the oldest one, no longer kept, is announced again; the others not.
-    const restarted = new ClippyStore();
+    const restarted = new AssistantStore();
     expect(restarted.announce([item(0), item(1), item(ANNOUNCED_MAX)]).map((b) => b.id)).toEqual([
       'task:t_0',
     ]);
+  });
+
+  it('takes over the list stored under the old name once, then deletes it (#148)', () => {
+    const item = (n: number) => ({
+      id: `task:t_${n}`,
+      once: `task:t_${n}`,
+      kind: 'task' as const,
+      profile: 'ops',
+      title: 'blocked task',
+      detail: `Task ${n}`,
+    });
+    localStorage.setItem(OLD_ANNOUNCED_KEY, JSON.stringify(['task:t_1']));
+    const store = new AssistantStore();
+    // t_1 was announced before the rename: not again.
+    expect(store.announce([item(1), item(2)]).map((b) => b.id)).toEqual(['task:t_2']);
+    expect(JSON.parse(localStorage.getItem(ANNOUNCED_KEY) ?? '[]')).toEqual([
+      'task:t_1',
+      'task:t_2',
+    ]);
+    expect(localStorage.getItem(OLD_ANNOUNCED_KEY)).toBeNull();
+    // Read without anything new to note: moved over and deleted all the same.
+    localStorage.clear();
+    localStorage.setItem(OLD_ANNOUNCED_KEY, JSON.stringify(['task:t_3']));
+    expect(new AssistantStore().announce([item(3)])).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(ANNOUNCED_KEY) ?? '[]')).toEqual(['task:t_3']);
+    expect(localStorage.getItem(OLD_ANNOUNCED_KEY)).toBeNull();
+    // The new key wins when both exist; the old one goes on the next write.
+    localStorage.setItem(ANNOUNCED_KEY, JSON.stringify(['task:t_4']));
+    localStorage.setItem(OLD_ANNOUNCED_KEY, JSON.stringify(['task:t_5']));
+    expect(new AssistantStore().announce([item(5)]).map((b) => b.id)).toEqual(['task:t_5']);
+    expect(localStorage.getItem(OLD_ANNOUNCED_KEY)).toBeNull();
   });
 
   it('stores only ids for approvals, never what Hermes asks', () => {
@@ -328,7 +374,7 @@ describe('Clippy', () => {
       ANNOUNCED_KEY,
       JSON.stringify(['approval:chat:s1:coder/tc-0\nRun: old --token X', 'task:t_9']),
     );
-    const store = new ClippyStore();
+    const store = new AssistantStore();
     const balloons = store.announce(approvalItems([approval('a1', 'tc-1'), approval('a2')]));
     expect(balloons).toHaveLength(2); // Both announced in this run.
     const raw = localStorage.getItem(ANNOUNCED_KEY) ?? '';
@@ -338,16 +384,16 @@ describe('Clippy', () => {
     expect(JSON.parse(raw)).toEqual(['task:t_9', 'approval:chat:s1:coder/tc-1']);
   });
 
-  it('Esc closes the balloon; focus goes to Clippy only from inside it', async () => {
+  it('Esc closes the balloon; focus goes to Wingy only from inside it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const state = hermesState();
     state.board = [blocked('t_1', 'Which logo colour?')];
     fakeHermes(state);
     render(<Desktop chats={[{ sessionId: 's1', title: 'Fix it' }]} />);
     await screen.findByText('ops: board task blocked.');
-    const figure = screen.getByRole('button', { name: /^Clippy: / });
+    const figure = screen.getByRole('button', { name: /^Wingy: / });
 
-    // Esc on Later: closed, and focus is on Clippy, not lost on <body>.
+    // Esc on Later: closed, and focus is on Wingy, not lost on <body>.
     const later = screen.getByRole('button', { name: 'Later' });
     act(() => later.focus());
     fireEvent.keyDown(later, { key: 'Escape' });
@@ -355,7 +401,7 @@ describe('Clippy', () => {
     expect(document.activeElement).toBe(figure);
 
     // Typing in a chat: the "finished" balloon goes after 10 s and focus stays in the chat.
-    // (The app is in the background, so the chat is not "in front" and Clippy speaks, #58.)
+    // (The app is in the background, so the chat is not "in front" and Wingy speaks, #58.)
     notifier.background = true;
     const chat = windowNamed('Fix it · coder');
     const box = within(chat).getByRole('textbox');
@@ -428,15 +474,15 @@ describe('Clippy', () => {
     expect(balloon()).toBeNull();
     expect(state.answered).toEqual([]);
 
-    // Clicking Clippy: the Waiting tab has the same item, with the same way to the chat.
+    // Clicking Wingy: the Waiting tab has the same item, with the same way to the chat.
     fireEvent.pointerDown(menu);
-    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 1 waiting/ }));
-    const clippyWindow = windowNamed('Clippy');
-    expect(within(clippyWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Wingy: 1 waiting/ }));
+    const assistantWindow = windowNamed('Wingy');
+    expect(within(assistantWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
     expect(
-      within(clippyWindow).getByText('coder · asks: Kaffee or Café on the menu?'),
+      within(assistantWindow).getByText('coder · asks: Kaffee or Café on the menu?'),
     ).toBeTruthy();
-    fireEvent.click(within(clippyWindow).getByRole('button', { name: 'Go to chat: Fix it' }));
+    fireEvent.click(within(assistantWindow).getByRole('button', { name: 'Go to chat: Fix it' }));
     expect(fixIt.className).not.toContain('wm-window--inactive');
     expect(state.answered).toEqual([]);
   });
@@ -481,12 +527,12 @@ describe('Clippy', () => {
     fakeHermes(state);
 
     async function openLog() {
-      fireEvent.click(await screen.findByRole('button', { name: /^Clippy: / }));
-      const win = windowNamed('Clippy');
+      fireEvent.click(await screen.findByRole('button', { name: /^Wingy: / }));
+      const win = windowNamed('Wingy');
       fireEvent.click(within(win).getByRole('tab', { name: 'Log' }));
       await within(win).findByText('Hermes summary: “Rotated 4 logs, freed 1.2 GB.”');
-      return [...win.querySelectorAll('.clippy-window__log > li')].map((li) =>
-        (li.querySelector('.clippy-window__text')?.textContent ?? '').trim(),
+      return [...win.querySelectorAll('.assistant-window__log > li')].map((li) =>
+        (li.querySelector('.assistant-window__text')?.textContent ?? '').trim(),
       );
     }
 
@@ -499,10 +545,10 @@ describe('Clippy', () => {
     const runsCalls = () => state.calls.filter((c) => c.cmd === 'kanban_runs');
     expect(runsCalls().map((c) => c.args)).toEqual([{ connectionId: 'this-mac', taskId: 't_9' }]);
 
-    // Restart: Clippy knows nothing, reads Hermes again, and shows the same list.
+    // Restart: Wingy knows nothing, reads Hermes again, and shows the same list.
     cleanup();
     await tick();
-    clippy.reset();
+    assistant.reset();
     render(<Desktop />);
     expect(await openLog()).toEqual(before);
     expect(runsCalls()).toHaveLength(2);
@@ -562,8 +608,8 @@ describe('Clippy', () => {
     expect(balloon()).toBeNull();
     expect(notifier.sent).toHaveLength(1);
 
-    // Another window active (Clippy's): the balloon as before (app in front: no notification).
-    fireEvent.click(screen.getByRole('button', { name: /^Clippy: / }));
+    // Another window active (Wingy's): the balloon as before (app in front: no notification).
+    fireEvent.click(screen.getByRole('button', { name: /^Wingy: / }));
     expect(chat.className).toContain('wm-window--inactive');
     await send('again');
     expect(await screen.findByText('coder finished a reply.')).toBeTruthy();
@@ -571,8 +617,8 @@ describe('Clippy', () => {
     expect(notifier.sent).toHaveLength(1);
 
     // Both are in the log.
-    fireEvent.click(screen.getByRole('button', { name: /^Clippy: / }));
-    const win = windowNamed('Clippy');
+    fireEvent.click(screen.getByRole('button', { name: /^Wingy: / }));
+    const win = windowNamed('Wingy');
     fireEvent.click(within(win).getByRole('tab', { name: 'Log' }));
     // Both chat turns, the quiet one too.
     expect(

@@ -1,5 +1,12 @@
 {
-  "$comment": "Own folder (#68, #69, #106). The OPEN FORMAT first: in any picked folder, files named after the icon slots (the keys of kinds.icons.slots, a stable contract listed in the README) as <slot>.<type> or <slot>-<size>.<type> (format.sizes, format.types), and the pictures (format.wallpaperTypes) lying directly in its format.wallpapers subfolder. Then two KNOWN DOWNLOADS, each a table of paths from that download's root (null = no fitting file): packs.marchmountain (the Windows XP High Resolution Icon Pack, release 02, listing in src/icons/fixtures/; its folder may be the pick too) and kinds = the github.com/bartekl1/windows-ui-assets collection (checked at commit 21970f4; the user may pick its root or a kind's folder, then the kind's folder part comes off the path). \"order\" = which download wins per slot, \"exceptions\" = slot -> download that wins for that slot instead. A kind with \"list\" (wallpapers, #69) also takes any file of those types lying directly in its folder; its slot \"bliss\" is the one preselected. File names only; no such file is in this repo. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name.",
+  "$comment": "Own folder (#68, #69, #106). The OPEN FORMAT first: in any picked folder, files named after the icon slots (the keys of kinds.icons.slots, a stable contract listed in the README) as <slot>.<type> or <slot>-<size>.<type> (format.sizes, format.types), and the pictures (format.wallpaperTypes) lying directly in its format.wallpapers subfolder. Then two KNOWN DOWNLOADS, each a table of paths from that download's root (null = no fitting file): packs.marchmountain (the Windows XP High Resolution Icon Pack, release 02, listing in src/icons/fixtures/; its folder may be the pick too) and kinds = the github.com/bartekl1/windows-ui-assets collection (checked at commit 21970f4; the user may pick its root or a kind's folder, then the kind's folder part comes off the path). \"order\" = which download wins per slot, \"exceptions\" = slot -> download that wins for that slot instead. A kind with \"list\" (wallpapers, #69) also takes any file of those types lying directly in its folder; its slot \"bliss\" is the one preselected. File names only; no such file is in this repo. \"aliases\" = old slot names (before #148) that a folder may still use, read as the slot they point to (its own name wins); \"fallbacks\" = a slot that takes another slot's files when it has none of its own. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name.",
+  "aliases": {
+    "clippy": "assistant",
+    "clippy-figure": "assistant-figure"
+  },
+  "fallbacks": {
+    "assistant-figure-announcing": "assistant-figure"
+  },
   "format": {
     "sizes": [16, 24, 32, 48],
     "types": ["svg", "png", "ico"],
@@ -28,7 +35,7 @@
         "notepad": "Windows XP Icons/Notepad.png",
         "error": "Windows XP Icons/Critical.png",
         "warning": null,
-        "clippy": null,
+        "assistant": null,
         "board": "Windows XP Icons/Checklist.png",
         "desktop": "Windows XP Icons/Desktop.png",
         "system-info": "Windows XP Icons/System Information.png",
@@ -44,7 +51,8 @@
         "log-off": "Windows XP Icons/Logout.png",
         "power": "Windows XP Icons/Power.png",
         "user-picture": null,
-        "clippy-figure": null
+        "assistant-figure": null,
+        "assistant-figure-announcing": null
       }
     }
   },
@@ -68,7 +76,7 @@
         "notepad": "Icons/Windows XP/ico/shell32.dll/ICON152_1.ico",
         "error": null,
         "warning": null,
-        "clippy": null,
+        "assistant": null,
         "board": null,
         "desktop": "Icons/Windows XP/ico/shell32.dll/ICON35_1.ico",
         "system-info": "Icons/Windows XP/ico/shell32.dll/ICON16_1.ico",
@@ -84,7 +92,8 @@
         "log-off": "Icons/Windows XP/ico/shell32.dll/ICON45_1.ico",
         "power": "Icons/Windows XP/ico/shell32.dll/ICON28_1.ico",
         "user-picture": null,
-        "clippy-figure": null
+        "assistant-figure": null,
+        "assistant-figure-announcing": null
       }
     },
     "wallpapers": {

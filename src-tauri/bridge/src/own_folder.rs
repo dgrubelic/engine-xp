@@ -8,7 +8,8 @@
 //! - A folder comes only from the native folder picker (the app, not the web view, opens it)
 //!   and is saved as a path in `own-folder.json` in the app's config folder. Nothing else.
 //! - Only [`known`] names are read, from `src/icons/own-folder.json`: the open format's
-//!   slot-name files `<slot>[-16|-24|-32|-48].svg|.png|.ico` (`format`); each known download's
+//!   slot-name files `<slot>[-16|-24|-32|-48].svg|.png|.ico` (`format`; also under an old slot
+//!   name in `aliases`, #148); each known download's
 //!   table (`packs`, and `kinds` = the collection: kind -> its folder -> slots, paths from the
 //!   download's root), each path also without its folder part (the user may pick the root or
 //!   that folder; [`pack_point`] / [`pick_point`] find out which by probing these same names);
@@ -104,6 +105,23 @@ struct Mapping {
     #[serde(default)]
     packs: BTreeMap<String, Pack>,
     kinds: BTreeMap<String, Kind>,
+    /// Old icon slot names (#148: `clippy` -> `assistant`): their slot-name files are read too.
+    #[serde(default)]
+    aliases: BTreeMap<String, String>,
+}
+
+/// The icon slot names whose slot-name files may be read: every icons slot, plus each old name
+/// (alias) that points to one of them.
+fn icon_slot_names() -> impl Iterator<Item = &'static str> {
+    let mapping = mapping();
+    let slots = mapping.kinds.get(ICONS).map(|icons| &icons.slots);
+    let own = slots.into_iter().flat_map(|s| s.keys().map(String::as_str));
+    let aliases = mapping
+        .aliases
+        .iter()
+        .filter(move |(_, slot)| slots.is_some_and(|s| s.contains_key(slot.as_str())))
+        .map(|(old, _)| old.as_str());
+    own.chain(aliases).filter(|slot| is_slot_name(slot))
 }
 
 /// A slot path as seen from a pick of the kind's own folder: `folder/` taken off the front.
@@ -146,15 +164,16 @@ fn known_names() -> &'static BTreeMap<String, String> {
                         names.insert(short.to_string(), kind.clone());
                     }
                 }
-                if kind == ICONS {
-                    let format = &mapping().format;
-                    let sizes = std::iter::once(String::new())
-                        .chain(format.sizes.iter().map(|size| format!("-{size}")));
-                    for size in sizes {
-                        for ext in &format.types {
-                            names.insert(format!("{slot}{size}.{ext}"), kind.clone());
-                        }
-                    }
+            }
+        }
+        // Slot-name files (#106) for the icon slots and their old names (#148).
+        let format = &mapping().format;
+        for slot in icon_slot_names() {
+            let sizes = std::iter::once(String::new())
+                .chain(format.sizes.iter().map(|size| format!("-{size}")));
+            for size in sizes {
+                for ext in &format.types {
+                    names.insert(format!("{slot}{size}.{ext}"), ICONS.to_string());
                 }
             }
         }
@@ -271,10 +290,7 @@ fn like_slot_file(name: &str) -> bool {
     let stem = lower
         .rsplit_once('.')
         .map_or(lower.as_str(), |(stem, _)| stem);
-    mapping()
-        .kinds
-        .get(ICONS)
-        .is_some_and(|icons| icons.slots.contains_key(stem))
+    icon_slot_names().any(|slot| slot == stem)
 }
 
 /// One picked folder: which source it is (found by probing known names) and where the pick
@@ -924,6 +940,53 @@ mod tests {
             }
         }
         assert!(known(SHORT_FOLDER_ICO));
+    }
+
+    #[test]
+    fn old_slot_names_are_read_as_their_slot() {
+        // #148: a folder made for Clippy still works; the aliases point to icon slots.
+        let mapping: Mapping = serde_json::from_str(MAPPING_JSON).unwrap();
+        assert_eq!(
+            mapping.aliases.get("clippy").map(String::as_str),
+            Some("assistant")
+        );
+        assert_eq!(
+            mapping.aliases.get("clippy-figure").map(String::as_str),
+            Some("assistant-figure")
+        );
+        for slot in mapping.aliases.values() {
+            assert!(mapping.kinds[ICONS].slots.contains_key(slot), "{slot}");
+        }
+        // The old names are no slots of their own.
+        assert!(!mapping.kinds[ICONS].slots.contains_key("clippy"));
+        for name in [
+            "clippy.png",
+            "clippy-16.ico",
+            "clippy-32.svg",
+            "clippy-figure.png",
+            "clippy-figure-48.png",
+            "assistant.png",
+            "assistant-figure.svg",
+            "assistant-figure-announcing-32.png",
+        ] {
+            assert!(known(name), "{name}");
+            assert_eq!(max_bytes(name), ICON_MAX_BYTES, "{name}");
+        }
+        for name in [
+            "clippy-64.png",
+            "Clippy.png",
+            "clippy.gif",
+            "clippy-announcing.png",
+        ] {
+            assert!(!known(name), "{name}");
+        }
+        // Read from a folder like any slot file.
+        let (root, _) = folder("aliases");
+        fs::write(root.join("clippy.png"), b"made-up png").unwrap();
+        assert_eq!(read_known(&root, "clippy.png").unwrap(), b"made-up png");
+        // An old-name file counts as a slot-name file (case ignored), so pack probing skips it
+        // and it never makes a folder look like a pack.
+        assert!(like_slot_file("Clippy.png"));
     }
 
     #[test]

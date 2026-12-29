@@ -34,7 +34,7 @@ export interface BoardTask {
   title: string;
   assignee: string | null;
   status: string;
-  /** Epoch seconds, as Hermes stores them (Clippy's log picks recent tasks by these). */
+  /** Epoch seconds, as Hermes stores them (Wingy's log picks recent tasks by these). */
   started_at?: number | null;
   completed_at?: number | null;
 }
@@ -79,7 +79,7 @@ export function boardStatus(
 export const NO_ASSIGNEE = '(no assignee)';
 
 /** The ONE Needs-you rule for board tasks (#95): Hermes's status `blocked`, nothing of our own.
- * The contact list's Needs-you box, Clippy's Waiting list and Board's Needs you folder all use
+ * The contact list's Needs-you box, Wingy's Waiting list and Board's Needs you folder all use
  * it, so they always list the same tasks. */
 export function isNeedsYou(t: Pick<BoardTask, 'status'>): boolean {
   return t.status === 'blocked';
@@ -105,12 +105,12 @@ export interface Contact {
   detail: string;
 }
 
-/** One item waiting for the user in the Needs-you box and Clippy's Waiting tab: an approval
+/** One item waiting for the user in the Needs-you box and Wingy's Waiting tab: an approval
  * or agent question in an open chat, a Hermes error in an open chat, a blocked board task. */
 export interface NeedsYouItem {
-  /** Stable while the item waits; Clippy announces each id once (#31). */
+  /** Stable while the item waits; Wingy announces each id once (#31). */
   id: string;
-  /** What Clippy remembers across a reload or restart so the item is not announced again
+  /** What Wingy remembers across a reload or restart so the item is not announced again
    * (#31): the board task, or the chat + Hermes's tool call id (never what it asks). None for
    * Hermes errors and approvals without a tool call id: they are announced once per app run. */
   once?: string;

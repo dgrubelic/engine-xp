@@ -245,7 +245,7 @@ export const openApprovals = (): readonly OpenApproval[] => approvals;
 /** The Hermes failure of every open chat that has one, in the order the chats were opened. */
 export const openErrors = (): readonly OpenError[] => errors;
 
-/** Called once for every turn that ends in an open chat (Clippy's "agent finished", #31). */
+/** Called once for every turn that ends in an open chat (Wingy's "agent finished", #31). */
 export function subscribeChatTurns(listener: (turn: ChatTurn) => void): () => void {
   turnListeners.add(listener);
   return () => turnListeners.delete(listener);

@@ -1,5 +1,5 @@
 /**
- * macOS notifications (#31), through Tauri's notification plugin only. Used by Clippy when the
+ * macOS notifications (#31), through Tauri's notification plugin only. Used by Wingy when the
  * app is not in front. Untested on a Mac by the agents (no Mac); in the browser and in tests
  * nothing is sent.
  */
@@ -20,7 +20,7 @@ export function askNotifyPermission(): Promise<boolean> {
       if (await isPermissionGranted()) return true;
       return (await requestPermission()) === 'granted';
     } catch {
-      // No notifications then; Clippy's balloon and log still show everything.
+      // No notifications then; Wingy's balloon and log still show everything.
       return false;
     }
   })();

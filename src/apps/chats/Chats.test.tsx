@@ -422,7 +422,7 @@ describe('Chats status from the Hermes board', () => {
     ).toEqual(['default claude-sonnet-5', 'writer claude-sonnet-5']);
     expect(
       screen.getByText(
-        'Status reads the Hermes board (hermes kanban list) every 10 s; Clippy shares the same read.',
+        'Status reads the Hermes board (hermes kanban list) every 10 s; Wingy shares the same read.',
       ),
     ).toBeTruthy();
   });

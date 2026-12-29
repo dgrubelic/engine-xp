@@ -6,7 +6,7 @@
  * and Outlook's "Filter Applied" in the folder banner and status bar.
  *
  * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
- * (`useBoardRead`, the same one Chats and Clippy use): no second poll, no `kanban stats`.
+ * (`useBoardRead`, the same one Chats and Wingy use): no second poll, no `kanban stats`.
  * Done tasks are in that read: the Done folder and the done part of agent and project folders
  * (#126) load the newest `DONE_PAGE` rows, "Show older" adds a page.
  */
@@ -166,7 +166,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
   // A folder that went away (Show archived unticked, an agent without tasks) falls back to
   // Needs you.
   const current: FolderId = allFolders.some((f) => f.id === folder) ? folder : NEEDS_YOU;
-  // "Show task" from the Needs-you box or Clippy (#95): Needs you opens with that task selected
+  // "Show task" from the Needs-you box or Wingy (#95): Needs you opens with that task selected
   // and the reading pane on (its block reason is the pane's first part). Look for and the
   // Project: filter step aside so the row shows; Back returns to the folder that was open.
   if (jump !== null && jump.seq !== jumped?.seq) {

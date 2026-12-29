@@ -3,7 +3,7 @@ import { CHAT_APP } from '../chat/openChatWindow';
 
 /**
  * The user is looking at this chat (#58): the app is in front, and the chat's window is open,
- * the active window and not minimised. Clippy keeps quiet about such a chat (no balloon, no
+ * the active window and not minimised. Wingy keeps quiet about such a chat (no balloon, no
  * macOS notification); the log still has it. No chat key (board tasks): never in front.
  */
 export function chatInFront(

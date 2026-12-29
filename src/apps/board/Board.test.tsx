@@ -185,7 +185,7 @@ function OpenBoard() {
   return null;
 }
 
-/** Another reader of the shared board, like the Chats contact list or Clippy. */
+/** Another reader of the shared board, like the Chats contact list or Wingy. */
 function OtherReader() {
   useBoard(THIS_MAC, () => {});
   return null;

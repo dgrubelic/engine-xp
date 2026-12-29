@@ -150,7 +150,7 @@ My icons/
 
 Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16.svg` / `<slot>-32.svg` (toolbar slots `-16`/`-24`) and `src/icons/shell/<slot>.svg` follow the same names.
 
-**Every slot** (a test keeps this list and `src/icons/own-folder.json` the same):
+**Every slot** (a test keeps this list and `src/icons/own-folder.json` the same). Files named after the old slot names `clippy` and `clippy-figure` (before Wingy) still work, as `assistant` and `assistant-figure`; a file with the new name wins.
 
 <!-- slots:start -->
 
@@ -170,7 +170,7 @@ Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16
 - `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
 - `error`: error dialogs and error rows
 - `warning`: the Confirm Chat Delete dialog
-- `clippy`: the assistant's window (title bar, taskbar)
+- `assistant`: Wingy, the assistant: its window (title bar, taskbar, All Programs)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
 - `desktop`: the Desktop place (Address bar, Other Places) and the wallpaper row in Control Panel
 - `system-info`: View system information (My Computer task pane)
@@ -186,7 +186,8 @@ Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16
 - `log-off`: Log Off (Start menu)
 - `power`: Turn Off Computer (Start menu)
 - `user-picture`: your user picture (Start menu, Welcome screen)
-- `clippy-figure`: the assistant figure on the desktop
+- `assistant-figure`: Wingy's figure on the desktop (48 x 72)
+- `assistant-figure-announcing`: Wingy's figure while a balloon is open (48 x 72; without this file the `assistant-figure` file is used)
 
 <!-- slots:end -->
 

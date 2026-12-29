@@ -1,17 +1,17 @@
 /**
- * What Clippy knows while the app runs (#31): the log and the balloons still to show. One
+ * What Wingy knows while the app runs (#31): the log and the balloons still to show. One
  * store for the desktop figure and the Waiting / Log
  * window. Restarting the app starts it empty; the board part of the log is then read from
- * Hermes again (`ClippyAgent`).
+ * Hermes again (`AssistantAgent`).
  *
  * Each Needs-you item is announced once (by its id), even if it disappears and comes back,
  * and never again after a reload or restart: the item's `once` key (and a board task's
  * finished run) is kept in the webview's localStorage, the newest `ANNOUNCED_MAX` of them.
- * Clippy never answers anything: a balloon only leads to the chat or to Board (#95).
+ * Wingy never answers anything: a balloon only leads to the chat or to Board (#95).
  */
 import type { BoardRun } from '../../hermes/board';
 import type { BoardTask, NeedsYouItem } from '../chats/contacts';
-import { needEntry, runEntries, sortLog, type LogEntry } from './clippyLog';
+import { needEntry, runEntries, sortLog, type LogEntry } from './assistantLog';
 
 export interface Balloon {
   /** The Needs-you item id, or `finished:<…>`. */
@@ -27,7 +27,7 @@ export interface Balloon {
   taskId?: string;
 }
 
-export interface ClippyState {
+export interface AssistantState {
   log: readonly LogEntry[];
   /** The first board read for the log has finished (or failed). */
   logReady: boolean;
@@ -36,7 +36,10 @@ export interface ClippyState {
 }
 
 /** The localStorage key with what was announced (a JSON array of `once` keys). */
-export const ANNOUNCED_KEY = 'engine-xp.clippy.announced';
+export const ANNOUNCED_KEY = 'engine-xp.assistant.announced';
+/** The same list under the assistant's old name (before #148): read when the new key is
+ * missing, deleted on the next write, so nothing is announced twice after the rename. */
+export const OLD_ANNOUNCED_KEY = 'engine-xp.clippy.announced';
 /** How many announced keys are kept (the newest). */
 export const ANNOUNCED_MAX = 500;
 
@@ -46,10 +49,12 @@ const KEY_SHAPE = /^(task|approval|finished):[^\n]+$/;
 
 function readAnnounced(): string[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(ANNOUNCED_KEY) ?? '[]');
+    const stored = localStorage.getItem(ANNOUNCED_KEY);
+    const old = stored === null ? localStorage.getItem(OLD_ANNOUNCED_KEY) : null;
+    const value: unknown = JSON.parse(stored ?? old ?? '[]');
     if (!Array.isArray(value)) return [];
     const keys = value.filter((v): v is string => typeof v === 'string' && KEY_SHAPE.test(v));
-    if (keys.length !== value.length) writeAnnounced(keys);
+    if (old !== null || keys.length !== value.length) writeAnnounced(keys);
     return keys;
   } catch {
     return []; // No storage or a broken value: announce again rather than fail.
@@ -59,12 +64,13 @@ function readAnnounced(): string[] {
 function writeAnnounced(keys: readonly string[]) {
   try {
     localStorage.setItem(ANNOUNCED_KEY, JSON.stringify(keys));
+    localStorage.removeItem(OLD_ANNOUNCED_KEY);
   } catch {
     // Storage full or off: only this app run remembers.
   }
 }
 
-const EMPTY: ClippyState = { log: [], logReady: false, balloons: [] };
+const EMPTY: AssistantState = { log: [], logReady: false, balloons: [] };
 
 /** The balloon headline for a new Needs-you item. */
 export function needsHeadline(item: NeedsYouItem): string {
@@ -93,8 +99,8 @@ function needsText(item: NeedsYouItem): string {
   }
 }
 
-export class ClippyStore {
-  private state: ClippyState = EMPTY;
+export class AssistantStore {
+  private state: AssistantState = EMPTY;
   private announced = new Set<string>();
   /** Announced in this or an earlier run (localStorage), oldest first; read on first use. */
   private remembered: string[] | null = null;
@@ -110,7 +116,7 @@ export class ClippyStore {
     return () => this.listeners.delete(listener);
   };
 
-  get = (): ClippyState => this.state;
+  get = (): AssistantState => this.state;
 
   /** True only the first time: the board part of the log is read once per app run. */
   claimLogBuild(): boolean {
@@ -206,7 +212,7 @@ export class ClippyStore {
     this.set({ balloons: this.state.balloons.filter((b) => b.id !== id) });
   }
 
-  /** An app restart, for tests: everything Clippy knew is gone, except what localStorage
+  /** An app restart, for tests: everything Wingy knew is gone, except what localStorage
    * keeps. */
   reset() {
     this.state = EMPTY;
@@ -236,11 +242,11 @@ export class ClippyStore {
     return sortLog([...[...this.board.values()].flat(), ...this.local]);
   }
 
-  private set(change: Partial<ClippyState>) {
+  private set(change: Partial<AssistantState>) {
     this.state = { ...this.state, ...change };
     for (const l of this.listeners) l();
   }
 }
 
-/** The app's one Clippy. */
-export const clippy = new ClippyStore();
+/** The app's one Wingy. */
+export const assistant = new AssistantStore();

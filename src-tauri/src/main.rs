@@ -95,7 +95,7 @@ async fn kanban_list(
     .await
 }
 
-/// `hermes kanban runs --json <task>` (Clippy's log, #31): Hermes's JSON as is.
+/// `hermes kanban runs --json <task>` (the log of Wingy (assistant), #31): Hermes's JSON as is.
 #[tauri::command]
 async fn kanban_runs(
     connections: State<'_, Shared>,
@@ -844,7 +844,7 @@ async fn wallpaper_picture_read(
 
 fn main() {
     let app = tauri::Builder::default()
-        // macOS notifications for Clippy (#31); the UI asks for permission first.
+        // macOS notifications for Wingy (assistant) (#31); the UI asks for permission first.
         .plugin(tauri_plugin_notification::init())
         // Folder picker for New Project (#61) and the own folder (#68), file picker for Display
         // Properties' Browse... (#69); used from Rust only, so no capability.

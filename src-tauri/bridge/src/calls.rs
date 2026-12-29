@@ -61,7 +61,7 @@ pub fn kanban_list(hermes: &Path, archived: bool) -> Result<Value, HermesError> 
 }
 
 /// `hermes kanban runs --json <task>`: one task's attempts (profile, outcome, started/ended,
-/// Hermes's own summary), passed on as Hermes's JSON. Clippy's log is built from these (#31).
+/// Hermes's own summary), passed on as Hermes's JSON. The log of Wingy (assistant) is built from these (#31).
 pub fn kanban_runs(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
     if !valid_task_id(task_id) {
         return Err(HermesError::Spawn {

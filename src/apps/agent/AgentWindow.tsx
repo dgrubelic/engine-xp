@@ -78,7 +78,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const closeChangeModel = useCallback(() => setChangingModel(false), []);
   const windowRef = useRef<HTMLDivElement>(null);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
-  // "Working on" (#94): the agent's running board task, from the shared board read (Clippy
+  // "Working on" (#94): the agent's running board task, from the shared board read (Wingy
   // keeps it going on the desktop); never a read of its own.
   const board = useBoardPeek(THIS_MAC);
   const working = workingOn(board, profile);

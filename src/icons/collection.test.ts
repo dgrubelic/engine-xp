@@ -133,7 +133,7 @@ describe('high-resolution pack table (#106)', () => {
     expect(packSlots(PACK).chats).toBe('Windows XP Icons/MSN Messenger.png');
     expect(packSlots(PACK).board).toBe('Windows XP Icons/Checklist.png');
     expect(packSlots(PACK)['nav-refresh']).toBe('Windows XP Icons/IE Refresh.png');
-    for (const slot of ['start', 'user-picture', 'clippy', 'clippy-figure']) {
+    for (const slot of ['start', 'user-picture', 'assistant', 'assistant-figure']) {
       expect(packSlots(PACK)[slot], slot).toBeNull();
     }
     expect(packMapped().length).toBeGreaterThanOrEqual(20);
