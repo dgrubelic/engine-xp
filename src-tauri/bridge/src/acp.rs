@@ -1226,6 +1226,81 @@ exit 1"#,
         agent.stop();
     }
 
+    /// Restoring the desktop (#82) reconnects each chat with `session/load` only, one after
+    /// another on the agent's process: Hermes gets `initialize` and the loads, never a prompt,
+    /// and an approval it asks again during a load is passed on, never answered. A chat Hermes
+    /// cannot load fails alone; the next load on the same process still works.
+    #[test]
+    fn a_restore_sends_only_initialize_and_session_load() {
+        let dir = tmp("restore");
+        let state = dir.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_acp_restore.py");
+        let h = fake_hermes(
+            &dir.join("bin"),
+            &format!(
+                "exec python3 -I '{}' '{}' \"$@\"",
+                fake.display(),
+                state.display()
+            ),
+        );
+        let (agent, seen) = agent(h);
+
+        agent.load_session("top", CWD).unwrap();
+        agent.load_session("pending", CWD).unwrap();
+        let err = agent.load_session("gone", CWD).unwrap_err();
+        assert!(
+            matches!(&err, HermesError::Acp { command, message, output }
+                if command == "session/load" && message == "Internal error"
+                && output.contains("not_found")),
+            "{err:?}"
+        );
+        agent.load_session("last", CWD).unwrap();
+
+        // The re-asked approval reached the app as a card to show.
+        let (_, ask) = seen.wait(0, |e| matches!(e, Event::PermissionRequest { .. }));
+        assert!(
+            matches!(&ask, Event::PermissionRequest { session_id, tool_call, .. }
+                if session_id == "pending" && tool_call["toolCallId"] == "edit-approval-1"),
+            "{ask:?}"
+        );
+        seen.wait(0, |e| {
+            matches!(e, Event::MessageChunk { session_id, text, .. }
+                if session_id == "last" && text == "history of last")
+        });
+        thread::sleep(Duration::from_millis(300));
+
+        let sent: Vec<Value> = std::fs::read_to_string(state.join("sent.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let methods: Vec<&str> = sent
+            .iter()
+            .map(|m| m["method"].as_str().unwrap_or("<answer>"))
+            .collect();
+        assert_eq!(
+            methods,
+            vec![
+                "initialize",
+                "session/load",
+                "session/load",
+                "session/load",
+                "session/load"
+            ],
+            "a restore sent more than initialize + session/load"
+        );
+        let loaded: Vec<&str> = sent[1..]
+            .iter()
+            .map(|m| m["params"]["sessionId"].as_str().unwrap())
+            .collect();
+        assert_eq!(loaded, vec!["top", "pending", "gone", "last"]);
+        // A failed chat is not kept for a crash reload; the loaded ones are.
+        let open: Vec<String> = lock(&agent.inner.state).sessions.keys().cloned().collect();
+        assert_eq!(open, vec!["last", "pending", "top"]);
+        agent.stop();
+    }
+
     /// Change model (#62) reads `models` of a `session/new` and closes that chat at once; it is
     /// never kept for a reload.
     #[test]

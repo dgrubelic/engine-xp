@@ -1,11 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ProjectsSnapshot } from '../../hermes/projects';
 import { ProjectsProvider } from '../../hermes/ProjectsProvider';
 import { useWindowManager } from '../../wm/context';
+import { LAYOUT_KEY, LAYOUT_VERSION, type SavedLayout } from '../../wm/desktopLayout';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
 
@@ -87,6 +88,8 @@ interface Bridge {
   snapshot?: ProjectsSnapshot;
   failProjects?: unknown;
   failNew?: unknown;
+  /** coder's model in `hermes profile list` (`—` = none shown). */
+  model?: string;
 }
 
 function fakeBridge(state: Bridge) {
@@ -97,6 +100,11 @@ function fakeBridge(state: Bridge) {
     switch (cmd) {
       case 'projects':
         return state.failProjects ? reject(state.failProjects) : (state.snapshot ?? SNAPSHOT);
+      case 'profile_list':
+        return [
+          { name: 'coder', model: state.model ?? '—', gateway: 'stopped', active: true },
+          { name: 'writer', model: 'other-model', gateway: 'stopped', active: false },
+        ];
       case 'acp_new_session':
         return state.failNew ? reject(state.failNew) : 'sess-new-1';
       case 'plugin:path|resolve_directory':
@@ -233,11 +241,12 @@ describe('agent window', () => {
     expect(screen.getAllByRole('region', { name: 'Fix the menu · coder' })).toHaveLength(1);
     fireEvent.keyDown(row(win, 'What is ACP?'), { key: 'Enter' });
     expect(screen.getAllByRole('region', { name: 'What is ACP? · coder' })).toHaveLength(1);
-    // Each window replays its own chat.
+    // Each window replays its own chat, one after another on the agent's process, the window
+    // in front first (#82).
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(calls.filter((c) => c.cmd === 'acp_load_session').map((c) => c.args.sessionId)).toEqual([
-      's-fix',
       's-acp',
+      's-fix',
     ]);
     // Never a chat pane inside the agent window.
     expect(within(win).queryByRole('log')).toBeNull();
@@ -467,5 +476,68 @@ describe('agent window', () => {
     expect((await screen.findByRole('alertdialog')).textContent).toContain(
       'Error: profiles directory is not readable',
     );
+  });
+
+  it('restore (#82): the model is not saved; a restored window shows the one Hermes reports now', async () => {
+    const state: Bridge = { model: 'claude-sonnet-5' };
+    fakeBridge(state);
+    const desktopWith = (children: ReactNode) => (
+      <ErrorDialogProvider>
+        <ProjectsProvider>
+          <WindowManager apps={apps} persist>
+            {children}
+          </WindowManager>
+        </ProjectsProvider>
+      </ErrorDialogProvider>
+    );
+    const first = render(desktopWith(<OpenAgent />));
+    const detail = () =>
+      screen.getByRole('region', { name: 'coder' }).querySelector('.agent-window__detail')
+        ?.textContent;
+    expect(detail()).toBe('claude-sonnet-5 · Hermes profile “coder”');
+    // Quit: the saved window keeps the profile, not the model it showed.
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null') as SavedLayout;
+    expect(saved.windows.map((w) => w.params)).toEqual([{ profile: 'coder' }]);
+    first.unmount();
+    // The model changes outside the app (e.g. `hermes config set`), then the next start.
+    state.model = 'gpt-6-mini';
+    render(desktopWith(null));
+    await waitFor(() => expect(detail()).toBe('gpt-6-mini · Hermes profile “coder”'));
+  });
+
+  it('restore (#82): a model Hermes does not report is not shown', async () => {
+    fakeBridge({ model: '—' });
+    localStorage.setItem(
+      LAYOUT_KEY,
+      JSON.stringify({
+        v: LAYOUT_VERSION,
+        windows: [
+          {
+            appId: 'agent',
+            title: 'coder',
+            key: 'this-mac/coder',
+            params: { profile: 'coder' },
+            rect: { x: 10, y: 10, width: 600, height: 420 },
+            minimized: false,
+            maximized: false,
+            z: 1,
+          },
+        ],
+        active: 0,
+      } satisfies SavedLayout),
+    );
+    render(
+      <ErrorDialogProvider>
+        <ProjectsProvider>
+          <WindowManager apps={apps} persist />
+        </ProjectsProvider>
+      </ErrorDialogProvider>,
+    );
+    const win = screen.getByRole('region', { name: 'coder' });
+    await within(win).findByText('Fix the menu');
+    expect(win.querySelector('.agent-window__detail')?.textContent).toBe('Hermes profile “coder”');
   });
 });

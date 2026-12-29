@@ -7,7 +7,7 @@ import { Goodbye } from './shell/Goodbye';
 import { initialShell, shellReducer } from './shell/shellStore';
 import { Welcome } from './shell/Welcome';
 
-/** Boot, welcome, desktop and goodbye screens. Nothing is stored between visits. */
+/** Boot, welcome, desktop and goodbye screens. The desktop puts its saved windows back (#82). */
 export function App() {
   const [shell, dispatch] = useReducer(shellReducer, initialShell);
   const bootDone = useCallback(() => dispatch({ type: 'bootDone' }), []);

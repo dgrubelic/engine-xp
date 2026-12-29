@@ -321,9 +321,14 @@ describe('chat window', () => {
     await renderChats([xptest()]);
     const win = windowOf('xp17-stream hi · xptest');
     expect(await screen.findAllByRole('alertdialog')).toHaveLength(1);
-    fireEvent.click(within(win).getByRole('button', { name: 'Close' }));
+    // The window stays and says why, with Hermes's words and its own Close (#82).
+    const failed = within(win).getByRole('alert');
+    expect(failed.textContent).toContain('session/load: Session not found');
+    fireEvent.click(within(failed).getByRole('button', { name: 'Close' }));
     await tick();
+    expect(screen.queryByRole('region', { name: 'xp17-stream hi · xptest' })).toBeNull();
     expect(calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
+    expect(calls.filter((c) => c.cmd === 'acp_load_session')).toHaveLength(1);
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
   });
 

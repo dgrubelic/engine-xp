@@ -1,7 +1,7 @@
 import { homeDir } from '@tauri-apps/api/path';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { acpAgent } from '../../hermes/acp';
-import { THIS_MAC } from '../../hermes/bridge';
+import { hermes, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { pinChat, renameChat, type Chat } from '../../hermes/projects';
 import { useProjects } from '../../hermes/projectsContext';
@@ -50,6 +50,24 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const [changingModel, setChangingModel] = useState(false);
   // The profile list's model, until Change model sets another (#62).
   const [model, setModel] = useState(params.model ?? '');
+  // A restored window (#82) has no model param (never saved, it may have changed since):
+  // Hermes's profile list now says which. Unknown or unreadable: no model shown.
+  const askModel = params.model === undefined;
+  useEffect(() => {
+    if (!askModel) return;
+    let live = true;
+    hermes.profileList(THIS_MAC).then(
+      (list) => {
+        const now = list.find((p) => p.name === profile)?.model ?? '';
+        // A Change model made meanwhile wins: it is newer than this answer.
+        if (live) setModel((old) => old || now);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [askModel, profile]);
   const [notice, setNotice] = useState<string | null>(null);
   const closeChangeModel = useCallback(() => setChangingModel(false), []);
   const windowRef = useRef<HTMLDivElement>(null);

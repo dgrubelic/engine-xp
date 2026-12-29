@@ -19,7 +19,8 @@ interface Props {
 
 /**
  * Wallpaper, icons, windows, taskbar and Start menu. Sized by its own box (CSS), not
- * by the app window. Unmounting it drops every window.
+ * by the app window. Unmounting it drops every window; the saved desktop (#82) keeps them, so
+ * the next desktop (after log off, turn off or a new start) puts them back.
  */
 export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTurnOff }: Props) {
   const startButtonRef = useRef<HTMLButtonElement>(null);
@@ -29,7 +30,8 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
       <ErrorDialogProvider>
         <ProjectsProvider>
           <NewProjectProvider>
-            <WindowManager apps={apps}>
+            {/* The open windows are saved and come back on the next start (#82). */}
+            <WindowManager apps={apps} persist>
               <DesktopIcons />
               <ClippyAgent />
               <Taskbar

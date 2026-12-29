@@ -69,7 +69,20 @@ export type WmAction =
   | { type: 'setTitle'; id: string; title: string; titleTail?: string }
   /** Taskbar button: focus the window, or minimise it if it is already the active one. */
   | { type: 'taskbarClick'; id: string }
-  | { type: 'setViewport'; viewport: Size };
+  | { type: 'setViewport'; viewport: Size }
+  /** The desktop as it was saved (#82): replaces every window, once, when the desktop starts. */
+  | { type: 'restore'; windows: readonly RestoreSpec[] };
+
+/** A saved window to put back (#82): what to open, where, and in which state. */
+export interface RestoreSpec extends WindowSpec {
+  rect: Rect;
+  minimized: boolean;
+  maximized: boolean;
+  /** Saved stacking order: only the order counts (higher is in front). */
+  z: number;
+  /** It had focus when the desktop was saved. */
+  active: boolean;
+}
 
 /** Smallest size any window can be resized to (apps may ask for more). */
 export const MIN_SIZE: Size = { width: 200, height: 120 };
@@ -106,6 +119,79 @@ export function clampPosition(rect: Rect, viewport: Size): Rect {
     ...rect,
     x: clamp(rect.x, minX, viewport.width - keep),
     y: clamp(rect.y, 0, viewport.height - TITLE_BAR_HEIGHT),
+  };
+}
+
+/**
+ * A saved window on today's screen (#82): no bigger than the screen (shrunk if needed, never
+ * below its minimum size) and moved just enough to be fully on it, so its title bar is too.
+ * A window that is already fully on-screen stays exactly where it was.
+ */
+export function fitOnScreen(rect: Rect, minSize: Size, viewport: Size): Rect {
+  const width = clamp(rect.width, minSize.width, viewport.width);
+  const height = clamp(rect.height, minSize.height, viewport.height);
+  return {
+    width,
+    height,
+    x: clamp(rect.x, 0, viewport.width - width),
+    y: clamp(rect.y, 0, viewport.height - height),
+  };
+}
+
+function minSizeOf(spec: WindowSpec): Size {
+  return {
+    width: Math.max(MIN_SIZE.width, spec.minSize?.width ?? 0),
+    height: Math.max(MIN_SIZE.height, spec.minSize?.height ?? 0),
+  };
+}
+
+/**
+ * Puts the saved windows back: same opening order, geometry (fitted to the screen), stacking
+ * and min/max state; the one that had focus is in front and active. A second window for a
+ * single-instance app or an already used key (only in a hand-edited save) is left out.
+ */
+function restore(state: WmState, specs: readonly RestoreSpec[]): WmState {
+  const kept: RestoreSpec[] = [];
+  for (const spec of specs) {
+    const twin = kept.some(
+      (k) =>
+        k.appId === spec.appId &&
+        (spec.singleInstance || (spec.key !== undefined && k.key === spec.key)),
+    );
+    if (!twin) kept.push(spec);
+  }
+  if (kept.length === 0) return state;
+  const focused = kept.find((s) => s.active && !s.minimized);
+  // Back to front by the saved order; the focused window goes in front of all.
+  const stack = [...kept].sort((a, b) => a.z - b.z).filter((s) => s !== focused);
+  if (focused) stack.push(focused);
+  const windows: WindowState[] = [];
+  let activeId: string | null = null;
+  kept.forEach((spec, i) => {
+    const minSize = minSizeOf(spec);
+    const win: WindowState = {
+      id: `w${state.nextId + i}`,
+      appId: spec.appId,
+      title: spec.title,
+      ...(spec.titleTail ? { titleTail: spec.titleTail } : {}),
+      key: spec.key,
+      params: spec.params ?? {},
+      label: uniqueLabel(windows, spec.title + (spec.titleTail ?? '')),
+      rect: fitOnScreen(spec.rect, minSize, state.viewport),
+      minSize,
+      minimized: spec.minimized,
+      maximized: spec.maximized,
+      z: stack.indexOf(spec) + 1,
+    };
+    if (spec === focused) activeId = win.id;
+    windows.push(win);
+  });
+  return {
+    ...state,
+    windows,
+    activeId: activeId ?? topVisible(windows),
+    nextId: state.nextId + kept.length,
+    nextZ: kept.length + 1,
   };
 }
 
@@ -195,10 +281,7 @@ function open(state: WmState, spec: WindowSpec): WmState {
     if (existing) return focus(state, existing.id);
   }
   const { viewport } = state;
-  const minSize = {
-    width: Math.max(MIN_SIZE.width, spec.minSize?.width ?? 0),
-    height: Math.max(MIN_SIZE.height, spec.minSize?.height ?? 0),
-  };
+  const minSize = minSizeOf(spec);
   const step = (state.windows.length % CASCADE_STEPS) * CASCADE_STEP;
   const x = CASCADE_LEFT + step;
   const y = CASCADE_TOP + step;
@@ -285,6 +368,8 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
         ? wmReducer(state, { type: 'minimize', id: win.id })
         : focus(state, win.id);
     }
+    case 'restore':
+      return restore(state, action.windows);
     case 'setViewport':
       if (
         action.viewport.width === state.viewport.width &&

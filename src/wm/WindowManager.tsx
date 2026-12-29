@@ -1,6 +1,15 @@
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  type ReactNode,
+} from 'react';
 import type { AppDefinition } from '../apps/types';
 import { WindowManagerContext, type OpenOptions, type WindowManagerApi } from './context';
+import { readLayout, writeLayout } from './desktopLayout';
 import { Window } from './Window';
 import { initialState, wmReducer, type Size } from './windowStore';
 
@@ -19,13 +28,18 @@ function measure(el: HTMLElement): Size | null {
   return size.width > 0 && size.height > 0 ? size : null;
 }
 
+/** Saving waits this long after a change, so a drag saves once, not on every frame. */
+export const SAVE_DELAY_MS = 250;
+
 interface Props {
   apps: readonly AppDefinition[];
+  /** Save the windows on every change and at quit, and put them back on mount (#82). */
+  persist?: boolean;
   children?: ReactNode;
 }
 
 /** Holds the window store and draws every open window above its children. */
-export function WindowManager({ apps, children }: Props) {
+export function WindowManager({ apps, persist = false, children }: Props) {
   const [state, dispatch] = useReducer(wmReducer, undefined, () => initialState(fallbackSize()));
   const layerRef = useRef<HTMLDivElement>(null);
 
@@ -47,6 +61,50 @@ export function WindowManager({ apps, children }: Props) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // The saved desktop goes back once, right after the size above is known, so it is fitted to
+  // this screen (#82).
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!persist || restored.current) return;
+    restored.current = true;
+    dispatch({ type: 'restore', windows: readLayout(apps) });
+  }, [persist, apps]);
+
+  // Saved on every change (a short pause first, so a drag saves once) and when the app goes
+  // away (quit, hidden, the desktop closing). The state as it was before the restore is never
+  // saved: it would wipe the saved desktop before it is back.
+  const initial = useRef(state);
+  const latest = useRef(state);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    latest.current = state;
+  }, [state]);
+  const saveNow = useCallback(() => {
+    if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    if (latest.current !== initial.current) writeLayout(latest.current);
+  }, []);
+  useEffect(() => {
+    if (!persist || state === initial.current) return;
+    if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(saveNow, SAVE_DELAY_MS);
+  }, [persist, state, saveNow]);
+  useEffect(() => {
+    if (!persist) return;
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') saveNow();
+    };
+    window.addEventListener('pagehide', saveNow);
+    window.addEventListener('beforeunload', saveNow);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', saveNow);
+      window.removeEventListener('beforeunload', saveNow);
+      document.removeEventListener('visibilitychange', onHide);
+      if (saveTimer.current !== null) saveNow();
+    };
+  }, [persist, saveNow]);
 
   const openApp = useCallback(
     (appId: string, options: OpenOptions = {}) => {

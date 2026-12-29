@@ -6,10 +6,12 @@ import {
   TITLE_BAR_CONTROLS_WIDTH,
   TITLE_BAR_HEIGHT,
   displayRect,
+  fitOnScreen,
   initialState,
   resizeRect,
   stackOrder,
   wmReducer,
+  type RestoreSpec,
   type WindowSpec,
   type WmAction,
   type WmState,
@@ -454,5 +456,122 @@ describe('desktop area', () => {
   test('the same size again keeps the state object (no re-render loop)', () => {
     const before = run({ type: 'open', spec: notepad });
     expect(wmReducer(before, { type: 'setViewport', viewport: { ...viewport } })).toBe(before);
+  });
+});
+
+describe('restore (#82)', () => {
+  const saved = (over: Partial<RestoreSpec> & Pick<RestoreSpec, 'z'>): RestoreSpec => ({
+    ...notepad,
+    rect: { x: 300, y: 200, width: 480, height: 320 },
+    minimized: false,
+    maximized: false,
+    active: false,
+    ...over,
+  });
+
+  test('puts windows back with their geometry, stacking, min/max state and focus', () => {
+    const state = run({
+      type: 'restore',
+      windows: [
+        saved({ z: 7, rect: { x: 10, y: 20, width: 500, height: 400 } }),
+        saved({ ...about, z: 3, maximized: true, rect: { x: 50, y: 60, width: 420, height: 310 } }),
+        saved({ z: 12, minimized: true }),
+        saved({
+          z: 9,
+          active: true,
+          title: 'Notes',
+          rect: { x: 600, y: 300, width: 300, height: 200 },
+        }),
+      ],
+    });
+    // Opening order kept (stable DOM), new ids.
+    expect(state.windows.map((w) => [w.id, w.title])).toEqual([
+      ['w1', 'Notepad'],
+      ['w2', 'About'],
+      ['w3', 'Notepad'],
+      ['w4', 'Notes'],
+    ]);
+    expect(state.windows.map((w) => w.label)).toEqual(['Notepad', 'About', 'Notepad (2)', 'Notes']);
+    expect(win(state, 'w1').rect).toEqual({ x: 10, y: 20, width: 500, height: 400 });
+    expect(win(state, 'w4').rect).toEqual({ x: 600, y: 300, width: 300, height: 200 });
+    // Maximised keeps its normal rect for later.
+    expect(win(state, 'w2')).toMatchObject({ maximized: true, minimized: false });
+    expect(win(state, 'w2').rect).toEqual({ x: 50, y: 60, width: 420, height: 310 });
+    expect(win(state, 'w3').minimized).toBe(true);
+    // Back to front as saved, the focused one in front of all and active.
+    expect(stackOrder(state)).toEqual(['w2', 'w1', 'w3', 'w4']);
+    expect(state.activeId).toBe('w4');
+    // Later windows go on top.
+    const next = wmReducer(state, { type: 'open', spec: notepad });
+    expect(stackOrder(next).at(-1)).toBe('w5');
+    expect(next.activeId).toBe('w5');
+  });
+
+  test('with no saved focus (or a minimised one), the top visible window is active', () => {
+    const state = run({
+      type: 'restore',
+      windows: [saved({ z: 1 }), saved({ z: 2 }), saved({ z: 3, minimized: true, active: true })],
+    });
+    expect(state.activeId).toBe('w2');
+  });
+
+  test('nothing saved changes nothing', () => {
+    const before = run();
+    expect(wmReducer(before, { type: 'restore', windows: [] })).toBe(before);
+  });
+
+  test('a second single-instance window or a repeated key is left out', () => {
+    const state = run({
+      type: 'restore',
+      windows: [
+        saved({ ...about, z: 1 }),
+        saved({ ...about, z: 2 }),
+        saved({ z: 3, key: 'chat-1' }),
+        saved({ z: 4, key: 'chat-1' }),
+        saved({ z: 5, key: 'chat-2' }),
+      ],
+    });
+    expect(state.windows.map((w) => [w.appId, w.key])).toEqual([
+      ['about', undefined],
+      ['notepad', 'chat-1'],
+      ['notepad', 'chat-2'],
+    ]);
+  });
+
+  test('a window off a smaller screen is pulled back fully on-screen, shrunk to fit', () => {
+    const small = { width: 800, height: 600 };
+    const actions: WmAction[] = [
+      { type: 'setViewport', viewport: small },
+      {
+        type: 'restore',
+        windows: [
+          // Was on a bigger screen to the right and below.
+          saved({ z: 1, rect: { x: 1500, y: 900, width: 500, height: 400 } }),
+          // Bigger than this screen.
+          saved({ z: 2, rect: { x: 40, y: 30, width: 1600, height: 1000 } }),
+          // Off the left and top edges.
+          saved({ z: 3, rect: { x: -300, y: -50, width: 400, height: 300 } }),
+          // Fits: stays exactly where it was.
+          saved({ z: 4, rect: { x: 100, y: 100, width: 300, height: 200 } }),
+        ],
+      },
+    ];
+    const state = actions.reduce(wmReducer, initialState(viewport));
+    expect(state.windows.map((w) => w.rect)).toEqual([
+      { x: 300, y: 200, width: 500, height: 400 },
+      { x: 0, y: 0, width: 800, height: 600 },
+      { x: 0, y: 0, width: 400, height: 300 },
+      { x: 100, y: 100, width: 300, height: 200 },
+    ]);
+  });
+
+  test('fitting never shrinks below the minimum size', () => {
+    const tiny = { width: 150, height: 100 };
+    expect(fitOnScreen({ x: 50, y: 50, width: 400, height: 300 }, MIN_SIZE, tiny)).toEqual({
+      x: 0,
+      y: 0,
+      width: MIN_SIZE.width,
+      height: MIN_SIZE.height,
+    });
   });
 });

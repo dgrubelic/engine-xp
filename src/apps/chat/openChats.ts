@@ -49,6 +49,11 @@ export interface StartOptions {
   cwd: string | null;
   /** Made with `session/new`: nothing to replay. */
   fresh: boolean;
+  /** Place in its agent's load queue: higher loads first (the window's stacking order, so
+   * the top window of a restored desktop is live first). Default 0. */
+  priority?: number;
+  /** Put back by the desktop restore (#82): a failed load shows in the window only. */
+  restored?: boolean;
 }
 
 /** The window is up: listen to Hermes, then replay the chat (once). Returns the stop. */
@@ -61,25 +66,78 @@ export function startChat(session: ChatSession, options: StartOptions): () => vo
     entry.started = true;
     const unlisten = onAcpEvent(session.handle);
     entry.unlisten = unlisten;
-    void (async () => {
-      await unlisten;
-      if (options.fresh) {
-        session.markReady();
-        return;
-      }
-      let cwd = options.cwd;
-      if (cwd === null) {
-        try {
-          cwd = await homeDir();
-        } catch (e) {
-          session.onError(e);
-          return;
+    if (options.fresh) {
+      void unlisten.then(() => session.markReady());
+    } else {
+      queueLoad(session.target, options.priority ?? 0, async () => {
+        await unlisten;
+        // Closed while it waited in the queue: nothing to load.
+        if (open.get(key) !== entry) return;
+        let cwd = options.cwd;
+        if (cwd === null) {
+          try {
+            cwd = await homeDir();
+          } catch (e) {
+            // Like a failed load: in the window with Close (a restored one without a dialog).
+            session.loadFailed(e, {
+              quiet: options.restored === true,
+              ended: 'The home folder was not found, so the chat was not opened.',
+            });
+            return;
+          }
         }
-      }
-      await session.load(cwd);
-    })();
+        await session.load(cwd, { quiet: options.restored === true });
+      });
+    }
   }
   return () => stopChat(key);
+}
+
+// ---- load queue ----
+
+/**
+ * One queue per agent (`<connectionId>/<profile>` = one `hermes acp` process): its chats load
+ * one after another, highest priority first; different agents load at the same time. Measured
+ * for #82: ten loads sent at once to one process all finish together at the end (the top chat
+ * waits for every other one), one after another the first is live in a fraction of the time.
+ * A failed load only ends its own job; the next one still runs. Nothing is retried.
+ */
+interface LoadJob {
+  priority: number;
+  seq: number;
+  run: () => Promise<void>;
+}
+
+const loadQueues = new Map<string, LoadJob[]>();
+let loadSeq = 0;
+
+function queueLoad(target: ChatTarget, priority: number, run: () => Promise<void>) {
+  const agent = `${target.connectionId}/${target.profile}`;
+  const jobs = loadQueues.get(agent);
+  loadSeq += 1;
+  const job = { priority, seq: loadSeq, run };
+  if (jobs) {
+    jobs.push(job);
+    return;
+  }
+  loadQueues.set(agent, [job]);
+  // Starts after the current task's other windows have queued theirs (a restore mounts every
+  // window in one go), so the order is the stacking order, not the mount order.
+  queueMicrotask(() => void drain(agent));
+}
+
+async function drain(agent: string) {
+  const jobs = loadQueues.get(agent) ?? [];
+  while (jobs.length > 0) {
+    jobs.sort((a, b) => b.priority - a.priority || a.seq - b.seq);
+    const job = jobs.shift() as LoadJob;
+    try {
+      await job.run();
+    } catch {
+      // `load` reports its own failure in its window; the queue goes on.
+    }
+  }
+  loadQueues.delete(agent);
 }
 
 function stopChat(key: string) {

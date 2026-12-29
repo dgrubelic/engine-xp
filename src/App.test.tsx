@@ -233,7 +233,7 @@ describe('Start menu', () => {
     expect(within(win).getByRole('textbox', { name: 'Text' })).toBeTruthy();
   });
 
-  test('Log off closes every window and goes back to welcome; logging in again starts empty', () => {
+  test('Log off closes every window and goes back to welcome; logging in again puts them back', () => {
     toDesktop();
     openFromStart('Notepad');
     openFromStart('About Engine XP');
@@ -243,9 +243,29 @@ describe('Start menu', () => {
     expect(screen.queryAllByRole('region')).toHaveLength(0);
     expect(screen.getByText('To begin, click your user name')).toBeTruthy();
 
+    // The saved desktop comes back after the welcome (#82), like after a new start.
     fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
-    expect(screen.queryAllByRole('region')).toHaveLength(0);
-    expect(screen.getByRole('list', { name: 'Open windows' }).children).toHaveLength(0);
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Notepad',
+      'About Engine XP',
+    ]);
+    expect(screen.getByRole('list', { name: 'Open windows' }).children).toHaveLength(2);
+  });
+
+  test('a window closed before quitting does not come back', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    openFromStart('About Engine XP');
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Notepad' })).getByRole('button', {
+        name: 'Close',
+      }),
+    );
+    openFromStart('Log Off');
+    fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'About Engine XP',
+    ]);
   });
 
   test('Turn off shows the goodbye screen, and Start again boots', () => {

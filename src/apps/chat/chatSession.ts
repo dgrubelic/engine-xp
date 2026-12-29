@@ -76,6 +76,9 @@ export interface Status {
   /** The last Hermes failure of this chat (a failed turn, load or restart), until a turn ends
    * well again. `n` counts failures, so each one is its own Needs-you item (#31). */
   failure: { n: number; error: unknown } | null;
+  /** Why `session/load` failed (Hermes's error as it came), shown in the window with Close
+   * until the chat works again. `null` when the load did not fail. */
+  loadError: unknown;
 }
 
 export type Agent = ReturnType<typeof acpAgent>;
@@ -93,6 +96,14 @@ const CHUNK_KINDS: Partial<Record<AcpEvent['type'], ChunkKind>> = {
   message_chunk: 'agent',
   thought_chunk: 'thought',
 };
+
+/** How a chat that could not be opened is shown (`ChatSession.loadFailed`). */
+export interface LoadFailure {
+  /** No error dialog: a restored desktop (#82) shows it in the window only. */
+  quiet?: boolean;
+  /** The status line; default: Hermes could not open the chat. */
+  ended?: string;
+}
 
 export class ChatSession {
   readonly target: ChatTarget;
@@ -132,6 +143,7 @@ export class ChatSession {
       turns: 0,
       stopReason: null,
       failure: null,
+      loadError: null,
     };
     this.opened = phase === 'ready';
   }
@@ -155,18 +167,32 @@ export class ChatSession {
     this.onError = onError;
   }
 
-  /** Replays the chat (`session/load`); its history arrives as events meanwhile. */
-  async load(cwd: string): Promise<void> {
+  /**
+   * Replays the chat (`session/load`); its history arrives as events meanwhile. Only loads:
+   * no prompt, no answer to anything Hermes asks again. A failure stays in the window
+   * (`loadError`, shown with Close) and is never retried; `quiet` (a restored desktop, #82)
+   * leaves out the error dialog, so ten failed chats are not ten dialogs at start.
+   */
+  async load(cwd: string, { quiet = false }: { quiet?: boolean } = {}): Promise<void> {
     this.setStatus({ phase: 'loading' });
     try {
       await this.agent.loadSession(this.target.sessionId, cwd);
       this.opened = true;
-      this.setStatus({ phase: 'ready' });
+      this.setStatus({ phase: 'ready', loadError: null });
     } catch (e) {
-      this.opened = false;
-      this.setStatus({ phase: 'ended', ended: 'Hermes could not open this chat.' });
-      this.fail(e);
+      this.loadFailed(e, { quiet });
     }
+  }
+
+  /** The chat could not be opened (`session/load` failed, or its folder could not be found
+   * before it): the same in-window error with Close as `load`, never retried. */
+  loadFailed(
+    error: unknown,
+    { quiet = false, ended = 'Hermes could not open this chat.' }: LoadFailure = {},
+  ): void {
+    this.opened = false;
+    this.setStatus({ phase: 'ended', ended, loadError: error });
+    this.fail(error, quiet);
   }
 
   /** A chat just made with `session/new`: nothing to replay. */
@@ -187,7 +213,9 @@ export class ChatSession {
       if (result.stopReason !== 'end_turn') {
         this.add({ kind: 'note', id: this.nextId('n'), text: `Reply ended: ${result.stopReason}` });
       }
-      if (this.status.phase === 'ended') this.setStatus({ phase: 'ready', ended: null });
+      if (this.status.phase === 'ended') {
+        this.setStatus({ phase: 'ready', ended: null, loadError: null });
+      }
       this.setStatus({
         turns: this.status.turns + 1,
         stopReason: result.stopReason,
@@ -327,7 +355,7 @@ export class ChatSession {
       }
       case 'reloaded':
         this.opened = true;
-        this.setStatus({ phase: 'ready' });
+        this.setStatus({ phase: 'ready', loadError: null });
         return;
       case 'reload_failed':
         this.setStatus({ phase: 'ended', ended: 'Hermes could not open this chat again.' });
@@ -339,10 +367,10 @@ export class ChatSession {
   // ---- internals ----
 
   /** A Hermes failure of the chat: the error dialog, and a Needs-you item while it lasts. */
-  private fail(error: unknown) {
+  private fail(error: unknown, quiet = false) {
     this.failures += 1;
     this.setStatus({ failure: { n: this.failures, error } });
-    this.onError(error);
+    if (!quiet) this.onError(error);
   }
 
   private chunk(kind: ChunkKind, messageId: string | null, text: string) {

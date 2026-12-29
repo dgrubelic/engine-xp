@@ -14,8 +14,10 @@ import {
 import type { HermesJson } from '../../hermes/acp';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
+import { toErrorText } from '../../hermes/errorText';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
+import { RESTORED_PARAM } from '../../wm/desktopLayout';
 import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
 import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
@@ -33,9 +35,14 @@ export function ChatWindow({ windowId, params }: AppProps) {
   const sessionId = params.sessionId ?? '';
   const cwd = params.cwd ?? null;
   const fresh = params.fresh === '1';
+  const restored = params[RESTORED_PARAM] === '1';
   const showError = useShowError();
   const { state, dispatch } = useWindowManager();
   const inFront = isInFront(windowId, state);
+  // Its place in the agent's load queue: the stacking order when the window came up, so a
+  // restored desktop loads its top window first (#82). Read once; focusing later changes
+  // nothing about a load already queued.
+  const [priority] = useState(() => state.windows.find((w) => w.id === windowId)?.z ?? 0);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   /** The current press began while the window was not active: its click decides (#77). */
@@ -50,7 +57,10 @@ export function ChatWindow({ windowId, params }: AppProps) {
     session.setOnError(showError);
   }, [session, showError]);
 
-  useEffect(() => startChat(session, { cwd, fresh }), [session, cwd, fresh]);
+  useEffect(
+    () => startChat(session, { cwd, fresh, priority, restored }),
+    [session, cwd, fresh, priority, restored],
+  );
 
   // Hermes names new chats (and renames old ones): the title bar follows.
   useEffect(() => {
@@ -128,6 +138,12 @@ export function ChatWindow({ windowId, params }: AppProps) {
           {statusText(status)}
         </span>
       </div>
+      {status.loadError != null && status.phase === 'ended' && (
+        <LoadFailed
+          error={status.loadError}
+          onClose={() => dispatch({ type: 'close', id: windowId })}
+        />
+      )}
       <Transcript session={session} profile={profile} />
       <SendBox
         inputRef={input}
@@ -155,8 +171,26 @@ function dialogInTheWay(chat: Element): boolean {
   return document.activeElement?.closest(DIALOG) != null || chat.querySelector(DIALOG) !== null;
 }
 
+/**
+ * `session/load` failed (deleted chat, profile gone, any Hermes error): the window stays where
+ * it is and says so with Hermes's error as it came, plus Close. No retry button and no retry
+ * of ours (#82); sending a message still tries the chat again, as before.
+ */
+function LoadFailed({ error, onClose }: { error: unknown; onClose: () => void }) {
+  const text = toErrorText(error);
+  return (
+    <div className="chat-window__failed" role="alert">
+      <p className="chat-window__failed-summary">{text.summary}</p>
+      {text.hermes !== '' && <pre className="chat-window__failed-hermes">{text.hermes}</pre>}
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  );
+}
+
 function statusText(s: Status): string {
-  if (s.phase === 'loading') return 'Opening the chat…';
+  if (s.phase === 'loading') return 'Loading…';
   if (s.phase === 'reconnecting') return 'Reconnecting…';
   if (s.phase === 'ended') return s.ended ?? '';
   if (s.stopping) return 'Stopping…';
