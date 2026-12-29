@@ -1,10 +1,20 @@
+import type { MouseEvent } from 'react';
 import { APP_TITLE } from '../config';
+import { useShowError } from '../hermes/errorContext';
+import { LICENCE_TEXTS_PLACE, openLicenceTexts } from '../hermes/files';
 import { APP_MARK } from './appMark';
 import type { AppProps } from './types';
 
 /** What this is, the trademark notice, and credits/licences for everything we ship. */
 export function About({ windowId }: AppProps) {
   const credits = `${windowId}-credits`;
+  const showError = useShowError();
+  const open = (e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget;
+    openLicenceTexts().catch((error: unknown) =>
+      showError(error, { title: 'THIRD-PARTY-LICENSES.txt', returnTo: button }),
+    );
+  };
   return (
     <div className="about">
       <div className="about__head">
@@ -86,6 +96,17 @@ export function About({ windowId }: AppProps) {
           is shipped.
         </li>
       </ul>
+
+      <p>
+        Full licence texts: the app carries LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt (the
+        licence texts of the fonts, the wallpaper and every code package built into the app) in{' '}
+        {LICENCE_TEXTS_PLACE}.
+      </p>
+      <p>
+        <button type="button" onClick={open}>
+          Open Licence Texts
+        </button>
+      </p>
     </div>
   );
 }

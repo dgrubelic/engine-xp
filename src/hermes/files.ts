@@ -22,3 +22,10 @@ export const listFiles = (connectionId: string, folder: string, path: string) =>
  * opens in Finder). Only the path goes over, never a command line. */
 export const openPath = (connectionId: string, folder: string, path: string) =>
   call<null>('open_path', { connectionId, folder, path });
+
+/** Where the app keeps the full licence texts (bundle resources, src-tauri/tauri.conf.json). */
+export const LICENCE_TEXTS_PLACE = 'Engine XP.app/Contents/Resources';
+
+/** Opens THIRD-PARTY-LICENSES.txt from the app's own resources in the Mac's default text app.
+ * A fixed file: nothing but the call goes over. */
+export const openLicenceTexts = () => call<null>('open_licence_texts');
