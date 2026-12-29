@@ -349,6 +349,123 @@ describe('chat window', () => {
     }
   });
 
+  describe('the message box grows as you type (#100)', () => {
+    // jsdom has no layout or ResizeObserver: 15 px lines, a 58 px start (the fallback without
+    // layout), no padding or border, and a fake observer the test fires per element.
+    const observed = new Map<Element, () => void>();
+    const real = globalThis.ResizeObserver;
+    const lines = (value: string) => Math.max(1, value.split('\n').length);
+
+    async function open() {
+      globalThis.ResizeObserver = class {
+        constructor(private readonly cb: () => void) {}
+        observe(target: Element) {
+          observed.set(target, this.cb);
+        }
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      fakeBridge();
+      await renderChats([xptest({ fresh: true })]);
+      const win = windowOf('xp17-stream hi · xptest');
+      const chat = win.querySelector('.chat-window') as HTMLElement;
+      Object.defineProperty(chat, 'clientHeight', { configurable: true, value: 600 });
+      const box = within(win).getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Message xptest',
+      });
+      box.style.lineHeight = '15px';
+      Object.defineProperty(box, 'scrollHeight', {
+        configurable: true,
+        get: () => lines(box.value) * 15,
+      });
+      const type = (value: string) => fireEvent.change(box, { target: { value } });
+      const resize = (height: number) => {
+        Object.defineProperty(chat, 'clientHeight', { configurable: true, value: height });
+        act(() => observed.get(chat)?.());
+      };
+      return { win, box, type, resize, transcript: log(win) };
+    }
+
+    afterEach(() => {
+      globalThis.ResizeObserver = real;
+      observed.clear();
+    });
+
+    it('grows line by line, stops at 8 lines and scrolls, shrinks, and resets on send', async () => {
+      const { box, type } = await open();
+      type('one line');
+      expect(box.style.height).toBe('58px');
+      expect(box.style.overflowY).toBe('hidden');
+      type('1\n2\n3\n4\n5');
+      expect(box.style.height).toBe('75px');
+      type('1\n2\n3\n4\n5\n6');
+      expect(box.style.height).toBe('90px');
+      // 8 lines of 15 px is less than a third of the window (200 px): the cap.
+      type(Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n'));
+      expect(box.style.height).toBe('120px');
+      expect(box.style.overflowY).toBe('auto');
+      // Typing at the end keeps the caret (the end) in view.
+      expect(box.scrollTop).toBe(box.scrollHeight);
+      type('1\n2\n3\n4');
+      expect(box.style.height).toBe('60px');
+      expect(box.style.overflowY).toBe('hidden');
+
+      type('1\n2\n3\n4\n5\n6');
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await tick();
+      expect(box.value).toBe('');
+      expect(box.style.height).toBe('58px');
+    });
+
+    it('Shift+Enter makes a new line that grows the box; Enter still sends', async () => {
+      const { box, type } = await open();
+      type('1\n2\n3\n4');
+      fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+      type('1\n2\n3\n4\n5');
+      expect(box.style.height).toBe('75px');
+      fireEvent.keyDown(box, { key: 'Enter', nativeEvent: { isComposing: true } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await tick();
+      expect(box.value).toBe('');
+    });
+
+    it('the cap is a third of the window when smaller, recomputed on resize', async () => {
+      const { box, type, resize } = await open();
+      type(Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n'));
+      expect(box.style.height).toBe('120px');
+      resize(240);
+      expect(box.style.height).toBe('80px');
+      expect(box.style.overflowY).toBe('auto');
+      resize(900);
+      expect(box.style.height).toBe('120px');
+    });
+
+    it('at the bottom the messages stay on the newest one; scrolled up they do not jump', async () => {
+      const { type, transcript } = await open();
+      await hermesSends(toolTurn.events);
+      await frames();
+      // At the bottom: the box grows, the transcript gets shorter, its observer (#74) re-pins.
+      layout(transcript, 900);
+      fireEvent.scroll(transcript);
+      type('1\n2\n3\n4\n5\n6');
+      act(() => observed.get(transcript)?.());
+      expect(transcript.scrollTop).toBe(1000);
+      type('1');
+      act(() => observed.get(transcript)?.());
+      expect(transcript.scrollTop).toBe(1000);
+
+      // Scrolled up to read: growing and shrinking leave the view where it is.
+      layout(transcript, 200);
+      fireEvent.scroll(transcript);
+      type('1\n2\n3\n4\n5\n6');
+      act(() => observed.get(transcript)?.());
+      expect(transcript.scrollTop).toBe(200);
+      type('');
+      act(() => observed.get(transcript)?.());
+      expect(transcript.scrollTop).toBe(200);
+    });
+  });
+
   it('closing a chat that could not be opened sends no session/close', async () => {
     const { calls } = fakeBridge({
       failLoad: { kind: 'acp', command: 'session/load', message: 'Session not found', output: '' },

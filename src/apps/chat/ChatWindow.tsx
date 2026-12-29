@@ -24,6 +24,7 @@ import type { AppProps } from '../types';
 import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
 import { chatFor, startChat } from './openChats';
 import { chatTitleTail } from './openChatWindow';
+import { fitSendBox } from './sendBoxHeight';
 
 /**
  * One chat's own Messenger-style window (#23, wireframe 05), opened from an agent window:
@@ -506,6 +507,24 @@ function SendBox({
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState('');
+
+  // The box grows with its text, up to a cap, and shrinks back (also to the start height after
+  // sending) (#100). The window keeps its size: the transcript gives up the height, and its
+  // own ResizeObserver (#74) keeps a view that was at the bottom on the newest message.
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    if (box) fitSendBox(box);
+  }, [text, inputRef]);
+
+  // Resizing the window changes the cap (a third of its content height).
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    const win = box?.closest('.chat-window');
+    if (!box || !win || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => fitSendBox(box));
+    observer.observe(win);
+    return () => observer.disconnect();
+  }, [inputRef]);
 
   function send(e?: FormEvent) {
     e?.preventDefault();

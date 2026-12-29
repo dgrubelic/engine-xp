@@ -1114,13 +1114,17 @@ button.xp-plain.chat-approval__option:disabled {
   /* XP.css gives every button min-width: 75px. */
   min-width: 60px;
   min-height: 58px;
+  /* MSN keeps Send fixed at the top while the box grows (#100). */
+  align-self: flex-start;
   font-size: 12px;
 }
 
 .chat-window__send textarea {
   flex: 1;
+  /* Start height (#65); it grows with the text up to a cap, then scrolls (#100, sendBoxHeight.ts). */
   height: 58px;
   box-sizing: border-box;
+  overflow-y: hidden;
   resize: none;
   font: inherit;
   background: #fff;
