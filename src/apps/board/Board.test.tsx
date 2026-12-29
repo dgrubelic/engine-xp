@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { KanbanTask, TaskPlacement } from '../../hermes/board';
+import type { KanbanTask, TaskDetail, TaskPlacement } from '../../hermes/board';
 import { THIS_MAC } from '../../hermes/bridge';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ProjectsSnapshot } from '../../hermes/projects';
@@ -13,6 +13,8 @@ import { BOARD_POLL_MS, useBoard } from '../chats/useBoard';
 import { apps } from '../registry';
 import { BOARD_APP } from './Board';
 import { bigBoard, task } from './fixtures/bigBoard';
+import { admitted, blockedEvent, detail, run } from './fixtures/taskDetail';
+import { SHOW_DELAY_MS } from './paneModel';
 
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -92,7 +94,11 @@ interface Fake {
   calls: { cmd: string; args: Record<string, unknown> }[];
 }
 
-function fakeBridge(board: KanbanTask[] = BOARD): Fake {
+/** What `kanban show` answers per task id: a detail, a rejection (Hermes's failure), or a
+ * promise that answers when the test says (a slow Hermes). */
+type Shows = Record<string, TaskDetail | { reject: unknown } | { wait: Promise<TaskDetail> }>;
+
+function fakeBridge(board: KanbanTask[] = BOARD, shows: Shows = {}): Fake {
   const fake: Fake = { calls: [] };
   desktop.isTauri = true;
   mockIPC((cmd, args) => {
@@ -110,16 +116,38 @@ function fakeBridge(board: KanbanTask[] = BOARD): Fake {
       case 'projects':
         return SNAPSHOT;
       case 'board_places': {
-        // The real rule lives in Rust (#91); here: workspace_path = the folder key.
-        const tasks = a.tasks as { id: string; workspace_path: string | null }[];
-        return tasks.map((t): TaskPlacement => ({
-          taskId: t.id,
-          folder: t.workspace_path,
-          profile: null,
-          projectId: null,
-          placedBy: t.workspace_path ? 'workingFolder' : null,
-          path: t.workspace_path,
-        }));
+        // The real rule lives in Rust (#91); here: a project_id = bakery-site, else
+        // workspace_path = the folder key.
+        const tasks = a.tasks as {
+          id: string;
+          project_id: string | null;
+          workspace_path: string | null;
+        }[];
+        return tasks.map((t): TaskPlacement =>
+          t.project_id
+            ? {
+                taskId: t.id,
+                folder: '/w/site',
+                profile: 'coder',
+                projectId: t.project_id,
+                placedBy: 'projectId',
+                path: null,
+              }
+            : {
+                taskId: t.id,
+                folder: t.workspace_path,
+                profile: null,
+                projectId: null,
+                placedBy: t.workspace_path ? 'workingFolder' : null,
+                path: t.workspace_path,
+              },
+        );
+      }
+      case 'kanban_show': {
+        const answer = shows[a.taskId as string];
+        if (answer && 'reject' in answer) return Promise.reject(answer.reject as Error);
+        if (answer && 'wait' in answer) return answer.wait;
+        return answer ?? null;
       }
       default:
         return null;
@@ -373,7 +401,9 @@ describe('Board window', () => {
     await tick();
     const pane = screen.getByRole('region', { name: 'Reading pane' });
     expect(document.activeElement).toBe(pane);
-    expect(within(pane).getByRole('heading').textContent).toBe('Publish the winter menu');
+    expect(within(pane).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Publish the winter menu',
+    );
   });
 
   it('every date group closed: the first group header is the list Tab stop, one stop only', async () => {
@@ -401,7 +431,7 @@ describe('Board window', () => {
     fakeBridge();
     await renderBoard();
     const pane = () => screen.getByRole('region', { name: 'Reading pane' });
-    const heading = () => within(pane()).queryByRole('heading')?.textContent ?? null;
+    const heading = () => within(pane()).queryByRole('heading', { level: 2 })?.textContent ?? null;
     fireEvent.click(rows()[0] as HTMLElement);
     await tick();
     expect(heading()).toBe('Compare 3 till systems');
@@ -442,5 +472,405 @@ describe('Board window', () => {
     fireEvent.keyDown(byStatus, { key: 'ArrowDown' });
     await tick();
     expect(document.activeElement?.textContent).toBe('▾By agent');
+  });
+});
+
+// ---- Reading pane (#93) -----------------------------------------------------------------
+
+/** Wait past the selection delay, then let `kanban show` answer and render. */
+async function settle() {
+  await act(() => new Promise((r) => setTimeout(r, SHOW_DELAY_MS + 20)));
+  for (let i = 0; i < 3; i += 1) await tick();
+}
+
+const pane = () => screen.getByRole('region', { name: 'Reading pane' });
+const paneTitle = () => within(pane()).queryByRole('heading', { level: 2 })?.textContent ?? null;
+const shows = (f: Fake) => f.calls.filter((c) => c.cmd === 'kanban_show');
+const field = (label: string) => {
+  const dt = [...pane().querySelectorAll('dt')].find((d) => d.textContent === label);
+  return dt?.nextElementSibling?.textContent ?? null;
+};
+const section = (name: RegExp | string) => within(pane()).getByRole('region', { name });
+const runLines = () => [...pane().querySelectorAll<HTMLElement>('li[data-run]')];
+
+async function select(title: string) {
+  const row = rows().find((r) => r.querySelector('.board__title')?.textContent === title);
+  if (!row) throw new Error(`no row ${title}`);
+  fireEvent.click(row);
+  await settle();
+}
+
+describe('Board reading pane', () => {
+  it('a blocked task: Hermes reason and kind word for word, from one show of that task', async () => {
+    const t1 = BOARD[0] as KanbanTask;
+    const fake = fakeBridge(BOARD, {
+      [t1.id]: detail(
+        { ...t1, body: 'Compare three till systems.' },
+        {
+          events: [
+            blockedEvent(null, 'An old reason Hermes kept', 'capability'),
+            blockedEvent(
+              1,
+              'Which matters more: the monthly price or the card fees?',
+              'needs_input',
+            ),
+          ],
+        },
+      ),
+    });
+    await renderBoard();
+    await select('Compare 3 till systems');
+    expect(shows(fake).map((c) => c.args)).toEqual([{ connectionId: THIS_MAC, taskId: t1.id }]);
+    const info = within(pane()).getByRole('group', { name: 'Block reason' });
+    expect(info.textContent).toBe(
+      'Blocked: needs_inputWhich matters more: the monthly price or the card fees?',
+    );
+    expect(paneTitle()).toBe('Compare 3 till systems');
+    expect(field('Task ID:')).toBe(t1.id);
+    expect(field('Assigned to:')).toBe('researcher');
+    expect(field('Status:')).toBe('blocked');
+    expect(section('Task').textContent).toContain('Compare three till systems.');
+  });
+
+  it('a task that is no longer blocked shows no block reason, even with old blocked events', async () => {
+    const t3 = BOARD[2] as KanbanTask;
+    fakeBridge(BOARD, {
+      [t3.id]: detail(t3, { events: [blockedEvent(1, 'Long answered', 'needs_input')] }),
+    });
+    await renderBoard();
+    fireEvent.click(folder(/^running/));
+    await tick();
+    await select('Check deploy script');
+    expect(within(pane()).queryByRole('group', { name: 'Block reason' })).toBeNull();
+  });
+
+  it('several runs, one without a chat: outcome, times, summary; each keeps its own chat id', async () => {
+    const t3 = { ...(BOARD[2] as KanbanTask), session_id: 'local-creator-chat' };
+    const nowSec = Math.floor(Date.now() / 1000);
+    fakeBridge([t3, ...BOARD.slice(3)], {
+      [t3.id]: detail(t3, {
+        runs: [
+          run(1, {
+            status: 'reclaimed',
+            outcome: 'reclaimed',
+            error: 'manual_reclaim: worker lost',
+          }),
+          run(2, {
+            status: 'blocked',
+            outcome: 'blocked',
+            summary: 'Waited on staging for 60 min.',
+          }),
+          run(3, {
+            status: 'running',
+            outcome: null,
+            started_at: nowSec - 125,
+            ended_at: null,
+            summary: null,
+          }),
+        ],
+        events: [admitted(2, 'local-run-two'), admitted(3, 'local-run-three')],
+      }),
+    });
+    await renderBoard();
+    fireEvent.click(folder(/^running/));
+    await tick();
+    await select('Check deploy script');
+    expect(section('Runs (3)')).toBeTruthy();
+    const lines = runLines();
+    expect(lines.map((l) => l.dataset.chat ?? null)).toEqual([
+      null,
+      'local-run-two',
+      'local-run-three',
+    ]);
+    expect(lines[0]?.textContent).toContain('coder · reclaimed');
+    expect(lines[0]?.textContent).toContain('(5 min)');
+    expect(lines[0]?.textContent).toContain('manual_reclaim: worker lost');
+    expect(lines[1]?.textContent).toContain('coder · blocked');
+    expect(lines[1]?.textContent).toContain('Waited on staging for 60 min.');
+    expect(lines[2]?.textContent).toContain('–now (2 min)');
+    expect(lines[2]?.textContent).toContain('coder · running');
+    // The creator's chat (task.session_id) is never a run's chat; no Open chat control yet (#94).
+    expect(pane().innerHTML).not.toContain('local-creator-chat');
+    expect(within(pane()).queryByRole('button', { name: /chat/i })).toBeNull();
+  });
+
+  it('parents and children are links that select that task in Board (folder follows)', async () => {
+    const [, , t3, , t5, t6] = BOARD as [
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+    ];
+    fakeBridge(BOARD, {
+      [t3.id]: detail(t3, { parents: [t5.id, 't_00000063'], children: [t6.id] }),
+      [t5.id]: detail(t5, { children: [t3.id] }),
+      [t6.id]: detail(t6, { parents: [t3.id] }),
+    });
+    await renderBoard();
+    fireEvent.click(folder(/^running/));
+    await tick();
+    await select('Check deploy script');
+    const linked = section('Linked tasks');
+    expect(linked.textContent).toBe(
+      `Linked tasksParents: ${t5.id} Resize the menu photos (ready), t_00000063Children: ${t6.id} Old finished task (done)`,
+    );
+    // An id the board read does not have stays plain text.
+    expect(within(linked).queryByRole('button', { name: /t_00000063/ })).toBeNull();
+    fireEvent.click(
+      within(linked).getByRole('button', { name: `${t5.id} Resize the menu photos` }),
+    );
+    await settle();
+    expect(paneTitle()).toBe('Resize the menu photos');
+    expect(folder(/^ready/).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(pane());
+    // Back through the child link, then on to a done task: Show done turns on.
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /Check deploy/ }));
+    await settle();
+    expect(paneTitle()).toBe('Check deploy script');
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /Old finished/ }));
+    await settle();
+    expect(paneTitle()).toBe('Old finished task');
+    expect(folder(/^done/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('a link clears Look for and the Project: filter when they would hide the task', async () => {
+    const [, , t3, , t5] = BOARD as [KanbanTask, KanbanTask, KanbanTask, KanbanTask, KanbanTask];
+    fakeBridge(BOARD, {
+      [t3.id]: detail(t3, { parents: [t5.id] }),
+      [t5.id]: detail(t5),
+    });
+    await renderBoard();
+    fireEvent.click(folder('bakery-site (3)'));
+    await tick();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Look for:' }), {
+      target: { value: 'deploy' },
+    });
+    await tick();
+    await select('Check deploy script');
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /Resize/ }));
+    await settle();
+    expect(paneTitle()).toBe('Resize the menu photos');
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Look for:' }).value).toBe('');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Project:' }).value).toBe('*');
+  });
+
+  it('Project line: by project id, by working folder (grey note), scratch = No project', async () => {
+    const byId = task(11, { title: 'Bound to a project', status: 'ready', project_id: 'p_1a2b' });
+    const byFolder = task(12, {
+      title: 'In the site folder',
+      status: 'ready',
+      workspace_kind: 'dir',
+      workspace_path: '/w/site',
+    });
+    const scratch = task(13, { title: 'Scratch work', status: 'ready' });
+    const board = [byId, byFolder, scratch];
+    fakeBridge(board, Object.fromEntries(board.map((t) => [t.id, detail(t)])));
+    await renderBoard();
+    fireEvent.click(folder(/^ready/));
+    await tick();
+    await select('Bound to a project');
+    expect(field('Project:')).toBe('bakery-site');
+    await select('In the site folder');
+    expect(field('Project:')).toBe('bakery-site (placed by working folder /w/site)');
+    await select('Scratch work');
+    expect(field('Project:')).toBe('No project (scratch workspace, no folder)');
+  });
+
+  it('refresh while open: show runs again on each shared read, for the shown task only', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const t1 = BOARD[0] as KanbanTask;
+    const answers: Shows = {
+      [t1.id]: detail(t1, {
+        comments: [{ author: 'coder', body: 'First note.', created_at: 1_798_548_100 }],
+      }),
+    };
+    const fake = fakeBridge(BOARD, answers);
+    await renderBoard();
+    await select('Compare 3 till systems');
+    expect(section('Comments (1)').textContent).toContain('First note.');
+    answers[t1.id] = detail(t1, {
+      comments: [
+        { author: 'coder', body: 'First note.', created_at: 1_798_548_100 },
+        { author: 'researcher', body: 'Second note.', created_at: 1_798_548_200 },
+      ],
+    });
+    // No timer of its own: nothing between reads.
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS / 2));
+    expect(shows(fake)).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS / 2));
+    for (let i = 0; i < 3; i += 1) await tick();
+    expect(reads(fake)).toHaveLength(2);
+    expect(shows(fake)).toHaveLength(2);
+    expect(section('Comments (2)').textContent).toContain('Second note.');
+    expect(shows(fake).every((c) => c.args.taskId === t1.id)).toBe(true);
+    expect(fake.calls.some((c) => FORBIDDEN.test(c.cmd))).toBe(false);
+  });
+
+  it('slow show: reads and F5 while it runs start no second show for that task', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const [t1, t2] = BOARD as [KanbanTask, KanbanTask];
+    let answer: (d: TaskDetail) => void = () => {};
+    const answers: Shows = {
+      [t1.id]: { wait: new Promise<TaskDetail>((r) => (answer = r)) },
+      [t2.id]: detail(t2),
+    };
+    const fake = fakeBridge(BOARD, answers);
+    await renderBoard();
+    await select('Compare 3 till systems');
+    expect(shows(fake)).toHaveLength(1);
+    // Two shared reads and three F5 presses while Hermes has not answered: still one show.
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS * 2));
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.keyDown(pane(), { key: 'F5' });
+      for (let j = 0; j < 3; j += 1) await tick();
+    }
+    expect(reads(fake).length).toBeGreaterThanOrEqual(4);
+    expect(shows(fake)).toHaveLength(1);
+    // It answers: the pane shows it, and the next read asks again.
+    answer(detail(t1));
+    for (let i = 0; i < 3; i += 1) await tick();
+    expect(paneTitle()).toBe('Compare 3 till systems');
+    expect(within(pane()).getByRole('region', { name: 'Task' })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    for (let i = 0; i < 3; i += 1) await tick();
+    expect(shows(fake)).toHaveLength(2);
+    // A newly selected task may start its own show while another one runs.
+    answers[t1.id] = { wait: new Promise<TaskDetail>(() => {}) };
+    await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+    expect(shows(fake)).toHaveLength(3);
+    await select('Publish the winter menu');
+    expect(shows(fake)).toHaveLength(4);
+    expect(paneTitle()).toBe('Publish the winter menu');
+  });
+
+  it('a link to a task in a closed group opens that group: its row shows, selected', async () => {
+    const [, , t3, , , t6] = BOARD as [
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+      KanbanTask,
+    ];
+    fakeBridge(BOARD, {
+      [t3.id]: detail(t3, { children: [t6.id] }),
+      [t6.id]: detail(t6, { parents: [t3.id] }),
+    });
+    await renderBoard();
+    fireEvent.click(folder(/^running/));
+    await tick();
+    await select('Check deploy script');
+    // The done task is from 2023: its date group (Older) starts closed.
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /Old finished/ }));
+    await settle();
+    expect(folder(/^done/).getAttribute('aria-selected')).toBe('true');
+    expect(paneTitle()).toBe('Old finished task');
+    expect(rowTitles()).toEqual(['Old finished task']);
+    expect(rows()[0]?.classList.contains('board__row--selected')).toBe(true);
+    const head = document.querySelector<HTMLElement>('.board__group-head') as HTMLElement;
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    // The group stays the user's: it can be closed again.
+    fireEvent.click(head);
+    await tick();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('a link to a row far down in a closed group scrolls it into view, focus stays', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const parent = task(1, { title: 'Weekly report', status: 'running', assignee: 'writer' });
+    // 30 tasks done today fill the open Today group; the linked one was done yesterday, so its
+    // group (Yesterday) starts closed, below all of them.
+    const today = Array.from({ length: 30 }, (_, i) =>
+      task(i + 10, { title: `Done today ${i}`, status: 'done', completed_at: nowSec - i }),
+    );
+    const linked = task(2, {
+      title: 'Sales figures',
+      status: 'done',
+      assignee: 'researcher',
+      completed_at: nowSec - 86_400,
+    });
+    fakeBridge([parent, ...today, linked], {
+      [parent.id]: detail(parent, { children: [linked.id] }),
+      [linked.id]: detail(linked, { parents: [parent.id] }),
+    });
+    await renderBoard();
+    fireEvent.click(folder(/^running/));
+    await tick();
+    await select('Weekly report');
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const link = within(section('Linked tasks')).getByRole('button', { name: /Sales figures/ });
+    act(() => link.focus());
+    fireEvent.click(link);
+    const focusAfterClick = document.activeElement;
+    await settle();
+    const row = rows().find((r) => r.dataset.task === linked.id);
+    expect(row?.classList.contains('board__row--selected')).toBe(true);
+    expect(rows().indexOf(row as HTMLElement)).toBe(30);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(scroll.mock.contexts).toContain(row);
+    // No focus move: it stays where the link click left it (the reading pane), not the row.
+    expect(document.activeElement).toBe(focusAfterClick);
+    expect(document.activeElement).not.toBe(row);
+    scroll.mockRestore();
+  });
+
+  it('a show error appears in the pane as Hermes text, not a crash or a dialog', async () => {
+    const t1 = BOARD[0] as KanbanTask;
+    fakeBridge(BOARD, {
+      [t1.id]: {
+        reject: {
+          kind: 'exit',
+          command: `hermes kanban show --json ${t1.id}`,
+          code: 1,
+          stdout: '',
+          stderr: `no such task: ${t1.id}\n`,
+        },
+      },
+    });
+    await renderBoard();
+    await select('Compare 3 till systems');
+    const alert = within(pane()).getByRole('alert');
+    expect(alert.textContent).toContain(`hermes kanban show --json ${t1.id} failed (exit code 1).`);
+    expect(alert.textContent).toContain(`no such task: ${t1.id}`);
+    expect(paneTitle()).toBe('Compare 3 till systems');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('body and comments are plain text: markup is shown, never rendered', async () => {
+    const t1 = BOARD[0] as KanbanTask;
+    const body = '<b>bold?</b> **not bold**\n<img src=x onerror=alert(1)>';
+    fakeBridge(BOARD, {
+      [t1.id]: detail(
+        { ...t1, body },
+        { comments: [{ author: 'coder', body: '<i>hi</i> _there_', created_at: 1_798_548_100 }] },
+      ),
+    });
+    await renderBoard();
+    await select('Compare 3 till systems');
+    const text = section('Task').querySelector('.board__rp-body') as HTMLElement;
+    expect(text.textContent).toBe(body);
+    expect(text.children).toHaveLength(0);
+    expect(pane().querySelector('img, i')).toBeNull();
+    expect(section('Comments (1)').textContent).toContain('<i>hi</i> _there_');
+  });
+
+  it('keyboard: the pane is a Tab stop, F6 / Shift+F6 cycle folder list, task list, pane', async () => {
+    const t1 = BOARD[0] as KanbanTask;
+    fakeBridge(BOARD, { [t1.id]: detail(t1) });
+    await renderBoard();
+    expect(pane().tabIndex).toBe(0);
+    const first = rows()[0] as HTMLElement;
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: 'F6' });
+    expect(document.activeElement).toBe(pane());
+    fireEvent.keyDown(pane(), { key: 'F6' });
+    expect(document.activeElement).toBe(folder(/^Needs you/));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'F6' });
+    expect(document.activeElement).toBe(rows()[0]);
+    fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'F6', shiftKey: true });
+    expect(document.activeElement).toBe(folder(/^Needs you/));
+    await settle();
   });
 });

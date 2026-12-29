@@ -425,24 +425,168 @@
   outline-color: #fff;
 }
 
+/*
+ * Reading pane (#93), held against Outlook 2003's reading pane on a task item: a header block
+ * on a pale blue band (subject in bold, then grey field labels), the yellow InfoBar for a
+ * blocked task, then the body in Outlook's default 10 pt Arial. Text is selectable.
+ */
 .board__reading {
   overflow: auto;
-  padding: 8px 10px;
+  padding: 0 0 10px;
   outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: auto;
 }
 
 .board__reading:focus-visible {
   box-shadow: inset 0 0 0 1px #316ac5;
 }
 
-.board__reading-title {
-  margin: 0 0 4px;
-  font: 700 14px var(--shell-font, Tahoma, sans-serif);
+.board__rp-head {
+  padding: 6px 10px 7px;
+  background: linear-gradient(180deg, #fff, #e3ecf9);
+  border-bottom: 1px solid #a5bfe1;
 }
 
-.board__reading-meta {
+.board__reading-title {
+  margin: 0 0 5px;
+  font: 700 15px var(--shell-font, Tahoma, sans-serif);
+  overflow-wrap: anywhere;
+}
+
+.board__rp-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1px 8px;
+  margin: 0;
+}
+
+.board__rp-fields dt {
+  color: #4c4c4c;
+}
+
+.board__rp-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* #5f5f5f: 5.36:1 on the pale-blue end of the header band (#6d6d6d was 4.34:1). */
+.board__rp-note {
+  color: #5f5f5f;
+}
+
+/* Outlook 2003's InfoBar: one pale band under the header ("This task is overdue"). */
+.board__rp-info,
+.board__rp-error {
+  margin: 6px 10px 0;
+  padding: 4px 6px;
+  background: #ffffe1;
+  border: 1px solid #aca899;
+}
+
+.board__rp-info-kind,
+.board__rp-error-summary {
   margin: 0 0 2px;
-  color: #444;
+  font-weight: 700;
+}
+
+/* XP.css gives every `pre` a black DOS box: Hermes's text is a plain line of the InfoBar. */
+.board .board__rp-error pre {
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: 11px var(--shell-font, Tahoma, sans-serif);
+  white-space: pre-wrap;
+}
+
+.board__rp-loading {
+  margin: 10px;
+  color: #555;
+}
+
+.board__rp-section {
+  margin: 10px 10px 0;
+}
+
+/* Section heads in the list's group-header style (bold dark blue over a light rule). */
+.board__rp-section-title {
+  margin: 0 0 4px;
+  padding-bottom: 1px;
+  font: 700 11px var(--shell-font, Tahoma, sans-serif);
+  color: var(--ol-group);
+  border-bottom: 1px solid #a5bfe1;
+}
+
+/* Hermes's text, as plain text: line breaks kept, long words wrap. */
+.board__rp-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.board__rp-body,
+.board__rp-comment .board__rp-text,
+.board__rp-run .board__rp-text {
+  font:
+    13px Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.board__rp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board__rp-list > li + li {
+  margin-top: 6px;
+}
+
+.board__rp-comment {
+  padding-left: 6px;
+  border-left: 2px solid #c3daf9;
+}
+
+.board__rp-meta {
+  margin: 0 0 1px;
+  color: #4c4c4c;
+}
+
+.board__rp-meta b {
+  color: #000;
+}
+
+.board__rp-when {
+  color: #4c4c4c;
+}
+
+.board .board__rp-run-error {
+  color: #a00000;
+}
+
+.board__rp-none {
+  margin: 0;
+  color: #6d6d6d;
+}
+
+.board__rp-linked {
+  margin: 0 0 2px;
+}
+
+/* The underline sits 2 px lower so the "_" in task ids stays readable. */
+.board .board__rp-link {
+  color: #0000ff;
+  text-align: left;
+  text-underline-offset: 2px;
+}
+
+/* XP's dotted focus rectangle: the xp-plain white ring can't be seen on the white pane. */
+.board .board__reading button.board__rp-link:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
 }
 
 .board__reading-empty {

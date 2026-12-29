@@ -1,0 +1,312 @@
+/**
+ * The Board's reading pane (#93), held against Outlook 2003's reading pane on a task item: a
+ * header block (subject, then the item's fields), the InfoBar for a blocked task, then the
+ * body. Below the body: comments, runs and linked tasks, as Hermes lists them.
+ *
+ * Everything comes from ONE `hermes kanban show --json <task>` for the selected task (#91's
+ * `kanbanShow`, through the app's one spawn function), asked again on each tick of the shared
+ * 10 s board read while the pane shows it: no timer of its own, never for the whole list.
+ * READ-ONLY. Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
+ */
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { blockReason, kanbanShow, type TaskDetail, type TaskPlacement } from '../../hermes/board';
+import { THIS_MAC } from '../../hermes/bridge';
+import { toErrorText, type ErrorText } from '../../hermes/errorText';
+import type { ProjectFolder } from '../../hermes/projects';
+import { NO_ASSIGNEE, timeText, type BoardItem } from './boardModel';
+import {
+  fullTime,
+  linkedTasks,
+  projectLine,
+  runRows,
+  SHOW_DELAY_MS,
+  type LinkedTask,
+} from './paneModel';
+
+type Shown = { id: string; detail: TaskDetail } | { id: string; error: ErrorText };
+
+/** `kanban show` for `id`: after `SHOW_DELAY_MS` when the selection changes, at once on each
+ * new board read (`tick`). The last answer stays on screen while the next one runs; a failure
+ * replaces it with Hermes's text. While a show for `id` is still running (slow Hermes, F5
+ * pressed again), a tick for the same id starts none: the running one answers it and the next
+ * tick catches up, so `hermes kanban show` processes never pile up. A newly selected id may
+ * start its own show at once. */
+function useTaskDetail(id: string | null, tick: number): Shown | null {
+  const [shown, setShown] = useState<Shown | null>(null);
+  const asked = useRef<string | null>(null);
+  /** The newest show started: only its answer is shown; `busy` while it runs. */
+  const latest = useRef<{ seq: number; id: string; busy: boolean }>({
+    seq: 0,
+    id: '',
+    busy: false,
+  });
+  useEffect(() => {
+    if (id === null) return;
+    const fresh = asked.current !== id;
+    asked.current = id;
+    if (!fresh && latest.current.busy && latest.current.id === id) return;
+    const timer = setTimeout(
+      () => {
+        const seq = latest.current.seq + 1;
+        latest.current = { seq, id, busy: true };
+        const answer = (next: Shown) => {
+          if (latest.current.seq !== seq) return;
+          latest.current.busy = false;
+          setShown(next);
+        };
+        kanbanShow(THIS_MAC, id).then(
+          (detail) => answer({ id, detail }),
+          (e: unknown) => answer({ id, error: toErrorText(e) }),
+        );
+      },
+      fresh ? SHOW_DELAY_MS : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [id, tick]);
+  return shown !== null && shown.id === id ? shown : null;
+}
+
+interface Props {
+  paneRef: RefObject<HTMLElement | null>;
+  /** The selected task, only while it is in the list (#92's rule); null = placeholder. */
+  task: BoardItem | null;
+  placement: TaskPlacement | undefined;
+  projects: readonly ProjectFolder[];
+  /** Every task of the board read (titles of parents and children). */
+  tasks: readonly BoardItem[];
+  /** `BoardRead.at` (ms): "now" for times, and the tick that re-runs `kanban show`. */
+  now: number;
+  /** A parent/child link: select that task in the Board. */
+  onOpenTask: (id: string) => void;
+}
+
+export function ReadingPane({ paneRef, task, placement, projects, tasks, now, onOpenTask }: Props) {
+  const shown = useTaskDetail(task?.id ?? null, now);
+  return (
+    // A scroll box the keyboard can reach (Tab, F6) and scroll; its text is selectable.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <section className="board__reading" aria-label="Reading pane" tabIndex={0} ref={paneRef}>
+      {task ? (
+        <TaskView
+          key={task.id}
+          task={task}
+          shown={shown}
+          placement={placement}
+          projects={projects}
+          tasks={tasks}
+          now={now}
+          onOpenTask={onOpenTask}
+        />
+      ) : (
+        <p className="board__reading-empty">Select a task to read it here.</p>
+      )}
+    </section>
+  );
+}
+
+function TaskView({
+  task: listed,
+  shown,
+  placement,
+  projects,
+  tasks,
+  now,
+  onOpenTask,
+}: Omit<Props, 'paneRef' | 'task'> & { task: BoardItem; shown: Shown | null }) {
+  const detail = shown && 'detail' in shown ? shown.detail : null;
+  const error = shown && 'error' in shown ? shown.error : null;
+  // Fields from `show` once it answered, from the list read until then (the same 27 fields).
+  const t = (detail?.task ?? listed) as BoardItem & Partial<TaskDetail['task']>;
+  const project = projectLine(
+    { workspace_kind: t.workspace_kind ?? 'scratch' },
+    placement,
+    projects,
+  );
+  const block = detail && t.status === 'blocked' ? blockReason(detail) : null;
+  const created = fullTime(t.created_at);
+
+  return (
+    <>
+      <div className="board__rp-head">
+        <h2 className="board__reading-title">{t.title}</h2>
+        <dl className="board__rp-fields">
+          <dt>Task ID:</dt>
+          <dd>{t.id}</dd>
+          <dt>Assigned to:</dt>
+          <dd>{t.assignee ?? NO_ASSIGNEE}</dd>
+          <dt>Status:</dt>
+          <dd>{t.status}</dd>
+          {created !== '' && (
+            <>
+              <dt>Created:</dt>
+              <dd>
+                {created}
+                {t.created_by ? ` by ${t.created_by}` : ''}
+              </dd>
+            </>
+          )}
+          {t.started_at != null && (
+            <>
+              <dt>Started:</dt>
+              <dd>{fullTime(t.started_at)}</dd>
+            </>
+          )}
+          {t.completed_at != null && (
+            <>
+              <dt>Completed:</dt>
+              <dd>{fullTime(t.completed_at)}</dd>
+            </>
+          )}
+          {project && (
+            <>
+              <dt>Project:</dt>
+              <dd>
+                {project.name}
+                {project.note && (
+                  <>
+                    {' '}
+                    <span className="board__rp-note">({project.note})</span>
+                  </>
+                )}
+              </dd>
+            </>
+          )}
+        </dl>
+      </div>
+      {block && (
+        <div className="board__rp-info" role="group" aria-label="Block reason">
+          <p className="board__rp-info-kind">
+            Blocked{block.kind !== null ? `: ${block.kind}` : ''}
+          </p>
+          {block.reason !== null && <p className="board__rp-text">{block.reason}</p>}
+        </div>
+      )}
+      {error && (
+        <div className="board__rp-error" role="alert">
+          <p className="board__rp-error-summary">{error.summary}</p>
+          {error.hermes !== '' && <pre className="board__rp-text">{error.hermes}</pre>}
+        </div>
+      )}
+      {!detail && !error && <p className="board__rp-loading">Reading the task…</p>}
+      {detail && <Sections detail={detail} tasks={tasks} now={now} onOpenTask={onOpenTask} />}
+    </>
+  );
+}
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className="board__rp-section" aria-labelledby={id}>
+      <h3 className="board__rp-section-title" id={id}>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Sections({
+  detail,
+  tasks,
+  now,
+  onOpenTask,
+}: {
+  detail: TaskDetail;
+  tasks: readonly BoardItem[];
+  now: number;
+  onOpenTask: (id: string) => void;
+}) {
+  const base = `rp-${detail.task.id}`;
+  const runs = runRows(detail, now);
+  return (
+    <>
+      <Section id={`${base}-body`} title="Task">
+        {detail.task.body !== null && detail.task.body !== '' ? (
+          <div className="board__rp-text board__rp-body">{detail.task.body}</div>
+        ) : (
+          <p className="board__rp-none">None</p>
+        )}
+      </Section>
+      <Section id={`${base}-comments`} title={`Comments (${detail.comments.length})`}>
+        {detail.comments.length === 0 ? (
+          <p className="board__rp-none">None</p>
+        ) : (
+          <ol className="board__rp-list">
+            {detail.comments.map((c, i) => (
+              <li key={i} className="board__rp-comment">
+                <p className="board__rp-meta">
+                  <b>{c.author}</b> {timeText(c.created_at, now)}
+                </p>
+                <div className="board__rp-text">{c.body}</div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Section>
+      <Section id={`${base}-runs`} title={`Runs (${runs.length})`}>
+        {runs.length === 0 ? (
+          <p className="board__rp-none">None</p>
+        ) : (
+          <ol className="board__rp-list">
+            {runs.map((r) => (
+              <li
+                key={r.id}
+                className="board__rp-run"
+                data-run={r.id}
+                data-chat={r.chat ?? undefined}
+              >
+                <p className="board__rp-meta">
+                  <span className="board__rp-when">
+                    {r.start}–{r.end}
+                    {r.elapsed !== '' ? ` (${r.elapsed})` : ''}
+                  </span>{' '}
+                  {r.profile} · <b>{r.outcome}</b>
+                </p>
+                {r.summary !== null && <div className="board__rp-text">{r.summary}</div>}
+                {r.error !== null && (
+                  <div className="board__rp-text board__rp-run-error">{r.error}</div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Section>
+      <Section id={`${base}-linked`} title="Linked tasks">
+        <p className="board__rp-linked">
+          Parents: <Links list={linkedTasks(detail.parents, tasks)} onOpenTask={onOpenTask} />
+        </p>
+        <p className="board__rp-linked">
+          Children: <Links list={linkedTasks(detail.children, tasks)} onOpenTask={onOpenTask} />
+        </p>
+      </Section>
+    </>
+  );
+}
+
+function Links({ list, onOpenTask }: { list: LinkedTask[]; onOpenTask: (id: string) => void }) {
+  if (list.length === 0) return <span className="board__rp-none">none</span>;
+  return (
+    <>
+      {list.map((l, i) => (
+        <span key={l.id}>
+          {i > 0 && ', '}
+          {l.task ? (
+            <>
+              <button
+                type="button"
+                className="xp-plain board__link board__rp-link"
+                onClick={() => onOpenTask(l.id)}
+              >
+                {l.id} {l.task.title}
+              </button>{' '}
+              ({l.task.status})
+            </>
+          ) : (
+            <span title="Not in the board read (archived tasks show with View ▸ Show archived tasks)">
+              {l.id}
+            </span>
+          )}
+        </span>
+      ))}
+    </>
+  );
+}

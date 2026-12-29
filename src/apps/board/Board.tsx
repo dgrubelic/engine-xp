@@ -2,14 +2,14 @@
  * Board (#92): the Hermes board in the form of Outlook 2003 Tasks. Navigation Pane folder list
  * on the left (Needs you, By status, By agent, By project), the task list in the middle (two
  * lines per task, or the wide table with the reading pane off), the reading pane on the right
- * (#93 fills it), the Advanced toolbar's Current View box as the Project: filter, and Outlook's
- * "Filter Applied" in the folder banner and status bar.
+ * (#93, `ReadingPane.tsx`), the Advanced toolbar's Current View box as the Project: filter,
+ * and Outlook's "Filter Applied" in the folder banner and status bar.
  *
  * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
  * (`useBoardRead`, the same one Chats and Clippy use): no second poll, no `kanban stats`.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { placeTasks } from '../../hermes/board';
+import { placeTasks, type TaskPlacement } from '../../hermes/board';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
@@ -22,6 +22,7 @@ import { navKey } from '../explorer/navigation';
 import { Grip, Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
 import type { AppProps } from '../types';
+import { ReadingPane } from './ReadingPane';
 import {
   ALL_PROJECTS,
   dateGroups,
@@ -84,16 +85,19 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const [readingPane, setReadingPane] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [groupOpen, setGroupOpen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [revealing, setRevealing] = useState<string | null>(null);
   const [sectionsShut, setSectionsShut] = useState<ReadonlySet<string>>(new Set());
   const [doneLimit, setDoneLimit] = useState(DONE_PAGE);
-  const [placed, setPlaced] = useState<{ key: string; places: Map<string, string | null> } | null>(
-    null,
-  );
+  const [placed, setPlaced] = useState<{
+    key: string;
+    placements: Map<string, TaskPlacement>;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLUListElement>(null);
   const paneRef = useRef<HTMLElement>(null);
   const focusPane = useRef(false);
+  const scrollToRow = useRef<string | null>(null);
 
   const { read, refresh } = useBoardRead(THIS_MAC, showError, showArchived);
   const projects = useMemo(() => snapshot?.folders ?? [], [snapshot]);
@@ -123,8 +127,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
       })),
     ).then(
       (list) => {
-        if (live)
-          setPlaced({ key: wantKey, places: new Map(list.map((p) => [p.taskId, p.folder])) });
+        if (live) setPlaced({ key: wantKey, placements: new Map(list.map((p) => [p.taskId, p])) });
       },
       (e: unknown) => {
         if (live) showError(e, { title: 'Board' });
@@ -136,7 +139,13 @@ function BoardWindow({ windowId }: { windowId: string }) {
     // `wantKey` stands for `tasks` and `snapshot` (a new read with the same fields asks nothing).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantKey]);
-  const places = useMemo(() => placed?.places ?? new Map<string, string | null>(), [placed]);
+  const places = useMemo(
+    () =>
+      new Map<string, string | null>(
+        [...(placed?.placements.values() ?? [])].map((p) => [p.taskId, p.folder]),
+      ),
+    [placed],
+  );
   const isPlaced = placed !== null;
 
   const tree = useMemo(
@@ -173,6 +182,14 @@ function BoardWindow({ windowId }: { windowId: string }) {
   );
   const filtered = filter !== ALL_PROJECTS;
   const isOpenGroup = (g: TaskGroup) => groupOpen.get(`${current}/${g.key}`) ?? !g.closed;
+  // A task revealed by a reading-pane link (`revealTask`): on the first render of its folder,
+  // the group that holds it opens (a closed date group such as Yesterday, or one the user shut),
+  // so its row shows, selected.
+  if (revealing !== null) {
+    setRevealing(null);
+    const g = groups.find((x) => x.tasks.some((t) => t.id === revealing));
+    if (g && !isOpenGroup(g)) setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, true));
+  }
   const visible = groups.flatMap((g) => (isOpenGroup(g) ? g.tasks : []));
   // The list's one Tab stop (roving tabindex): the selected row if it is visible, else the first
   // visible row, else (every group closed, e.g. Done or Archived) the first group header.
@@ -193,6 +210,17 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (!focusPane.current) return;
     focusPane.current = false;
     paneRef.current?.focus();
+  });
+
+  // A revealed task's row scrolls into the list's view once it renders (its group just opened):
+  // the nearest edge, no smooth scroll (XP lists jump), and focus stays where it is.
+  useEffect(() => {
+    const id = scrollToRow.current;
+    if (id === null) return;
+    scrollToRow.current = null;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
   });
 
   function go(next: FolderId) {
@@ -217,11 +245,30 @@ function BoardWindow({ windowId }: { windowId: string }) {
     else focusPane.current = true;
   }
 
+  /** A parent/child link in the reading pane: select that task where the list shows it. Look
+   * for and the Project: filter step aside if they hide it, and the list moves to the task's
+   * status folder when the open one does not hold it (Show done turns on for a done task); the
+   * group that holds it opens. */
+  function revealTask(id: string) {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return;
+    setRevealing(id);
+    scrollToRow.current = id;
+    if (!matchesFind(t, find)) setFind('');
+    if (!matchesProject(t, filter, places)) setFilter(ALL_PROJECTS);
+    if (!inFolder(current, t, places)) {
+      if (t.status === 'done') setShowDone(true);
+      go(statusFolder(t.status));
+    }
+    openTask(id);
+  }
+
   function toggleGroup(g: TaskGroup) {
     setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, !isOpenGroup(g)));
   }
 
-  // F5 reads the board now; Backspace / Option+← go back (Explorer's keys).
+  // F5 reads the board now; Backspace / Option+← go back (Explorer's keys). F6 / Shift+F6 move
+  // between the folder list, the task list and the reading pane (Outlook's keys).
   const keys = useRef({ refresh, goBack });
   useEffect(() => {
     keys.current = { refresh, goBack };
@@ -230,6 +277,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
     const root = rootRef.current;
     if (!root) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'F6' && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        nextPane(e.shiftKey ? -1 : 1, [treeRef.current, listRef.current, paneRef.current]);
+        return;
+      }
       const key = navKey(e);
       if (!key || e.defaultPrevented) return;
       if (key === 'refresh') keys.current.refresh();
@@ -510,8 +562,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
           <ReadingPane
             paneRef={paneRef}
             task={selectedTask}
-            project={selectedTask ? taskProject(selectedTask, places, projects) : ''}
+            placement={selectedTask ? placed?.placements.get(selectedTask.id) : undefined}
+            projects={projects}
+            tasks={tasks}
             now={now}
+            onOpenTask={revealTask}
           />
         )}
       </div>
@@ -528,6 +583,31 @@ function BoardWindow({ windowId }: { windowId: string }) {
 function groupTitle(g: TaskGroup, by: GroupBy, dated: boolean): string {
   if (dated) return g.title;
   return `${GROUP_LABEL[by]}: ${g.title}`;
+}
+
+/** F6 / Shift+F6: focus the next or previous pane (folder list, task list, reading pane), on
+ * its own Tab stop. A pane with nothing to focus (empty list, reading pane off) is skipped. */
+function nextPane(step: 1 | -1, panes: (HTMLElement | null)[]) {
+  const targetOf = (p: HTMLElement | null): HTMLElement | null => {
+    if (!p) return null;
+    if (p.getAttribute('role') === 'tree') {
+      return p.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]');
+    }
+    if (p.classList.contains('board__rows')) {
+      return p.querySelector<HTMLElement>('[data-nav][tabindex="0"]');
+    }
+    return p;
+  };
+  const n = panes.length;
+  const at = panes.findIndex((p) => p?.contains(document.activeElement) ?? false);
+  const from = at === -1 ? (step === 1 ? -1 : n) : at;
+  for (let i = 1; i <= n; i += 1) {
+    const el = targetOf(panes[(((from + step * i) % n) + n) % n] ?? null);
+    if (el) {
+      el.focus();
+      return;
+    }
+  }
 }
 
 /** ↑/↓/Home/End over the list's rows and group headers (Outlook moves over both). */
@@ -629,37 +709,6 @@ function TaskRow({
         </span>
       )}
     </button>
-  );
-}
-
-/** The reading pane: what the list already knows about the selected task. #93 fills it with
- * `kanban show --json` (body, block reason, comments, runs, linked tasks). */
-function ReadingPane({
-  paneRef,
-  task,
-  project,
-  now,
-}: {
-  paneRef: RefObject<HTMLElement | null>;
-  task: BoardItem | null;
-  project: string;
-  now: number;
-}) {
-  return (
-    <section className="board__reading" aria-label="Reading pane" tabIndex={-1} ref={paneRef}>
-      {task ? (
-        <>
-          <h2 className="board__reading-title">{task.title}</h2>
-          <p className="board__reading-meta">
-            {task.id} · {task.assignee ?? NO_ASSIGNEE} · {task.status}
-            {task.created_at ? ` · created ${timeText(task.created_at, now)}` : ''}
-          </p>
-          {project !== '' && <p className="board__reading-meta">Project: {project}</p>}
-        </>
-      ) : (
-        <p className="board__reading-empty">Select a task to read it here.</p>
-      )}
-    </section>
   );
 }
 
