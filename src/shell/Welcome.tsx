@@ -40,7 +40,7 @@ export function Welcome({ onLogIn, onTurnOff }: Props) {
       <div className="welcome__band welcome__band--bottom">
         <button type="button" className="xp-plain welcome__off" onClick={onTurnOff}>
           <img src={iconUrl('power')} alt="" width={22} height={22} />
-          Turn off
+          Turn off computer
         </button>
         <p className="welcome__note">No password and nothing is saved.</p>
       </div>

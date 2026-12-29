@@ -164,7 +164,7 @@ describe('desktop icons', () => {
 });
 
 describe('Start menu', () => {
-  test('lists every app plus Log off and Turn off, and focuses the first item', () => {
+  test('lists every app, All Programs, places, Log Off and Turn Off Computer; focuses the first', () => {
     toDesktop();
     fireEvent.click(startButton());
 
@@ -175,11 +175,11 @@ describe('Start menu', () => {
       .map((item) => item.textContent);
     expect(names).toEqual([
       ...apps.filter(isLauncher).map((a) => a.name),
+      'All Programs',
       'My Computer',
-      'My Network Places later',
       'Control Panel',
-      'Log off',
-      'Turn off',
+      'Log Off',
+      'Turn Off Computer',
     ]);
     expect(names).toContain('Chats');
     expect(names).not.toContain('Agent');
@@ -237,7 +237,7 @@ describe('Start menu', () => {
     openFromStart('About Engine XP');
     expect(screen.getAllByRole('region')).toHaveLength(2);
 
-    openFromStart('Log off');
+    openFromStart('Log Off');
     expect(screen.queryAllByRole('region')).toHaveLength(0);
     expect(screen.getByText('To begin, click your user name')).toBeTruthy();
 
@@ -249,7 +249,7 @@ describe('Start menu', () => {
   test('Turn off shows the goodbye screen, and Start again boots', () => {
     toDesktop();
     openFromStart('Notepad');
-    openFromStart('Turn off');
+    openFromStart('Turn Off Computer');
 
     expect(screen.queryAllByRole('region')).toHaveLength(0);
     const again = screen.getByRole('button', { name: 'Start again' });

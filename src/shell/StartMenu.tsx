@@ -1,9 +1,19 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
+import type { ProjectFolder } from '../hermes/projects';
 import { useProjects } from '../hermes/projectsContext';
 import { useWindowManager } from '../wm/context';
 import { iconUrl, type IconName } from '../icons';
+import { allProgramsApps, START_PROJECTS_MAX } from './allPrograms';
+import { MenuList, SUBMENU_DELAY_MS, type ContextMenuItem } from './ContextMenu';
 import { START_MENU_ID } from './Taskbar';
 import { USER_NAME } from './Welcome';
 
@@ -19,45 +29,103 @@ interface Place {
   appId: string;
   name: string;
   icon: IconName;
-  /** Drawn on purpose but not built in v1 (machines come later). */
-  later?: boolean;
+  /** XP's separator line above it (before Control Panel). */
+  separatorBefore?: boolean;
 }
 
-/** Right column (wireframe 06). */
+/** Right column. My Network Places is gone until machines exist (#66, audit C-2). */
 const PLACES: readonly Place[] = [
   { appId: 'my-computer', name: 'My Computer', icon: 'my-computer' },
-  { appId: 'network', name: 'My Network Places', icon: 'network', later: true },
-  { appId: 'control-panel', name: 'Control Panel', icon: 'control-panel' },
+  { appId: 'control-panel', name: 'Control Panel', icon: 'control-panel', separatorBefore: true },
 ];
 
+const ALL_PROGRAMS_ID = 'start-menu-all-programs';
+
+function folderLabel(folder: ProjectFolder): string {
+  return folder.sameName && folder.path ? `${folder.name} (${folder.path})` : folder.name;
+}
+
 /**
- * The Start menu. Left: every app with a launcher (Chats first once registered), then one entry
- * per desktop project folder. Right: My Computer, My Network Places (later), Control Panel.
- * Then Log off and Turn off. Arrow keys move, Esc closes and returns focus to Start; a click
- * outside or Tab closes it.
+ * The Start menu (XP Luna). Left: every app with a launcher (bold, 32 px), a line, the desktop
+ * project folders as plain items (XP's frequent list), a line and All Programs ▸ (fly-out with
+ * every app and project folder). Right: My Computer, a line, Control Panel. Then Log Off and
+ * Turn Off Computer. Arrow keys move (→ opens All Programs, ← / Esc goes back), Esc closes and
+ * returns focus to Start; a click outside or Tab closes it.
  */
 export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Props) {
   const { apps, openApp } = useWindowManager();
   const { snapshot } = useProjects();
   const folders = snapshot?.folders ?? [];
+  const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const allButton = useRef<HTMLButtonElement>(null);
+  const flyout = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
+  /** All Programs open: `byKey` = its first item is focused. */
+  const [all, setAll] = useState<{ byKey: boolean } | null>(null);
+  const [flyoutAt, setFlyoutAt] = useState<{ left: number; bottom: number } | null>(null);
 
   const items = () =>
-    Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []).filter(
+      (el) => el.closest('[role="menu"]')?.classList.contains('start-menu__menu'),
+    );
 
   useEffect(() => {
     items()[0]?.focus();
   }, []);
 
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (panel.current?.contains(target) || startButtonRef.current?.contains(target)) return;
+      if (layer.current?.contains(target) || startButtonRef.current?.contains(target)) return;
       onClose();
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [onClose, startButtonRef]);
+
+  // The fly-out sits outside the menu box (which clips): beside All Programs, bottoms level.
+  useLayoutEffect(() => {
+    if (!all) return;
+    const button = allButton.current;
+    const screen = button?.closest('.desktop-screen');
+    if (!button || !screen) return;
+    const s = screen.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    setFlyoutAt({ left: b.right - s.left, bottom: s.bottom - b.bottom });
+  }, [all]);
+
+  useEffect(() => {
+    if (!all || !flyoutAt) return;
+    if (all.byKey) flyout.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [all, flyoutAt]);
+
+  /** Hover opens / closes All Programs after XP's delay; click and → open it at once. */
+  function later(open: boolean) {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => setAll((now) => (open ? (now ?? { byKey: false }) : null)),
+      SUBMENU_DELAY_MS,
+    );
+  }
+
+  function openAll(byKey: boolean) {
+    window.clearTimeout(timer.current);
+    setAll({ byKey });
+  }
+
+  function closeAll() {
+    window.clearTimeout(timer.current);
+    setAll(null);
+    allButton.current?.focus();
+  }
+
+  function choose(open: () => void) {
+    onClose();
+    open();
+  }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const list = items();
@@ -75,6 +143,12 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
         return move(0);
       case 'End':
         return move(list.length - 1);
+      case 'ArrowRight':
+        if (document.activeElement === allButton.current) {
+          e.preventDefault();
+          openAll(true);
+        }
+        return;
       case 'Escape':
         e.preventDefault();
         onClose();
@@ -86,124 +160,167 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
     }
   }
 
+  const programs: ContextMenuItem[] = [
+    ...allProgramsApps(apps).map((app) => ({
+      label: app.name,
+      icon: app.icon,
+      onSelect: () => choose(() => openApp(app.id)),
+    })),
+    ...folders.map((folder, i) => ({
+      label: folderLabel(folder),
+      icon: 'folder' as const,
+      separatorBefore: i === 0,
+      onSelect: () => choose(() => openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder))),
+    })),
+  ];
+
   return (
-    <div className="start-menu" id={START_MENU_ID} ref={panel}>
-      <div className="start-menu__head">
-        <img
-          className="start-menu__picture"
-          src={iconUrl('user-picture')}
-          alt=""
-          width={40}
-          height={40}
-        />
-        <span className="start-menu__user">{USER_NAME}</span>
-      </div>
-      <div
-        role="menu"
-        aria-label="Start menu"
-        className="start-menu__menu"
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        <div className="start-menu__columns">
-          <div className="start-menu__left">
-            <div role="group" aria-label="Apps" className="start-menu__apps">
-              {apps.filter(isLauncher).map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  role="menuitem"
-                  className="xp-plain start-menu__app"
-                  onClick={() => {
-                    onClose();
-                    openApp(app.id);
-                  }}
-                >
-                  <img src={iconUrl(app.icon, 32)} alt="" width={32} height={32} />
-                  <span>{app.name}</span>
-                </button>
-              ))}
-            </div>
-            {folders.length > 0 && (
-              <div role="group" aria-labelledby="start-menu-projects">
-                <div id="start-menu-projects" className="start-menu__heading">
-                  Projects
-                </div>
-                {folders.map((folder) => (
+    <div ref={layer} className="start-menu-layer">
+      <div className="start-menu" id={START_MENU_ID} ref={panel}>
+        <div className="start-menu__head">
+          <img
+            className="start-menu__picture"
+            src={iconUrl('user-picture')}
+            alt=""
+            width={48}
+            height={48}
+          />
+          <span className="start-menu__user">{USER_NAME}</span>
+        </div>
+        <div
+          role="menu"
+          aria-label="Start menu"
+          className="start-menu__menu"
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
+          onPointerOver={(e) => {
+            // Any other item under the pointer closes All Programs (after the delay).
+            const item = (e.target as Element).closest('[role="menuitem"]');
+            if (item && item !== allButton.current) later(false);
+          }}
+        >
+          <div className="start-menu__columns">
+            <div className="start-menu__left">
+              <div role="group" aria-label="Apps" className="start-menu__apps">
+                {apps.filter(isLauncher).map((app) => (
                   <button
-                    key={folder.key}
+                    key={app.id}
                     type="button"
                     role="menuitem"
-                    className="xp-plain start-menu__project"
-                    title={folder.path || undefined}
-                    onClick={() => {
-                      onClose();
-                      openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder));
-                    }}
+                    className="xp-plain start-menu__app"
+                    onClick={() => choose(() => openApp(app.id))}
                   >
-                    <img src={iconUrl('folder', 16)} alt="" width={16} height={16} />
-                    <span className="start-menu__project-name">{folder.name}</span>
-                    {folder.sameName && folder.path && (
-                      <>
-                        {' '}
-                        <span className="start-menu__path">{folder.path}</span>
-                      </>
-                    )}
+                    <img src={iconUrl(app.icon, 32)} alt="" width={32} height={32} />
+                    <span>{app.name}</span>
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-          <div role="group" aria-label="Places" className="start-menu__places">
-            {PLACES.map((place) => {
-              const ready = !place.later && apps.some((a) => a.id === place.appId);
-              return (
+              {folders.length > 0 && (
+                <div role="group" aria-label="Projects" className="start-menu__projects">
+                  {folders.slice(0, START_PROJECTS_MAX).map((folder) => (
+                    <button
+                      key={folder.key}
+                      type="button"
+                      role="menuitem"
+                      className="xp-plain start-menu__project"
+                      title={folder.path || undefined}
+                      onClick={() =>
+                        choose(() => openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder)))
+                      }
+                    >
+                      <img src={iconUrl('folder', 32)} alt="" width={32} height={32} />
+                      <span className="start-menu__project-name">{folder.name}</span>
+                      {folder.sameName && folder.path && (
+                        <>
+                          {' '}
+                          <span className="start-menu__path">{folder.path}</span>
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="start-menu__all-wrap">
                 <button
-                  key={place.appId}
+                  ref={allButton}
                   type="button"
                   role="menuitem"
-                  aria-disabled={!ready}
-                  className="xp-plain start-menu__place"
-                  onClick={() => {
-                    if (!ready) return;
-                    onClose();
-                    openApp(place.appId);
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={all !== null}
+                  aria-controls={all ? ALL_PROGRAMS_ID : undefined}
+                  className={`xp-plain start-menu__all${all ? ' start-menu__all--open' : ''}`}
+                  onPointerEnter={() => later(true)}
+                  onClick={(e) => openAll(e.detail === 0)}
                 >
-                  <img src={iconUrl(place.icon, 16)} alt="" width={16} height={16} />
-                  <span>{place.name}</span>
-                  {place.later && (
-                    <>
-                      {' '}
-                      <span className="start-menu__later">later</span>
-                    </>
-                  )}
+                  <span>All Programs</span>
+                  <span className="start-menu__all-arrow" aria-hidden="true" />
                 </button>
-              );
-            })}
+              </div>
+            </div>
+            <div role="group" aria-label="Places" className="start-menu__places">
+              {PLACES.map((place) => {
+                const ready = apps.some((a) => a.id === place.appId);
+                return (
+                  <div key={place.appId}>
+                    {place.separatorBefore && <div role="separator" className="start-menu__sep" />}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-disabled={!ready}
+                      className="xp-plain start-menu__place"
+                      onClick={() => {
+                        if (ready) choose(() => openApp(place.appId));
+                      }}
+                    >
+                      <img src={iconUrl(place.icon, 32)} alt="" width={24} height={24} />
+                      <span>{place.name}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div role="group" aria-label="Session" className="start-menu__foot">
+            <button
+              type="button"
+              role="menuitem"
+              className="xp-plain start-menu__off"
+              onClick={onLogOff}
+            >
+              <img src={iconUrl('log-off')} alt="" width={22} height={22} />
+              Log Off
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="xp-plain start-menu__off"
+              onClick={onTurnOff}
+            >
+              <img src={iconUrl('power')} alt="" width={22} height={22} />
+              Turn Off Computer
+            </button>
           </div>
         </div>
-        <div role="group" aria-label="Session" className="start-menu__foot">
-          <button
-            type="button"
-            role="menuitem"
-            className="xp-plain start-menu__off"
-            onClick={onLogOff}
-          >
-            <img src={iconUrl('log-off')} alt="" width={22} height={22} />
-            Log off
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="xp-plain start-menu__off"
-            onClick={onTurnOff}
-          >
-            <img src={iconUrl('power')} alt="" width={22} height={22} />
-            Turn off
-          </button>
-        </div>
       </div>
+      {all && (
+        // Keys are handled by the menu itself (MenuList: ← / Esc back to All Programs).
+        <div
+          className="start-menu__flyout"
+          style={
+            flyoutAt ? { left: flyoutAt.left, bottom: flyoutAt.bottom } : { visibility: 'hidden' }
+          }
+          onPointerEnter={() => window.clearTimeout(timer.current)}
+        >
+          <MenuList
+            id={ALL_PROGRAMS_ID}
+            label="All Programs"
+            items={programs}
+            menuRef={flyout}
+            className="desktop-menu start-menu__programs"
+            onBack={closeAll}
+          />
+        </div>
+      )}
     </div>
   );
 }

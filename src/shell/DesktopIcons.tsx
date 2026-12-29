@@ -1,31 +1,53 @@
-import { useState } from 'react';
+import { homeDir } from '@tauri-apps/api/path';
+import { useState, type KeyboardEvent } from 'react';
+import { openChatWindow } from '../apps/chat/openChatWindow';
 import { MY_COMPUTER_APP } from '../apps/MyComputer';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
+import { acpAgent } from '../hermes/acp';
+import { hermes, THIS_MAC } from '../hermes/bridge';
+import { useShowError } from '../hermes/errorContext';
 import { useProjects } from '../hermes/projectsContext';
 import { iconUrl, type IconName } from '../icons';
 import { useWindowManager } from '../wm/context';
 import { ContextMenu } from './ContextMenu';
+import { byName, desktopMenuItems, newMenuItems, type NewAgents } from './desktopMenu';
 
 interface Icon {
   id: string;
   label: string;
   /** Second line under the label (a same-name project's folder path). */
   detail?: string;
+  /** A project folder's full path: the icon's tooltip (the detail line may show only its end). */
+  path?: string;
   icon: IconName;
   open: () => void;
 }
 
+interface MenuState {
+  x: number;
+  y: number;
+  /** Shift+F10 / the menu key: first item highlighted. A right-click highlights nothing. */
+  byKey: boolean;
+}
+
+const MY_COMPUTER_ICON = `app:${MY_COMPUTER_APP}`;
+
 /**
  * One icon per registered app, then one folder per Hermes project (#21 snapshot, as is).
  * Click (or keyboard focus) selects, double-click or Enter opens. Clicking the empty desktop
- * clears the selection; right-clicking it offers Refresh (reads Hermes's projects again).
+ * clears the selection (and focuses the desktop, so Shift+F10 opens its menu). Right-click:
+ * Arrange Icons By ▸ Name, Refresh (reads Hermes's projects again), New ▸ Chat with … (#66).
  */
 export function DesktopIcons() {
   const { apps, openApp } = useWindowManager();
   const { snapshot, refresh } = useProjects();
+  const showError = useShowError();
   const [selected, setSelected] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [agents, setAgents] = useState<NewAgents>(null);
+  const [sorted, setSorted] = useState(false);
+  const [area, setArea] = useState<HTMLDivElement | null>(null);
 
   const myComputer = apps.find((app) => app.id === MY_COMPUTER_APP);
   const icons: Icon[] = [
@@ -33,7 +55,7 @@ export function DesktopIcons() {
     ...(myComputer
       ? [
           {
-            id: `app:${myComputer.id}`,
+            id: MY_COMPUTER_ICON,
             label: myComputer.name,
             icon: myComputer.icon,
             open: () => openApp(myComputer.id),
@@ -50,14 +72,62 @@ export function DesktopIcons() {
       id: `folder:${folder.key}`,
       label: folder.name,
       detail: folder.sameName ? (folder.path ?? undefined) : undefined,
+      path: folder.path || undefined,
       icon: 'folder' as const,
       open: () => openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder)),
     })),
   ];
+  const shown = sorted ? byName(icons, MY_COMPUTER_ICON) : icons;
+
+  /** The agents for New ▸, asked each time the menu opens (every profile). */
+  function openMenu(at: MenuState) {
+    setMenu(at);
+    setAgents(null);
+    hermes.profileList(THIS_MAC).then(
+      (profiles) => setAgents(profiles.map((p) => p.name)),
+      (e: unknown) => {
+        setAgents('failed');
+        showError(e);
+      },
+    );
+  }
+
+  /** ACP `session/new` in the home folder (Hermes's "No project"), then the chat's window. */
+  async function chatWith(profile: string) {
+    try {
+      const cwd = await homeDir();
+      const id = await acpAgent(THIS_MAC, profile).newSession(cwd);
+      openChatWindow(openApp, {
+        profile,
+        sessionId: id,
+        title: 'New chat',
+        cwd,
+        place: 'No project',
+        fresh: true,
+      });
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.target !== e.currentTarget) return;
+    if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+      e.preventDefault();
+      openMenu({ x: 8, y: 8, byKey: true });
+    }
+  }
+
+  const close = () => setMenu(null);
 
   return (
+    // The desktop itself is focusable (tabIndex -1) only so Shift+F10 reaches it after a click.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
+      ref={setArea}
       className="desktop-area"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) setSelected(null);
       }}
@@ -65,15 +135,16 @@ export function DesktopIcons() {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
         const box = e.currentTarget.getBoundingClientRect();
-        setMenu({ x: e.clientX - box.left, y: e.clientY - box.top });
+        openMenu({ x: e.clientX - box.left, y: e.clientY - box.top, byKey: false });
       }}
     >
       <ul className="desktop-icons" aria-label="Desktop">
-        {icons.map((item) => (
+        {shown.map((item) => (
           <li key={item.id}>
             <button
               type="button"
               className={`xp-plain desktop-icon${selected === item.id ? ' desktop-icon--selected' : ''}`}
+              title={item.path}
               onClick={() => setSelected(item.id)}
               onFocus={() => setSelected(item.id)}
               onDoubleClick={item.open}
@@ -91,12 +162,16 @@ export function DesktopIcons() {
                 width={32}
                 height={32}
               />
-              <span className="desktop-icon__label">
-                {item.label}
+              <span
+                className={`desktop-icon__label${item.detail ? ' desktop-icon__label--detail' : ''}`}
+              >
+                <span className="desktop-icon__name">{item.label}</span>
                 {item.detail && (
                   <>
                     {' '}
-                    <span className="desktop-icon__detail">{item.detail}</span>
+                    <span className="desktop-icon__detail">
+                      <bdi dir="ltr">{item.detail}</bdi>
+                    </span>
                   </>
                 )}
               </span>
@@ -108,16 +183,27 @@ export function DesktopIcons() {
         <ContextMenu
           label="Desktop"
           at={menu}
-          onClose={() => setMenu(null)}
-          items={[
-            {
-              label: 'Refresh',
-              onSelect: () => {
-                setMenu(null);
-                void refresh();
-              },
+          focusFirst={menu.byKey}
+          className={menu.byKey ? 'desktop-menu--key' : undefined}
+          onClose={close}
+          returnFocus={menu.byKey ? area : null}
+          items={desktopMenuItems({
+            arrangeByName: () => {
+              close();
+              setSorted(true);
             },
-          ]}
+            refresh: () => {
+              close();
+              void refresh();
+            },
+            newItems: newMenuItems({
+              agents,
+              chatWith: (profile) => {
+                close();
+                void chatWith(profile);
+              },
+            }),
+          })}
         />
       )}
     </div>
