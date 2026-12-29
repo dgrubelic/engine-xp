@@ -36,6 +36,8 @@ export type HermesFailure =
   | { kind: 'timeout'; command: string; seconds: number; stderr: string }
   | { kind: 'exit'; command: string; code: number | null; stdout: string; stderr: string }
   | { kind: 'parse'; command: string; message: string; output: string }
+  /** A live chat call failed: Hermes's own JSON-RPC error (`output`), or `hermes acp` went away. */
+  | { kind: 'acp'; command: string; message: string; output: string }
   | { kind: 'no_desktop'; message: string };
 
 /** Every bridge call rejects with this; `failure` holds the details for the error dialog. */
@@ -50,7 +52,7 @@ export class HermesError extends Error {
 }
 
 /** Calls a Rust command; any rejection comes out as a `HermesError`. */
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauri()) {
     throw new HermesError({
       kind: 'no_desktop',

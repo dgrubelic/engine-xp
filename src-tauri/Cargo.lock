@@ -672,6 +672,7 @@ name = "engine-xp"
 version = "0.0.0"
 dependencies = [
  "hermes-bridge",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

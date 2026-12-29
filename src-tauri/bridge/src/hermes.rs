@@ -1,14 +1,15 @@
 //! Finding and running the `hermes` executable.
 //!
-//! [`spawn_hermes`] is the ONE way the app runs Hermes. The only other process this crate
-//! starts is the login-shell probe in [`find_hermes`] (a fixed command, no user input), and
-//! both go through the same private [`run_process`], so there is a single spawn site.
+//! [`spawn_hermes`] (one-shot calls) and [`start_hermes`] (long-running `hermes acp`) are the
+//! ONLY ways the app runs Hermes. The only other process this crate starts is the login-shell
+//! probe in [`find_hermes`] (a fixed command, no user input). All three go through the same
+//! private [`spawn_child`], so there is a single spawn site.
 
 use serde::Serialize;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -71,6 +72,13 @@ pub enum HermesError {
         message: String,
         output: String,
     },
+    /// A live chat call (`hermes acp`) failed: Hermes answered with a JSON-RPC error (its
+    /// message as is, the whole error object in `output`), or the process went away.
+    Acp {
+        command: String,
+        message: String,
+        output: String,
+    },
 }
 
 impl std::fmt::Display for HermesError {
@@ -91,6 +99,9 @@ impl std::fmt::Display for HermesError {
                 None => write!(f, "{command} was stopped by a signal: {stderr}"),
             },
             Self::Parse {
+                command, message, ..
+            }
+            | Self::Acp {
                 command, message, ..
             } => write!(f, "{command}: {message}"),
         }
@@ -124,16 +135,31 @@ pub fn spawn_hermes(
     }
 }
 
-/// The single process spawn of the crate: argv array, no stdin, piped output, hard timeout.
-fn run_process(
-    program: &Path,
-    args: &[&str],
-    timeout: Duration,
-) -> Result<(std::process::ExitStatus, Output), HermesError> {
-    let command = display_command(program, args);
+/// A long-running `hermes <args>` with its stdin and stdout as pipes (e.g. `hermes acp`).
+/// No timeout: the caller owns the process and ends it (see `acp`). stderr is piped too.
+pub struct LiveProcess {
+    pub child: Child,
+    /// `hermes acp` style text for messages.
+    pub command: String,
+}
+
+/// Start `hermes <args>` and leave it running, with stdin, stdout and stderr piped. Same rules
+/// as [`spawn_hermes`] (argv array, `HERMES_*` dropped), same single spawn site; only the
+/// waiting differs: none here. Ending it is the caller's job (`acp` closes stdin, then kills).
+pub fn start_hermes(hermes: &Path, args: &[&str]) -> Result<LiveProcess, HermesError> {
+    let child = spawn_child(hermes, args, Stdio::piped())?;
+    Ok(LiveProcess {
+        child,
+        command: display_command(hermes, args),
+    })
+}
+
+/// The single process spawn of the crate: argv array, piped output, `HERMES_*` dropped,
+/// `NO_COLOR` set. `stdin` is null for one-shot calls and a pipe for live ones.
+fn spawn_child(program: &Path, args: &[&str], stdin: Stdio) -> Result<Child, HermesError> {
     let mut cmd = Command::new(program);
     cmd.args(args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("NO_COLOR", "1");
@@ -145,20 +171,30 @@ fn run_process(
     // "Text file busy" (ETXTBSY) means the file is still open for writing somewhere, e.g.
     // Hermes updating itself or, in tests, a script written a moment ago: retry briefly.
     let mut tries = 0;
-    let mut child = loop {
+    loop {
         match cmd.spawn() {
             Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 10 => {
                 tries += 1;
                 thread::sleep(Duration::from_millis(50));
             }
             other => {
-                break other.map_err(|e| HermesError::Spawn {
-                    command: command.clone(),
+                return other.map_err(|e| HermesError::Spawn {
+                    command: display_command(program, args),
                     message: e.to_string(),
-                })?
+                })
             }
         }
-    };
+    }
+}
+
+/// A one-shot call: no stdin, piped output, hard timeout.
+fn run_process(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(std::process::ExitStatus, Output), HermesError> {
+    let command = display_command(program, args);
+    let mut child = spawn_child(program, args, Stdio::null())?;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
 

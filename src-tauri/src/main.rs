@@ -1,16 +1,20 @@
 //! Engine XP desktop app: a Tauri window around the React desktop (`../dist`, or the Vite dev
 //! server in `npm run tauri dev`). The commands below are thin wrappers over `hermes-bridge`;
-//! every Hermes call ends in its one `spawn_hermes`. Each command names a connection (v1: only
-//! "this-mac"). Blocking work runs off the main thread.
+//! every Hermes call ends in its one spawn site (`spawn_hermes`, or `start_hermes` for the live
+//! chat's `hermes acp`). Each command names a connection (v1: only "this-mac"). Blocking work
+//! runs off the main thread. Live chat events go out as the Tauri event `acp`.
 
+use hermes_bridge::acp::{self, AcpAgent};
 use hermes_bridge::calls;
 use hermes_bridge::connections::{ConnectionInfo, Connections};
 use hermes_bridge::hermes::HermesError;
 use hermes_bridge::profiles::Profile;
+use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use tauri::{Manager, State};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 type Shared = Arc<Connections>;
 
@@ -101,12 +105,217 @@ async fn hermes_resume(
     with_hermes(&connections, connection_id, |_, _, h| calls::resume(&h)).await
 }
 
+// ---- Live chat (ACP, #17): one `hermes -p <profile> acp` per open agent ------------------
+
+/// The Tauri event every ACP event goes out on (`AcpPayload`).
+const ACP_EVENT: &str = "acp";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AcpPayload {
+    connection_id: String,
+    profile: String,
+    event: acp::Event,
+}
+
+/// Open agents, keyed by (connection, profile). Started on first use, stopped by `acp_close`
+/// or when the app quits.
+#[derive(Default)]
+struct Agents(Mutex<HashMap<(String, String), Arc<AcpAgent>>>);
+
+impl Agents {
+    fn get(
+        &self,
+        app: &AppHandle,
+        connections: &Connections,
+        connection_id: &str,
+        profile: &str,
+    ) -> Result<Arc<AcpAgent>, HermesError> {
+        let key = (connection_id.to_string(), profile.to_string());
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(agent) = map.get(&key) {
+            return Ok(agent.clone());
+        }
+        let hermes = connections.hermes_path(connection_id)?;
+        let (app, c, p) = (app.clone(), key.0.clone(), key.1.clone());
+        let agent = Arc::new(AcpAgent::new(hermes, profile, move |event| {
+            let _ = app.emit(
+                ACP_EVENT,
+                AcpPayload {
+                    connection_id: c.clone(),
+                    profile: p.clone(),
+                    event,
+                },
+            );
+        })?);
+        map.insert(key, agent.clone());
+        Ok(agent)
+    }
+
+    fn remove(&self, connection_id: &str, profile: &str) -> Option<Arc<AcpAgent>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(connection_id.to_string(), profile.to_string()))
+    }
+
+    /// App quit: end every acp process (in parallel; each takes well under a second).
+    fn stop_all(&self) {
+        let agents: Vec<_> = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .map(|(_, a)| a)
+            .collect();
+        let threads: Vec<_> = agents
+            .into_iter()
+            .map(|a| std::thread::spawn(move || a.stop()))
+            .collect();
+        for t in threads {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Runs `f` with the agent for (connection, profile) on a blocking thread (prompts block until
+/// the turn ends).
+async fn with_agent<T: Send + 'static>(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    f: impl FnOnce(&AcpAgent) -> Result<T, HermesError> + Send + 'static,
+) -> Result<T, HermesError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let connections = app.state::<Shared>();
+        let agent = app
+            .state::<Arc<Agents>>()
+            .get(&app, &connections, &connection_id, &profile)?;
+        f(&agent)
+    })
+    .await
+    .map_err(|e| HermesError::Spawn {
+        command: "hermes acp".into(),
+        message: e.to_string(),
+    })?
+}
+
+/// Start the agent's `hermes acp` if needed; Hermes's `initialize` answer.
+#[tauri::command]
+async fn acp_open(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+) -> Result<Value, HermesError> {
+    with_agent(app, connection_id, profile, |a| a.open()).await
+}
+
+#[tauri::command]
+async fn acp_new_session(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    cwd: String,
+) -> Result<String, HermesError> {
+    with_agent(app, connection_id, profile, move |a| a.new_session(&cwd)).await
+}
+
+/// One page of `session/list`; pass Hermes's `nextCursor` back as `cursor` for the next.
+#[tauri::command]
+async fn acp_list_sessions(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    cwd: Option<String>,
+    cursor: Option<String>,
+) -> Result<Value, HermesError> {
+    with_agent(app, connection_id, profile, move |a| {
+        a.list_sessions(cwd.as_deref(), cursor.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn acp_load_session(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+    cwd: String,
+) -> Result<Value, HermesError> {
+    with_agent(app, connection_id, profile, move |a| {
+        a.load_session(&session_id, &cwd)
+    })
+    .await
+}
+
+/// Resolves when the turn ends (`stopReason`); the reply streams meanwhile as `acp` events.
+#[tauri::command]
+async fn acp_prompt(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+    text: String,
+) -> Result<Value, HermesError> {
+    with_agent(app, connection_id, profile, move |a| {
+        a.prompt(&session_id, &text)
+    })
+    .await
+}
+
+/// The user's Stop on a chat.
+#[tauri::command]
+async fn acp_cancel(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+) -> Result<(), HermesError> {
+    with_agent(app, connection_id, profile, move |a| a.cancel(&session_id)).await
+}
+
+/// Only ever from the user's click on an approval card.
+#[tauri::command]
+async fn acp_answer_permission(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    generation: u64,
+    request_id: Value,
+    option_id: String,
+) -> Result<(), HermesError> {
+    with_agent(app, connection_id, profile, move |a| {
+        a.answer_permission(generation, &request_id, &option_id)
+    })
+    .await
+}
+
+/// End the agent's `hermes acp` (e.g. its last chat window closed).
+#[tauri::command]
+async fn acp_close(
+    agents: State<'_, Arc<Agents>>,
+    connection_id: String,
+    profile: String,
+) -> Result<(), HermesError> {
+    if let Some(agent) = agents.remove(&connection_id, &profile) {
+        tauri::async_runtime::spawn_blocking(move || agent.stop())
+            .await
+            .map_err(|e| HermesError::Spawn {
+                command: "hermes acp".into(),
+                message: e.to_string(),
+            })?;
+    }
+    Ok(())
+}
+
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("connections.json");
             let connections = Connections::load(file)?;
             app.manage::<Shared>(Arc::new(connections));
+            app.manage(Arc::new(Agents::default()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -116,8 +325,23 @@ fn main() {
             profile_list,
             kanban_list,
             hermes_pause,
-            hermes_resume
+            hermes_resume,
+            acp_open,
+            acp_new_session,
+            acp_list_sessions,
+            acp_load_session,
+            acp_prompt,
+            acp_cancel,
+            acp_answer_permission,
+            acp_close
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Engine XP");
+        .build(tauri::generate_context!())
+        .expect("error while building Engine XP");
+    app.run(|app, event| {
+        // Quit: no `hermes acp` stays behind (a hard crash closes their stdin, which ends them
+        // the same way).
+        if let RunEvent::Exit = event {
+            app.state::<Arc<Agents>>().stop_all();
+        }
+    });
 }
