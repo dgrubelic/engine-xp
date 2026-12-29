@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { iconUrl, type IconName } from '../../icons';
 import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
+import { isDeleteKey } from '../deleteChat/deleteChatContext';
 import { useDropMenu, useToggleGuard } from './dropMenu';
 import { navKey, type NavKey } from './navigation';
 import { Grip } from './Toolbar';
@@ -367,6 +368,12 @@ export interface DetailsRow {
   folder?: boolean;
   /** Double-click or Enter. */
   open: () => void;
+  /** Right-click, Shift+F10 or the context-menu key: this row's menu (chats, #131); `el` is the
+   * row element (a dialog opened from the menu returns focus there). */
+  menu?: (el: HTMLElement) => ContextMenuItem[];
+  /** The Delete key on the row (chats: Confirm Chat Delete, #131). A row with it is a chat row
+   * (`data-chat-row`): after a delete, focus moves to its neighbour. */
+  onDelete?: (el: HTMLElement) => void;
 }
 
 export interface DetailsGroup {
@@ -407,7 +414,20 @@ export function DetailsView({
   view = 'details',
 }: DetailsProps) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
+  const closeRowMenu = useCallback(() => setRowMenu(null), []);
   const rows = groups.reduce((n, g) => n + g.rows.length, 0);
+
+  /** A row's menu at the pointer, or under the row (keyboard), inside `.explorer`. */
+  function openRowMenu(row: DetailsRow, el: HTMLElement, point?: { x: number; y: number }) {
+    const box = el.closest('.explorer')?.getBoundingClientRect();
+    if (!box || !row.menu) return;
+    const rect = el.getBoundingClientRect();
+    const x = (point?.x ?? rect.left + 24) - box.left;
+    const y = (point?.y ?? rect.bottom) - box.top;
+    setRowMenu({ label: row.name, items: row.menu(el), at: { x, y }, el });
+  }
+
   const details = view === 'details';
   return (
     <div className={`explorer__details explorer__details--${view}`}>
@@ -447,15 +467,37 @@ export function DetailsView({
                     type="button"
                     className={cls.trim()}
                     data-row-key={row.key}
+                    data-chat-row={row.onDelete ? '' : undefined}
                     data-tip={row.title ?? row.name}
                     {...described(row.title)}
                     onClick={select}
                     onFocus={select}
                     onDoubleClick={row.open}
+                    onContextMenu={(e) => {
+                      if (!row.menu) return;
+                      e.preventDefault();
+                      select();
+                      // A context menu from the keyboard has no pointer position.
+                      const fromKeys = e.clientX === 0 && e.clientY === 0;
+                      openRowMenu(
+                        row,
+                        e.currentTarget,
+                        fromKeys ? undefined : { x: e.clientX, y: e.clientY },
+                      );
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         row.open();
+                      } else if (row.onDelete && isDeleteKey(e)) {
+                        e.preventDefault();
+                        row.onDelete(e.currentTarget);
+                      } else if (
+                        row.menu &&
+                        (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))
+                      ) {
+                        e.preventDefault();
+                        openRowMenu(row, e.currentTarget);
                       }
                     }}
                   >
@@ -497,6 +539,22 @@ export function DetailsView({
           </section>
         );
       })}
+      {rowMenu && (
+        <ContextMenu
+          label={rowMenu.label}
+          at={rowMenu.at}
+          returnFocus={rowMenu.el}
+          items={closingFirst(rowMenu.items, closeRowMenu)}
+          onClose={closeRowMenu}
+        />
+      )}
     </div>
   );
+}
+
+interface RowMenu {
+  label: string;
+  items: ContextMenuItem[];
+  at: { x: number; y: number };
+  el: HTMLElement;
 }

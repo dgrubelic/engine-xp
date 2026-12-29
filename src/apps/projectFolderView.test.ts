@@ -22,6 +22,7 @@ const chat = (profile: string, id: string, folder: string | null): Chat => ({
   lastActive: null,
   startedAt: null,
   pinned: false,
+  compressed: false,
   projectId: folder ? 'p' : null,
   folder,
 });

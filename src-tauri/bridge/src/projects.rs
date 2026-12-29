@@ -88,6 +88,10 @@ pub struct Chat {
     pub started_at: Option<f64>,
     /// Hermes's pin (`sessions pin`, the Desktop's "Pinned" section).
     pub pinned: bool,
+    /// Compressed by Hermes into more than one session row (a compression chain, see
+    /// [`project_compression_tips`]). Hermes 1.1.0's CLI `sessions delete` removes one row of
+    /// such a chain only, so Chats refuses to delete it (#131).
+    pub compressed: bool,
     /// The project it is in (id in its own profile); `None` = Hermes's "No project".
     pub project_id: Option<String>,
     /// The desktop folder it shows in ([`Folder::key`]); `None` = My Computer.
@@ -303,6 +307,10 @@ pub struct Row {
     pub end_reason: Option<String>,
     #[serde(default)]
     pub created_source: Option<String>,
+    /// Not in the export: set by [`project_compression_tips`] when the chat has more than one
+    /// segment.
+    #[serde(skip)]
+    pub compressed: bool,
 }
 
 /// What Hermes 1.1.0 prints instead of JSON lines when a profile has no chats (exit 0).
@@ -368,6 +376,7 @@ pub fn project_compression_tips(rows: Vec<Row>) -> Vec<Row> {
                 row.last_active = tip.last_active;
                 row.cwd = tip.cwd.clone();
                 row.git_repo_root = tip.git_repo_root.clone();
+                row.compressed = true;
             }
         }
         out.push(row);
@@ -684,6 +693,7 @@ pub fn build(
                 last_active: row.last_active,
                 started_at: row.started_at,
                 pinned: truthy(&row.pinned),
+                compressed: row.compressed,
             }
         })
         .collect();
@@ -1486,6 +1496,12 @@ bare                     Bare  [0 folder(s)]\n  spaced-x                 Spaced 
         let rows = read_export(&mut text.as_bytes()).unwrap();
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["root1", "branch1", "plain1"], "segments stay hidden");
+        let compressed: Vec<_> = rows.iter().map(|r| r.compressed).collect();
+        assert_eq!(
+            compressed,
+            [true, false, false],
+            "only the chain is compressed"
+        );
         let r = &rows[0];
         assert_eq!(
             r.last_active,
@@ -1520,6 +1536,7 @@ bare                     Bare  [0 folder(s)]\n  spaced-x                 Spaced 
             vec![],
         );
         assert_eq!(s.chats[0].id, "r");
+        assert!(s.chats[0].compressed, "carried onto the Chat (#131)");
         assert_eq!(s.chats[0].folder.as_deref(), Some("/w/site"));
     }
 }

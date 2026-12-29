@@ -1,5 +1,6 @@
 import {
   memo,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -15,9 +16,12 @@ import type { HermesJson } from '../../hermes/acp';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { toErrorText } from '../../hermes/errorText';
+import type { Chat } from '../../hermes/projects';
+import { ProjectsContext } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import { RESTORED_PARAM } from '../../wm/desktopLayout';
+import { useDeleteChat } from '../deleteChat/deleteChatContext';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
@@ -55,6 +59,33 @@ export function ChatWindow({ windowId, params }: AppProps) {
     [profile, sessionId],
   );
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
+  const askDelete = useDeleteChat();
+  const projects = useContext(ProjectsContext);
+
+  /** This chat as the lists know it (title, pin), or as the window shows it when no list has
+   * it yet (a new chat before the next refresh). */
+  function thisChat(): Chat {
+    const listed = projects
+      ?.getState()
+      .snapshot?.chats.find((c) => c.profile === profile && c.id === sessionId);
+    if (listed) return listed;
+    const title = status.title ?? state.windows.find((w) => w.id === windowId)?.title ?? null;
+    return {
+      profile,
+      id: sessionId,
+      title,
+      source: params.source ?? null,
+      cwd,
+      gitRepoRoot: null,
+      lastActive: null,
+      startedAt: null,
+      pinned: false,
+      // Not listed yet = a new chat started here: one segment.
+      compressed: false,
+      projectId: null,
+      folder: null,
+    };
+  }
 
   useEffect(() => {
     session.setOnError(showError);
@@ -123,12 +154,22 @@ export function ChatWindow({ windowId, params }: AppProps) {
         pressActivates.current = !inFront;
       }}
     >
-      {/* Messenger's menu bar (G-3, #65): File › Close, Actions › Stop reply. */}
+      {/* Messenger's menu bar (G-3, #65): File › Delete / Close, Actions › Stop reply. */}
       <MenuBar
         menus={[
           {
             label: 'File',
-            items: [{ label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) }],
+            items: [
+              // XP Explorer's File menu: Delete, a line, Close (#131). Asks first, always.
+              ...(askDelete
+                ? [{ label: 'Delete', onSelect: () => askDelete(thisChat(), input.current) }]
+                : []),
+              {
+                label: 'Close',
+                separatorBefore: askDelete !== null,
+                onSelect: () => dispatch({ type: 'close', id: windowId }),
+              },
+            ],
           },
           {
             label: 'Actions',

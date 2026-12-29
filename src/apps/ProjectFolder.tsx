@@ -64,6 +64,7 @@ import {
 } from './projectFolderView';
 import { newProjectItems, useNewProject, withSeparator } from './newProject/newProjectContext';
 import type { AppProps } from './types';
+import { useDeleteChat } from './deleteChat/deleteChatContext';
 
 const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
 
@@ -92,6 +93,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   const { snapshot, status, refresh } = useProjects();
   const showError = useShowError();
   const { openApp, dispatch } = useWindowManager();
+  const askDelete = useDeleteChat();
   const places = usePlaces();
   const version = useHermesVersion(THIS_MAC);
   const [place, setPlace] = useState<Place>(null);
@@ -370,7 +372,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   ];
 
   const top: DetailsGroup[] = [
-    ...agentChatGroups(groups, openChat),
+    ...agentChatGroups(groups, openChat, askDelete),
     {
       key: 'files',
       title: 'Files in this project',

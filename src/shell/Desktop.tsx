@@ -1,5 +1,6 @@
 import { useRef, useSyncExternalStore } from 'react';
 import { ClippyAgent } from '../apps/clippy/ClippyAgent';
+import { DeleteChatProvider } from '../apps/deleteChat/DeleteChatProvider';
 import { NewProjectProvider } from '../apps/newProject/NewProjectProvider';
 import { apps } from '../apps/registry';
 import { ErrorDialogProvider } from '../hermes/ErrorDialog';
@@ -38,24 +39,26 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
       <ErrorDialogProvider>
         <ProjectsProvider>
           <NewProjectProvider>
-            {/* The open windows are saved and come back on the next start (#82). */}
-            <WindowManager apps={apps} persist>
-              <DesktopIcons />
-              <ClippyAgent />
-              <Taskbar
-                startOpen={startOpen}
-                startButtonRef={startButtonRef}
-                onToggleStart={onToggleStart}
-              />
-              {startOpen && (
-                <StartMenu
+            <DeleteChatProvider>
+              {/* The open windows are saved and come back on the next start (#82). */}
+              <WindowManager apps={apps} persist>
+                <DesktopIcons />
+                <ClippyAgent />
+                <Taskbar
+                  startOpen={startOpen}
                   startButtonRef={startButtonRef}
-                  onClose={onCloseStart}
-                  onLogOff={onLogOff}
-                  onTurnOff={onTurnOff}
+                  onToggleStart={onToggleStart}
                 />
-              )}
-            </WindowManager>
+                {startOpen && (
+                  <StartMenu
+                    startButtonRef={startButtonRef}
+                    onClose={onCloseStart}
+                    onLogOff={onLogOff}
+                    onTurnOff={onTurnOff}
+                  />
+                )}
+              </WindowManager>
+            </DeleteChatProvider>
           </NewProjectProvider>
         </ProjectsProvider>
       </ErrorDialogProvider>

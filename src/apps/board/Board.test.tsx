@@ -61,6 +61,7 @@ const SNAPSHOT: ProjectsSnapshot = {
       pinned: false,
       projectId: null,
       folder: '/w/site',
+      compressed: false,
     },
   ],
   errors: [],

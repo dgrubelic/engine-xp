@@ -30,7 +30,13 @@ export function chatGroups(snapshot: ProjectsSnapshot, folderKey: string | null)
 
 /** The details-view groups of `chatGroups`: one header per agent ("coder · 2 chats"), one row
  * per chat (Name, Agent, Last active, Started in). Shared by project folders and My Computer. */
-export function agentChatGroups(groups: AgentGroup[], open: (chat: Chat) => void): DetailsGroup[] {
+export function agentChatGroups(
+  groups: AgentGroup[],
+  open: (chat: Chat) => void,
+  /** Delete (#131): the row's menu gets Open + Delete and the Delete key works. Left out when
+   * there is no Delete (no menu at all, never a dead entry). */
+  askDelete?: ((chat: Chat, from?: HTMLElement | null) => void) | null,
+): DetailsGroup[] {
   return groups.map((g) => ({
     key: `agent-${g.profile}`,
     title: g.profile,
@@ -47,6 +53,16 @@ export function agentChatGroups(groups: AgentGroup[], open: (chat: Chat) => void
         dim: resume !== null,
         order: chat.lastActive,
         open: () => open(chat),
+        ...(askDelete
+          ? {
+              // XP's file menu: Open, then Delete after a line.
+              menu: (el: HTMLElement) => [
+                { label: 'Open', onSelect: () => open(chat) },
+                { label: 'Delete', separatorBefore: true, onSelect: () => askDelete(chat, el) },
+              ],
+              onDelete: (el: HTMLElement) => askDelete(chat, el),
+            }
+          : {}),
       };
     }),
   }));

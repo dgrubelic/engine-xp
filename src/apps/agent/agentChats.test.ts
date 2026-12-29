@@ -49,6 +49,7 @@ const chat = (
   lastActive: seq--,
   startedAt: 1,
   pinned: false,
+  compressed: false,
   projectId: folder ? 'p' : null,
   folder,
   ...extra,

@@ -317,6 +317,15 @@ pub fn session_pin(
     Ok(spawn_hermes(hermes, &checked(profile, &args)?, QUICK)?.stdout)
 }
 
+/// `hermes -p <profile> sessions delete --yes -- <id>`: permanent, only after the user's Yes in
+/// Confirm Chat Delete (#131). `--yes` skips Hermes's own y/N prompt (the dialog asked). Hermes
+/// refuses a busy chat itself and prints why on stdout with exit 1; that text comes back in
+/// `Exit.stdout`, unchanged. Returns what Hermes printed.
+pub fn session_delete(hermes: &Path, profile: &str, id: &str) -> Result<String, HermesError> {
+    let args = ["-p", profile, "sessions", "delete", "--yes", "--", id];
+    Ok(spawn_hermes(hermes, &checked(profile, &args)?, QUICK)?.stdout)
+}
+
 /// The args, if `profile` is a name Hermes accepts (it never reaches an argv otherwise).
 fn checked<'a>(profile: &str, args: &[&'a str]) -> Result<Vec<&'a str>, HermesError> {
     if valid_profile_name(profile) {
@@ -908,6 +917,36 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
              -p xptest sessions pin -- 20261229_1\n\
              -p xptest sessions unpin -- 20261229_1\n"
         );
+    }
+
+    #[test]
+    fn delete_passes_the_id_as_one_arg_after_yes_and_dashes() {
+        let h = one_arg_per_line("delete");
+        session_delete(&h, "xptest", "-20261229_1 x").unwrap();
+        assert_eq!(
+            argv(&h),
+            "-p\nxptest\nsessions\ndelete\n--yes\n--\n-20261229_1 x\n--end--\n"
+        );
+        // A name Hermes would not accept never reaches an argv.
+        let err = session_delete(&h, "../x", "20261229_1").unwrap_err();
+        assert!(matches!(err, HermesError::Spawn { .. }));
+        assert_eq!(argv(&h).matches("--end--").count(), 1);
+    }
+
+    #[test]
+    fn delete_refusal_comes_back_with_hermes_text() {
+        // Hermes 1.1.0 `_cmd_delete`: the refusal on stdout, exit 1.
+        let h = fake_hermes(
+            &tmp("delete-busy"),
+            "echo \"Cannot delete session 'abc': it has a queued or running turn. Wait for it to finish (or stop it), then retry.\"\nexit 1",
+        );
+        match session_delete(&h, "xptest", "abc").unwrap_err() {
+            HermesError::Exit { code, stdout, .. } => {
+                assert_eq!(code, Some(1));
+                assert!(stdout.starts_with("Cannot delete session 'abc': it has a queued"));
+            }
+            other => panic!("not an exit: {other:?}"),
+        }
     }
 
     /// A fake Hermes that writes each arg on its own line, ending each call with `--end--`.

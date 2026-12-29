@@ -303,6 +303,20 @@ async fn session_pin(
     .await
 }
 
+/// `sessions delete --yes` of one chat (#131); only after the user's Yes in Confirm Chat Delete.
+#[tauri::command]
+async fn session_delete(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::session_delete(&h, &profile, &session_id)
+    })
+    .await
+}
+
 /// `project create` for ONE agent (New Project, #61); only from the user's Create. The dialog
 /// calls it once per listed agent, in order. Returns what Hermes printed.
 #[tauri::command]
@@ -862,6 +876,7 @@ fn main() {
             open_path,
             session_rename,
             session_pin,
+            session_delete,
             project_create,
             pick_folder,
             profile_create,

@@ -47,6 +47,9 @@ export interface Chat {
   startedAt: number | null;
   /** Hermes's pin (`sessions pin`, the Desktop's "Pinned" section). */
   pinned: boolean;
+  /** Compressed by Hermes into more than one session row (a compression chain). Hermes's CLI
+   * `sessions delete` removes one row of such a chain only, so Chats does not delete it. */
+  compressed: boolean;
   /** Project id in the chat's own profile; null = Hermes's "No project". */
   projectId: string | null;
   /** `ProjectFolder.key` it shows in; null = My Computer. */
@@ -77,6 +80,11 @@ export const renameChat = (connectionId: string, chat: Chat, title: string) =>
 /** `hermes -p <profile> sessions pin|unpin`; only from the user's click. */
 export const pinChat = (connectionId: string, chat: Chat, pinned: boolean) =>
   call<string>('session_pin', { connectionId, profile: chat.profile, sessionId: chat.id, pinned });
+
+/** `hermes -p <profile> sessions delete --yes -- <id>`: permanent. Only from the Yes button of
+ * Confirm Chat Delete (#131, `DeleteChatProvider`). Hermes's text back. */
+export const deleteChat = (connectionId: string, chat: Chat) =>
+  call<string>('session_delete', { connectionId, profile: chat.profile, sessionId: chat.id });
 
 /** Chats in one desktop folder; `null` = the "No project" chats (My Computer). */
 export function chatsIn(snapshot: ProjectsSnapshot, folder: string | null): Chat[] {

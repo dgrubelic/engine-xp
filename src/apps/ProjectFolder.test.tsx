@@ -41,6 +41,7 @@ const chat = (profile: string, id: string, title: string, folder: string | null,
     lastActive: at,
     startedAt: at - 100,
     pinned: false,
+    compressed: false,
     projectId: folder ? 'p' : null,
     folder,
   }) satisfies Chat;

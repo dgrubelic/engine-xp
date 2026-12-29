@@ -140,6 +140,11 @@ async function drain(agent: string) {
   loadQueues.delete(agent);
 }
 
+/** `session/close` calls still running, per chat key (Delete waits for them, #131). */
+const closing = new Map<string, Promise<void>>();
+/** Callers of `chatEnded` waiting for a chat that is still open. */
+const endWaiters = new Map<string, (() => void)[]>();
+
 function stopChat(key: string) {
   const entry = open.get(key);
   if (!entry) return;
@@ -150,8 +155,49 @@ function stopChat(key: string) {
     entry.unsubscribe();
     updatePending();
     void entry.unlisten?.then((stop) => stop());
-    void entry.session.close();
+    // `close` reports its own failure (the chat's error line) and never rejects.
+    const done = entry.session.close().finally(() => {
+      if (closing.get(key) === done) closing.delete(key);
+    });
+    closing.set(key, done);
+    const waiters = endWaiters.get(key) ?? [];
+    endWaiters.delete(key);
+    for (const w of waiters) void done.then(w);
   }, 0);
+}
+
+/** What an open chat window is doing, for Delete (#131): `busy` = a turn is running (or being
+ * stopped) or an approval card waits; `idle` = open and quiet; `closed` = no window. */
+export type ChatActivity = 'closed' | 'idle' | 'busy';
+
+export function chatActivity(target: ChatTarget): ChatActivity {
+  const entry = open.get(keyOf(target));
+  if (!entry) return 'closed';
+  const s = entry.session.getStatus();
+  return s.replying > 0 || s.waiting > 0 || s.stopping ? 'busy' : 'idle';
+}
+
+/** Resolves once the chat has no window and its `session/close` has been answered (at once
+ * when it is not open). Rejects after `timeoutMs` if the chat is still open by then. */
+export function chatEnded(target: ChatTarget, timeoutMs = 5000): Promise<void> {
+  const key = keyOf(target);
+  if (!open.has(key)) return closing.get(key) ?? Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const list = endWaiters.get(key);
+      if (list)
+        endWaiters.set(
+          key,
+          list.filter((w) => w !== done),
+        );
+      reject(new Error('The chat window did not close.'));
+    }, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    endWaiters.set(key, [...(endWaiters.get(key) ?? []), done]);
+  });
 }
 
 // ---- open approvals ----

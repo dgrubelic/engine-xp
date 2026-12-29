@@ -41,6 +41,8 @@ export const LINE_ICONS = [
   'about',
   'notepad',
   'error',
+  // Confirm Chat Delete (#131); own-folder slot warning.png (no mapped XP file).
+  'warning',
   'clippy',
   // Board (#92): our own line clipboard; own-folder slot board.png (no XP file exists).
   'board',

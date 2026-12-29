@@ -12,6 +12,7 @@ import { showOnBoard } from '../board/boardLinks';
 import { openChatWindow } from '../chat/openChatWindow';
 import { openTaskCount, workingOn } from '../chats/contactMenu';
 import { useBoardPeek } from '../chats/useBoard';
+import { isDeleteKey, useDeleteChat } from '../deleteChat/deleteChatContext';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import type { AppProps } from '../types';
@@ -37,14 +38,15 @@ interface RowMenu {
 
 /**
  * One agent's window (#22, wireframe 04), opened from a Chats contact: its chats grouped by
- * Hermes project with a project filter and New chat; Pin and Rename sit in a chat's right-click
- * menu (#42). Never a chat pane: a chat opens in its own window. The projects snapshot is the
+ * Hermes project with a project filter and New chat; Pin, Rename and Delete (#131) sit in a
+ * chat's right-click menu (#42). Never a chat pane: a chat opens in its own window. The projects snapshot is the
  * desktop's shared one (#28), which also reports Hermes's failures.
  */
 export function AgentWindow({ windowId, params }: AppProps) {
   const profile = params.profile ?? '';
   const showError = useShowError();
   const { openApp } = useWindowManager();
+  const askDelete = useDeleteChat();
   const { snapshot, status, refresh } = useProjects();
   const busy = status === 'idle' || status === 'loading';
   const [filter, setFilter] = useState<ProjectFilter>(ALL);
@@ -302,6 +304,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
                     onSelect={() => setSelected(chat.id)}
                     onOpen={() => openChat(chat)}
                     onMenu={(row, point) => openRowMenu(chat, row, point)}
+                    onDelete={askDelete ? (row) => askDelete(chat, row) : undefined}
                   />
                 ))}
               </ul>
@@ -331,6 +334,19 @@ export function AgentWindow({ windowId, params }: AppProps) {
                 setRenaming(menuChat);
               },
             },
+            // XP's file menu: Delete next to Rename, after a line (#131). Never deletes by itself.
+            ...(askDelete
+              ? [
+                  {
+                    label: 'Delete',
+                    separatorBefore: true,
+                    onSelect: () => {
+                      setRowMenu(null);
+                      askDelete(menuChat, rowMenu.row);
+                    },
+                  },
+                ]
+              : []),
           ]}
         />
       )}
@@ -353,12 +369,14 @@ interface RowProps {
   onOpen: () => void;
   /** Right-click (at the pointer) or Shift+F10 / the context-menu key (under the row). */
   onMenu: (row: HTMLElement, point?: { x: number; y: number }) => void;
+  /** The Delete key (#131): opens Confirm Chat Delete; focus comes back to `row`. */
+  onDelete?: (row: HTMLElement) => void;
 }
 
 /** One chat: click or focus selects, double-click or Enter opens its chat window, right-click
  * or Shift+F10 opens its Pin/Rename menu. Chats Hermes was not seen to resume are greyed with
  * the reason as tooltip, never hidden. */
-function ChatRow({ chat, selected, onSelect, onOpen, onMenu }: RowProps) {
+function ChatRow({ chat, selected, onSelect, onOpen, onMenu, onDelete }: RowProps) {
   const note = resumeNote(chat);
   const title = chat.title ?? 'Untitled chat';
   const cls = [
@@ -372,6 +390,7 @@ function ChatRow({ chat, selected, onSelect, onOpen, onMenu }: RowProps) {
       <button
         type="button"
         className={cls.trim()}
+        data-chat-row=""
         data-tip={note ? `${title}\n${note}` : title}
         {...described(note)}
         onClick={onSelect}
@@ -387,6 +406,9 @@ function ChatRow({ chat, selected, onSelect, onOpen, onMenu }: RowProps) {
           if (e.key === 'Enter') {
             e.preventDefault();
             onOpen();
+          } else if (onDelete && isDeleteKey(e)) {
+            e.preventDefault();
+            onDelete(e.currentTarget);
           } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
             // Handled here: browsers differ on whether these keys send a contextmenu event.
             e.preventDefault();

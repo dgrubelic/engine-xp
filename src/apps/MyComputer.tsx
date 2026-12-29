@@ -42,6 +42,7 @@ import {
   withoutGroups,
 } from './projectFolderView';
 import type { AppProps } from './types';
+import { useDeleteChat } from './deleteChat/deleteChatContext';
 
 /** App id of My Computer (#30); the Start menu's Places entry opens it by this id. */
 export const MY_COMPUTER_APP = 'my-computer';
@@ -61,6 +62,7 @@ const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
 export function MyComputer({ windowId }: AppProps) {
   const { snapshot, status, refresh } = useProjects();
   const { openApp, dispatch } = useWindowManager();
+  const askDelete = useDeleteChat();
   const places = usePlaces();
   const showError = useShowError();
   const connection = useConnectionInfo(THIS_MAC);
@@ -136,7 +138,7 @@ export function MyComputer({ windowId }: AppProps) {
       : 'Asking Hermes…';
   // The desktop's project folders first (#104), then the "No project" chats by agent.
   const projects = snapshot ? projectGroup(snapshot, places.openProject) : null;
-  const rows = [...(projects ? [projects] : []), ...agentChatGroups(groups, openChat)];
+  const rows = [...(projects ? [projects] : []), ...agentChatGroups(groups, openChat, askDelete)];
 
   /** File › New ▸: the agents, from Hermes when it opens (every profile, also ones without
    * chats). */

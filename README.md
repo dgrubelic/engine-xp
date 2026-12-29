@@ -169,6 +169,7 @@ Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16
 - `about`: About Engine XP (desktop icon, Start menu, Help menus, About window)
 - `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
 - `error`: error dialogs and error rows
+- `warning`: the Confirm Chat Delete dialog
 - `clippy`: the assistant's window (title bar, taskbar)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
 - `desktop`: the Desktop place (Address bar, Other Places) and the wallpaper row in Control Panel

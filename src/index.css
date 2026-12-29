@@ -2315,6 +2315,48 @@ button.xp-plain.chat-approval__option:disabled {
   margin-top: 4px;
 }
 
+/* ---------- Confirm Chat Delete (#131): XP's Confirm File Delete ---------- */
+
+.confirm-delete {
+  width: min(400px, calc(100% - 32px));
+  font-size: 12px;
+}
+
+.confirm-delete__body {
+  padding: 12px 12px 10px;
+}
+
+.confirm-delete__message {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.confirm-delete__icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.confirm-delete__text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.confirm-delete__text p {
+  margin: 0 0 6px;
+}
+
+/* XP's shell dialog keeps Yes / No at the bottom right. */
+.confirm-delete__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
 /* ---------- Hermes not found (#18) ---------- */
 
 .hermes-gate,

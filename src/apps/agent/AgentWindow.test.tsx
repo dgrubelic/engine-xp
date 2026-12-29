@@ -50,6 +50,7 @@ const chat = (
   lastActive: 1798500000,
   startedAt: 1798400000,
   pinned,
+  compressed: false,
   projectId: folder ? 'p' : null,
   folder,
 });
