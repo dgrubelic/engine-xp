@@ -2,6 +2,8 @@ import { About } from './About';
 import { AgentWindow } from './AgentWindow';
 import { Chats } from './chats/Chats';
 import { Notepad } from './Notepad';
+import { ProjectFolder } from './ProjectFolder';
+import { PROJECT_FOLDER_APP } from './projectFolderWindow';
 import type { AppDefinition } from './types';
 
 /**
@@ -41,6 +43,15 @@ export const apps: readonly AppDefinition[] = [
     icon: 'notepad',
     component: Notepad,
     defaultSize: { width: 520, height: 360 },
+  },
+  {
+    // Opened from a desktop folder or the Start menu: one window per folder (`key`).
+    id: PROJECT_FOLDER_APP,
+    name: 'Project',
+    icon: 'folder',
+    component: ProjectFolder,
+    defaultSize: { width: 560, height: 380 },
+    launcher: false,
   },
 ];
 

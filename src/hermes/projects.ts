@@ -82,11 +82,11 @@ export interface ProjectsState {
 }
 
 export interface ProjectsStore {
-  getState(): ProjectsState;
+  getState: () => ProjectsState;
   /** For `useSyncExternalStore`; returns the unsubscribe. */
-  subscribe(listener: () => void): () => void;
+  subscribe: (listener: () => void) => () => void;
   /** Read Hermes again. A refresh already running is shared, not doubled. */
-  refresh(): Promise<void>;
+  refresh: () => Promise<void>;
 }
 
 /** One store per connection; the windows read from it and call `refresh` on open. */

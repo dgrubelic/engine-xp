@@ -369,6 +369,51 @@ button.xp-plain:focus-visible {
   outline-offset: 0;
 }
 
+/* Same-name projects: the folder path on its own line under the name. */
+.desktop-icon__detail {
+  display: block;
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.desktop-menu {
+  position: absolute;
+  z-index: 1;
+  min-width: 140px;
+  padding: 2px;
+  border: 1px solid #aca899;
+  background: #fff;
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 0.4);
+  color: #000;
+  font-size: 11px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.desktop-menu__item {
+  --btn-focus: transparent;
+  display: block;
+  width: 100%;
+  padding: 3px 20px;
+  text-align: left;
+}
+
+.desktop-menu__item:hover,
+.desktop-menu__item:focus-visible {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+/* Project folder window: placeholder until the Explorer view (#29). */
+.project-folder {
+  margin: 0;
+  padding: 8px;
+}
+
+.project-folder__path {
+  color: #555;
+}
+
 /* ---------- Taskbar ---------- */
 
 .taskbar {
@@ -520,7 +565,7 @@ button.xp-plain:focus-visible {
   z-index: 3;
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: 400px;
   max-width: 100%;
   max-height: calc(100% - var(--taskbar-height));
   overflow: hidden;
@@ -576,13 +621,113 @@ button.xp-plain:focus-visible {
   flex-direction: column;
 }
 
-.start-menu__apps {
+.start-menu__columns {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 6px 4px;
+  display: flex;
   border-left: 1px solid #94b3e9;
   border-right: 1px solid #94b3e9;
+}
+
+.start-menu__left {
+  flex: 1 1 55%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px 4px;
+}
+
+.start-menu__apps {
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e2e0d8;
+}
+
+.start-menu__heading {
+  padding: 6px 6px 2px;
+  color: #6d6d6d;
+  font-size: 11px;
+}
+
+.start-menu__project,
+.start-menu__place {
+  --btn-focus: #0b61ff;
+  --btn-focus-offset: -2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.start-menu__project-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The path takes only the space left after the name; the name ellipsizes only when it alone is too long. */
+.start-menu__path {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: #6d6d6d;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-menu__places {
+  flex: 1 1 45%;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 6px 4px;
+  border-left: 1px solid #95bdee;
+  background: #d3e5fa;
+  color: #00136b;
+}
+
+.start-menu__place {
+  font-weight: 700;
+}
+
+.start-menu__place[aria-disabled='true'] {
+  color: #8d97b5;
+  font-weight: 400;
+}
+
+.start-menu__later {
+  padding: 0 3px;
+  border: 1px dashed currentcolor;
+  font-size: 10px;
+}
+
+.start-menu__project:hover,
+.start-menu__project:focus-visible,
+.start-menu__place:hover,
+.start-menu__place:focus-visible {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.start-menu__project:hover .start-menu__path,
+.start-menu__project:focus-visible .start-menu__path {
+  color: inherit;
+}
+
+.start-menu__project:focus-visible,
+.start-menu__place:focus-visible {
+  --btn-focus: #fff;
+}
+
+/* A greyed place stays grey on hover and focus; only the focus ring shows. */
+.start-menu__place[aria-disabled='true']:hover,
+.start-menu__place[aria-disabled='true']:focus-visible {
+  --btn-bg: transparent;
+  --btn-focus: #0b61ff;
+  color: #8d97b5;
 }
 
 .start-menu__app {

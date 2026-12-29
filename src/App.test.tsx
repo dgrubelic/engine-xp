@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { apps } from './apps/registry';
 import { isLauncher } from './apps/types';
@@ -7,8 +8,18 @@ import { APP_TITLE } from './config';
 import { BOOT_MS } from './shell/Boot';
 import { msToNextMinute } from './shell/time';
 
+const desktop = globalThis as { isTauri?: boolean };
+
+// The desktop reads Hermes's projects on start: a Hermes with no projects.
+beforeEach(() => {
+  desktop.isTauri = true;
+  mockIPC((cmd) => (cmd === 'projects' ? { folders: [], chats: [], errors: [] } : null));
+});
+
 afterEach(() => {
   cleanup();
+  clearMocks();
+  delete desktop.isTauri;
   vi.useRealTimers();
 });
 
@@ -152,7 +163,14 @@ describe('Start menu', () => {
     const names = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent);
-    expect(names).toEqual([...apps.filter(isLauncher).map((a) => a.name), 'Log off', 'Turn off']);
+    expect(names).toEqual([
+      ...apps.filter(isLauncher).map((a) => a.name),
+      'My Computer',
+      'My Network Places later',
+      'Control Panel',
+      'Log off',
+      'Turn off',
+    ]);
     expect(names).toContain('Chats');
     expect(names).not.toContain('Agent');
     expect(document.activeElement).toBe(within(menu).getAllByRole('menuitem')[0]);

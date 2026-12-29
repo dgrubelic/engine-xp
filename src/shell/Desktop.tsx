@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { apps } from '../apps/registry';
 import { ErrorDialogProvider } from '../hermes/ErrorDialog';
+import { ProjectsProvider } from '../hermes/ProjectsProvider';
 import { WindowManager } from '../wm/WindowManager';
 import { DesktopIcons } from './DesktopIcons';
 import { StartMenu } from './StartMenu';
@@ -24,22 +25,24 @@ export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTu
   return (
     <div className="desktop-screen">
       <ErrorDialogProvider>
-        <WindowManager apps={apps}>
-          <DesktopIcons />
-          <Taskbar
-            startOpen={startOpen}
-            startButtonRef={startButtonRef}
-            onToggleStart={onToggleStart}
-          />
-          {startOpen && (
-            <StartMenu
+        <ProjectsProvider>
+          <WindowManager apps={apps}>
+            <DesktopIcons />
+            <Taskbar
+              startOpen={startOpen}
               startButtonRef={startButtonRef}
-              onClose={onCloseStart}
-              onLogOff={onLogOff}
-              onTurnOff={onTurnOff}
+              onToggleStart={onToggleStart}
             />
-          )}
-        </WindowManager>
+            {startOpen && (
+              <StartMenu
+                startButtonRef={startButtonRef}
+                onClose={onCloseStart}
+                onLogOff={onLogOff}
+                onTurnOff={onTurnOff}
+              />
+            )}
+          </WindowManager>
+        </ProjectsProvider>
       </ErrorDialogProvider>
     </div>
   );
