@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useState } from 'react';
+import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
+import { useShowError } from '../../hermes/errorContext';
+import { HermesGate } from '../../hermes/HermesGate';
+import { iconUrl } from '../../icons';
+import { useWindowManager } from '../../wm/context';
+import type { AppProps } from '../types';
+import {
+  contactsOf,
+  everyoneOnline,
+  sectionsOf,
+  type Contact,
+  type ContactStatus,
+  type NeedsYouItem,
+} from './contacts';
+
+/** The Chats app: the contact list of every Hermes profile, behind the Hermes check. */
+export function Chats({ windowId }: AppProps) {
+  return (
+    <HermesGate>
+      <ContactList windowId={windowId} />
+    </HermesGate>
+  );
+}
+
+interface Snapshot {
+  profiles: Profile[];
+  version: string;
+  where: string;
+}
+
+type Loaded = { ok: true; snapshot: Snapshot } | { ok: false; error: unknown };
+
+/** What the list shows: the profile list, Hermes's version and the connection's name. */
+async function load(connectionId: string): Promise<Loaded> {
+  try {
+    const [profiles, version, connections] = await Promise.all([
+      hermes.profileList(connectionId),
+      hermes.version(connectionId),
+      hermes.connections(),
+    ]);
+    const where = connections.find((c) => c.id === connectionId)?.name ?? connectionId;
+    return { ok: true, snapshot: { profiles, version, where } };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+/** Until #24/#25: nothing waits for the user yet. */
+const NO_ITEMS: readonly NeedsYouItem[] = [];
+
+function ContactList({ windowId }: { windowId: string }) {
+  const showError = useShowError();
+  const { openApp } = useWindowManager();
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<ContactStatus>>(new Set());
+
+  const apply = useCallback(
+    (result: Loaded) => {
+      // A failed refresh keeps the last list on screen; Hermes's text goes to the dialog.
+      if (result.ok) setSnapshot(result.snapshot);
+      else showError(result.error);
+      setBusy(false);
+    },
+    [showError],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void load(THIS_MAC).then((result) => {
+      if (live) apply(result);
+    });
+    return () => {
+      live = false;
+    };
+  }, [apply]);
+
+  async function refresh() {
+    setBusy(true);
+    apply(await load(THIS_MAC));
+  }
+
+  function openAgent(profile: Profile) {
+    openApp('agent', {
+      title: profile.name,
+      key: `${THIS_MAC}/${profile.name}`,
+      params: { profile: profile.name },
+    });
+  }
+
+  function toggle(status: ContactStatus) {
+    setCollapsed((old) => {
+      const next = new Set(old);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      return next;
+    });
+  }
+
+  const sections = sectionsOf(contactsOf(snapshot?.profiles ?? [], everyoneOnline));
+  const count = snapshot?.profiles.length ?? 0;
+
+  return (
+    <div className="chats">
+      <div className="chats__head">
+        <img src={iconUrl('my-computer', 32)} alt="" width={32} height={32} />
+        <div className="chats__where">
+          {snapshot ? (
+            <>
+              <p className="chats__version" title={`${snapshot.where} · ${snapshot.version}`}>
+                {snapshot.where} · {snapshot.version}
+              </p>
+              <p className="chats__count">
+                connected · {count} {count === 1 ? 'agent' : 'agents'}
+              </p>
+            </>
+          ) : (
+            <p className="chats__version">{busy ? 'Asking Hermes…' : 'No answer from Hermes'}</p>
+          )}
+        </div>
+        <button type="button" disabled={busy} onClick={() => void refresh()}>
+          Refresh
+        </button>
+      </div>
+      <p className="chats__busy" role="status">
+        {busy && snapshot ? 'Refreshing…' : ''}
+      </p>
+
+      <div className="chats__list">
+        {sections.map((section) => {
+          const open = !collapsed.has(section.status);
+          const headId = `${windowId}-${section.status}`;
+          const items = section.status === 'needs_you' ? NO_ITEMS : null;
+          const total = items ? items.length : section.contacts.length;
+          return (
+            <section
+              key={section.status}
+              className={`chats__section chats__section--${section.status}`}
+              aria-labelledby={headId}
+            >
+              <h2 className="chats__section-title" id={headId}>
+                <button
+                  type="button"
+                  className="xp-plain chats__toggle"
+                  aria-expanded={open}
+                  onClick={() => toggle(section.status)}
+                >
+                  <span aria-hidden="true">{open ? '▼' : '▶'}</span> {section.title} ({total})
+                </button>
+              </h2>
+              {open && items && <NeedsYouBox items={items} />}
+              {open && section.contacts.length > 0 && (
+                <ul className="chats__contacts" aria-labelledby={headId}>
+                  {section.contacts.map((contact) => (
+                    <ContactRow
+                      key={contact.profile.name}
+                      contact={contact}
+                      icon={section.icon}
+                      selected={selected === contact.profile.name}
+                      onSelect={() => setSelected(contact.profile.name)}
+                      onOpen={() => openAgent(contact.profile)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      <div className="chats__foot">
+        <button type="button" disabled title="Not available yet">
+          + Add an agent
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface RowProps {
+  contact: Contact;
+  icon: Parameters<typeof iconUrl>[0];
+  selected: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+}
+
+/** One contact: click or focus selects, double-click or Enter opens the agent window. */
+function ContactRow({ contact, icon, selected, onSelect, onOpen }: RowProps) {
+  return (
+    <li>
+      <button
+        type="button"
+        className={`xp-plain chats__contact${selected ? ' chats__contact--selected' : ''}`}
+        onClick={onSelect}
+        onFocus={onSelect}
+        onDoubleClick={onOpen}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+      >
+        <img src={iconUrl(icon, 32)} alt="" width={32} height={32} />
+        <span className="chats__contact-text">
+          <span className="chats__name">{contact.profile.name}</span>{' '}
+          {contact.detail !== '' && <span className="chats__detail">{contact.detail}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** The box on top of the list: everything waiting for the user, oldest first. */
+function NeedsYouBox({ items }: { items: readonly NeedsYouItem[] }) {
+  if (items.length === 0) {
+    return <p className="chats__needs chats__needs--empty">Nothing is waiting for you.</p>;
+  }
+  return (
+    <ul className="chats__needs">
+      {items.map((item) => (
+        <li key={item.id} className="chats__need">
+          <span className="chats__name">
+            {item.profile} · {item.title}
+          </span>{' '}
+          <span className="chats__detail">{item.detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

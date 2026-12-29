@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import type { AppDefinition } from '../apps/types';
-import { WindowManagerContext, type WindowManagerApi } from './context';
+import { WindowManagerContext, type OpenOptions, type WindowManagerApi } from './context';
 import { Window } from './Window';
 import { initialState, wmReducer, type Size } from './windowStore';
 
@@ -49,14 +49,16 @@ export function WindowManager({ apps, children }: Props) {
   }, []);
 
   const openApp = useCallback(
-    (appId: string) => {
+    (appId: string, options: OpenOptions = {}) => {
       const app = apps.find((a) => a.id === appId);
       if (!app) throw new Error(`Unknown app: ${appId}`);
       dispatch({
         type: 'open',
         spec: {
           appId: app.id,
-          title: app.name,
+          title: options.title ?? app.name,
+          key: options.key,
+          params: options.params,
           defaultSize: app.defaultSize,
           minSize: app.minSize,
           singleInstance: app.singleInstance,

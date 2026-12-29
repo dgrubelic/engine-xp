@@ -1,3 +1,4 @@
+import { isLauncher } from '../apps/types';
 import { iconUrl } from '../icons';
 import { useState } from 'react';
 import { useWindowManager } from '../wm/context';
@@ -18,7 +19,7 @@ export function DesktopIcons() {
       }}
     >
       <ul className="desktop-icons" aria-label="Desktop">
-        {apps.map((app) => (
+        {apps.filter(isLauncher).map((app) => (
           <li key={app.id}>
             <button
               type="button"

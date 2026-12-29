@@ -20,12 +20,19 @@ export interface WindowSpec {
   defaultSize: Size;
   minSize?: Size;
   singleInstance?: boolean;
+  /** One window per key: opening the same app with the same key focuses that window
+   * (e.g. one agent window per profile). */
+  key?: string;
+  /** Data the app's component gets (e.g. which profile an agent window shows). */
+  params?: Readonly<Record<string, string>>;
 }
 
 export interface WindowState {
   id: string;
   appId: string;
   title: string;
+  key?: string;
+  params: Readonly<Record<string, string>>;
   /** Unique accessible name: the title, plus " (2)", " (3)"... for repeat instances. */
   label: string;
   /** Normal (restored) position and size; kept while maximised. */
@@ -177,6 +184,10 @@ function open(state: WmState, spec: WindowSpec): WmState {
     const existing = state.windows.find((w) => w.appId === spec.appId);
     if (existing) return focus(state, existing.id);
   }
+  if (spec.key !== undefined) {
+    const existing = state.windows.find((w) => w.appId === spec.appId && w.key === spec.key);
+    if (existing) return focus(state, existing.id);
+  }
   const { viewport } = state;
   const minSize = {
     width: Math.max(MIN_SIZE.width, spec.minSize?.width ?? 0),
@@ -199,6 +210,8 @@ function open(state: WmState, spec: WindowSpec): WmState {
     id: `w${state.nextId}`,
     appId: spec.appId,
     title: spec.title,
+    key: spec.key,
+    params: spec.params ?? {},
     label: uniqueLabel(state.windows, spec.title),
     rect,
     minSize,

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { apps } from './apps/registry';
+import { isLauncher } from './apps/types';
 import { APP_TITLE } from './config';
 import { BOOT_MS } from './shell/Boot';
 import { msToNextMinute } from './shell/time';
@@ -107,7 +108,7 @@ describe('desktop icons', () => {
   test('one icon per registered app', () => {
     toDesktop();
     const desk = screen.getByRole('list', { name: 'Desktop' });
-    for (const app of apps)
+    for (const app of apps.filter(isLauncher))
       expect(within(desk).getByRole('button', { name: app.name })).toBeTruthy();
   });
 
@@ -151,7 +152,9 @@ describe('Start menu', () => {
     const names = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent);
-    expect(names).toEqual([...apps.map((a) => a.name), 'Log off', 'Turn off']);
+    expect(names).toEqual([...apps.filter(isLauncher).map((a) => a.name), 'Log off', 'Turn off']);
+    expect(names).toContain('Chats');
+    expect(names).not.toContain('Agent');
     expect(document.activeElement).toBe(within(menu).getAllByRole('menuitem')[0]);
   });
 

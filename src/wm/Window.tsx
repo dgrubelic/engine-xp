@@ -149,7 +149,7 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
         </div>
       </div>
       <div className="window-body wm-window__body">
-        <App windowId={id} />
+        <App windowId={id} params={win.params} />
       </div>
       {!win.maximized &&
         EDGES.map((edge) => (

@@ -277,6 +277,180 @@ body {
   margin-top: 4px;
 }
 
+/* ---------- Chats contact list (#20) ---------- */
+
+.chats {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 12px;
+}
+
+.chats__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 8px;
+  border-bottom: 1px solid #c0c0c0;
+}
+
+.chats__where {
+  flex: 1;
+  min-width: 0;
+}
+
+.chats__where p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chats__version {
+  font-weight: 700;
+}
+
+.chats__count {
+  color: #555;
+}
+
+/* Live region for "Refreshing…": no height of its own. */
+.chats__busy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.chats__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px;
+  background: #fff;
+}
+
+.chats__section + .chats__section {
+  margin-top: 6px;
+}
+
+.chats__section-title {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Keyboard focus on the white list: a dark ring inside the row. */
+.chats__toggle,
+.chats__contact {
+  --btn-focus: #000;
+  --btn-focus-offset: -2px;
+}
+
+.chats .chats__toggle {
+  padding: 2px 4px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.chats__section--needs_you .chats__toggle {
+  color: #b35900;
+}
+
+.chats__contacts,
+.chats__needs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chats__contact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+
+/* Higher specificity: shell.css's .xp-plain reset loads later and would zero the padding. */
+.chats .chats__contact {
+  padding: 3px 6px 3px 18px;
+}
+
+.chats__contact--selected {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.chats__contact--selected .chats__detail {
+  color: #fff;
+}
+
+.chats__contact-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chats__name {
+  font-weight: 700;
+}
+
+.chats__detail {
+  overflow: hidden;
+  color: #555;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The Needs-you box: orange edge, on top of the list. */
+.chats__needs {
+  margin: 2px 4px 4px;
+  border: 2px solid #e98b2a;
+  border-radius: 3px;
+}
+
+.chats__needs--empty {
+  padding: 6px 8px;
+  color: #555;
+}
+
+.chats__need {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+}
+
+.chats__need + .chats__need {
+  border-top: 1px dashed #e0c09a;
+}
+
+.chats__foot {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 6px 4px 4px;
+}
+
+.agent-window {
+  padding: 8px;
+  font-size: 12px;
+}
+
+.agent-window__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.agent-window__name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
 /* ---------- Hermes error dialog (#18) ---------- */
 
 /* Modal: covers the whole desktop, taskbar and Start menu included. */

@@ -1,4 +1,6 @@
 import { About } from './About';
+import { AgentWindow } from './AgentWindow';
+import { Chats } from './chats/Chats';
 import { Notepad } from './Notepad';
 import type { AppDefinition } from './types';
 
@@ -7,6 +9,24 @@ import type { AppDefinition } from './types';
  * and needs no other change.
  */
 export const apps: readonly AppDefinition[] = [
+  {
+    id: 'chats',
+    name: 'Chats',
+    icon: 'chats',
+    component: Chats,
+    defaultSize: { width: 340, height: 560 },
+    minSize: { width: 260, height: 300 },
+    singleInstance: true,
+  },
+  {
+    // Opened from a Chats contact: one window per profile (`key`), no launcher.
+    id: 'agent',
+    name: 'Agent',
+    icon: 'agent',
+    component: AgentWindow,
+    defaultSize: { width: 480, height: 380 },
+    launcher: false,
+  },
   {
     id: 'about',
     name: 'About Engine XP',

@@ -87,6 +87,27 @@ describe('open', () => {
     expect(stackOrder(state)).toEqual(['w2', 'w1']);
   });
 
+  test('a key gives one window per key, with its own title and params', () => {
+    const agent = (name: string): WindowSpec => ({
+      appId: 'agent',
+      title: name,
+      defaultSize: { width: 400, height: 300 },
+      key: name,
+      params: { profile: name },
+    });
+    const s = run(
+      { type: 'open', spec: agent('coder') },
+      { type: 'open', spec: agent('ops') },
+      { type: 'open', spec: agent('coder') },
+    );
+    expect(s.windows.map((w) => [w.title, w.params.profile])).toEqual([
+      ['coder', 'coder'],
+      ['ops', 'ops'],
+    ]);
+    expect(s.activeId).toBe('w1');
+    expect(run({ type: 'open', spec: notepad }).windows[0]?.params).toEqual({});
+  });
+
   test('never opens bigger than the viewport or smaller than the min size', () => {
     const big = { ...notepad, defaultSize: { width: 5000, height: 5000 } };
     const small = { ...notepad, defaultSize: { width: 10, height: 10 } };

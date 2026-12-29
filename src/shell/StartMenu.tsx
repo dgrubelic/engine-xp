@@ -1,4 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { isLauncher } from '../apps/types';
 import { useWindowManager } from '../wm/context';
 import { iconUrl } from '../icons';
 import { START_MENU_ID } from './Taskbar';
@@ -83,7 +84,7 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
         onKeyDown={onKeyDown}
       >
         <div role="group" aria-label="Apps" className="start-menu__apps">
-          {apps.map((app) => (
+          {apps.filter(isLauncher).map((app) => (
             <button
               key={app.id}
               type="button"

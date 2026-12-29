@@ -6,6 +6,13 @@ import type { Size } from '../wm/windowStore';
 export interface AppProps {
   /** The window this instance runs in (several windows of one app can be open). */
   windowId: string;
+  /** What this window shows, given by whoever opened it (empty for desktop launches). */
+  params: Readonly<Record<string, string>>;
+}
+
+/** Apps with a desktop icon and a Start menu entry. */
+export function isLauncher(app: AppDefinition): boolean {
+  return app.launcher !== false;
 }
 
 /** One entry in the app registry (src/apps/registry.ts). */
@@ -23,4 +30,7 @@ export interface AppDefinition {
   minSize?: Size;
   /** Opening it again focuses the existing window instead of a new one. */
   singleInstance?: boolean;
+  /** `false` = no desktop icon or Start menu entry; another app opens it (e.g. an agent
+   * window from Chats). */
+  launcher?: boolean;
 }
