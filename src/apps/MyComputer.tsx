@@ -241,6 +241,13 @@ export function MyComputer({ windowId }: AppProps) {
               split={[]}
             />
             <ToolbarButton icon="nav-up" label="Up" tooltip="Up one level" disabled />
+            {/* XP's Refresh button (#122): never greyed, same as View › Refresh / F5. */}
+            <ToolbarButton
+              icon="nav-refresh"
+              label="Refresh"
+              tooltip="Refresh"
+              onClick={() => void refresh()}
+            />
             <ToolbarSeparator />
             <ToolbarButton
               icon="views"

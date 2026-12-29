@@ -344,6 +344,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
             }
             onClick={goBack}
           />
+          <ToolbarButton icon="nav-refresh" label="Refresh" tooltip="Refresh" onClick={refresh} />
         </Toolbar>
         <span className="board__bar-sep" aria-hidden="true" />
         <label className="board__field">

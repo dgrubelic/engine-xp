@@ -463,6 +463,8 @@ export function ProjectFolder({ windowId, params }: AppProps) {
         disabled={!up}
         onClick={goUp}
       />
+      {/* XP's Refresh button (IE6 look, #122): never greyed, same as View › Refresh / F5. */}
+      <ToolbarButton icon="nav-refresh" label="Refresh" tooltip="Refresh" onClick={reload} />
       <ToolbarSeparator />
       <ToolbarButton icon="views" label="Views" tooltip="Views" menu={viewItems(view, setView)} />
     </Toolbar>

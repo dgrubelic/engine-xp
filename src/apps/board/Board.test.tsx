@@ -211,6 +211,29 @@ describe('Board window', () => {
     expect(fake.calls.filter((c) => c.cmd === 'kanban_show')).toHaveLength(0);
   });
 
+  it('Refresh after Back on the band, never greyed; it and F5 read the board now (#122)', async () => {
+    const fake = fakeBridge();
+    await renderBoard();
+    const bar = screen.getByRole('toolbar', { name: 'Advanced' });
+    const buttons = [...bar.querySelectorAll<HTMLButtonElement>('[data-tb-stop]')];
+    expect(
+      buttons.map((b) => `${b.getAttribute('aria-label') ?? b.textContent}:${b.disabled}`),
+    ).toEqual(['Back:true', 'Refresh:false']);
+    const refresh = within(bar).getByRole('button', { name: 'Refresh' });
+    expect(refresh.getAttribute('title')).toBe('Refresh');
+    const before = reads(fake).length;
+    fireEvent.click(refresh);
+    for (let i = 0; i < 4; i += 1) await tick();
+    expect(reads(fake)).toHaveLength(before + 1);
+    fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'F5' });
+    for (let i = 0; i < 4; i += 1) await tick();
+    expect(reads(fake)).toHaveLength(before + 2);
+    // Never while typing: F5 in Look for leaves the board alone.
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Look for:' }), { key: 'F5' });
+    for (let i = 0; i < 4; i += 1) await tick();
+    expect(reads(fake)).toHaveLength(before + 2);
+  });
+
   it('a By project folder sets the Project filter: Filter Applied until Show all projects', async () => {
     fakeBridge();
     await renderBoard();

@@ -305,6 +305,26 @@ describe('My Computer', () => {
     expect(dialog.textContent).toContain("Engine XP cannot find '/Users/someone'.");
   });
 
+  it('Refresh button and F5 read Hermes again, like View › Refresh (#122)', async () => {
+    const calls = fakeBridge();
+    const win = await renderMyComputer();
+    const reads = () => calls.filter((c) => c === 'projects').length;
+    const before = reads();
+    const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
+    const refresh = within(bar).getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    expect(refresh.getAttribute('title')).toBe('Refresh');
+    fireEvent.click(refresh);
+    await tick();
+    expect(reads()).toBe(before + 1);
+    fireEvent.keyDown(within(win).getByText('Regex for postcodes'), { key: 'F5' });
+    await tick();
+    expect(reads()).toBe(before + 2);
+    // Never while typing: F5 in the Address box leaves Hermes alone.
+    fireEvent.keyDown(within(win).getByRole('combobox', { name: 'Address' }), { key: 'F5' });
+    await tick();
+    expect(reads()).toBe(before + 2);
+  });
+
   it('same toolbar as a folder: Back, Forward and Up greyed at the top; Other places', async () => {
     fakeBridge();
     const win = await renderMyComputer();
@@ -313,7 +333,7 @@ describe('My Computer', () => {
       [...bar.querySelectorAll<HTMLButtonElement>('[data-tb-stop]')].map(
         (b) => `${b.getAttribute('aria-label') ?? b.textContent}:${b.disabled}`,
       ),
-    ).toEqual(['Back:true', 'Forward:true', 'Up:true', 'Views:false']);
+    ).toEqual(['Back:true', 'Forward:true', 'Up:true', 'Refresh:false', 'Views:false']);
     // The ▾ parts stay, greyed: the toolbar is as wide as a folder's (fix 8).
     for (const name of ['Back menu', 'Forward menu']) {
       expect(within(bar).getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);

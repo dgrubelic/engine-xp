@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ownFolder as realOwnFolder } from '../hermes/ownFolder';
-import { DRAWN_ICONS, FALLBACK_ICON, LINE_ICONS, SHELL_ICONS, iconUrl, setIconOverride } from '.';
+import {
+  DRAWN_ICONS,
+  FALLBACK_ICON,
+  LINE_ICONS,
+  SHELL_ICONS,
+  TOOLBAR_ICONS,
+  iconUrl,
+  setIconOverride,
+} from '.';
 import { slotsOf } from './collection';
 import { OWN_SLOTS, candidates, createOwnIcons, mappedFile, scanFolder } from './ownIcons';
 import listing from './fixtures/windows-ui-assets-21970f4.txt?raw';
@@ -78,6 +86,18 @@ describe('own icon folder', () => {
       expect(Object.keys(slotsOf('icons'))).toContain(slot);
       expect(OWN_SLOTS).toContain(slot);
     }
+  });
+
+  test('nav-refresh (#122): in the lookup and the JSON, no XP file, taken by slot name', () => {
+    expect(TOOLBAR_ICONS).toContain('nav-refresh');
+    expect(Object.keys(slotsOf('icons'))).toContain('nav-refresh');
+    expect(mappedFile('nav-refresh')).toBeNull();
+    expect(candidates('nav-refresh', 24, 'root').slice(0, 4)).toEqual([
+      'nav-refresh-24.png',
+      'nav-refresh-24.ico',
+      'nav-refresh.png',
+      'nav-refresh.ico',
+    ]);
   });
 
   test('slot files come first, then the XP file as seen from the pick, then other sizes', () => {

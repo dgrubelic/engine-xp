@@ -57,9 +57,16 @@ export const LINE_ICONS = [
  * Explorer toolbar and Address bar icons (#64), drawn in 24 px (toolbar) and 16 px (menus,
  * small places). XP's own images were toolbar bitmap strips in browseui.dll, not icons, so
  * #68's own folder takes them by slot name only: nav-back.png / nav-back-16.png,
- * nav-forward.png, nav-up.png, views.png, go.png (each also as `-16`).
+ * nav-forward.png, nav-up.png, nav-refresh.png (#122), views.png, go.png (each also as `-16`).
  */
-export const TOOLBAR_ICONS = ['nav-back', 'nav-forward', 'nav-up', 'views', 'go'] as const;
+export const TOOLBAR_ICONS = [
+  'nav-back',
+  'nav-forward',
+  'nav-up',
+  'nav-refresh',
+  'views',
+  'go',
+] as const;
 
 /** One-size shell glyphs (`clippy-figure`: our own paper-clip look-alike, #31). */
 export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture', 'clippy-figure'] as const;

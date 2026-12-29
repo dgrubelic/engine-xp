@@ -601,7 +601,7 @@ describe('project folder menu bar (#50)', () => {
 });
 
 describe('project folder toolbar and Address band (#64)', () => {
-  it('Standard Buttons: Back, Forward, Up, Views; one Tab stop, ←/→ move, tooltips', async () => {
+  it('Standard Buttons: Back, Forward, Up, Refresh, Views; one Tab stop, ←/→ move, tooltips', async () => {
     fakeBridge();
     const win = await renderFolder();
     const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
@@ -610,11 +610,16 @@ describe('project folder toolbar and Address band (#64)', () => {
       'Back',
       'Forward',
       'Up',
+      'Refresh',
       'Views',
     ]);
-    // Nothing to go back to at first: only Views is enabled, and it is the one Tab stop.
-    expect(stops.map((b) => b.disabled)).toEqual([true, true, true, false]);
-    expect(stops.map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);
+    // Nothing to go back to at first: Refresh (never greyed, as in XP) and Views are
+    // enabled, and Refresh is the one Tab stop.
+    expect(stops.map((b) => b.disabled)).toEqual([true, true, true, false, false]);
+    expect(stops.map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
+    expect(within(bar).getByRole('button', { name: 'Refresh' }).getAttribute('title')).toBe(
+      'Refresh',
+    );
     expect(within(bar).getByRole('button', { name: 'Up' }).getAttribute('title')).toBe(
       'Up one level',
     );
@@ -632,9 +637,39 @@ describe('project folder toolbar and Address band (#64)', () => {
     expect(within(bar).getByRole('button', { name: 'Up' }).tabIndex).toBe(0);
     expect(back.tabIndex).toBe(-1);
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Refresh' }));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Views' }));
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(back);
+  });
+
+  it('Refresh button and F5 read Hermes again (and the open folder), like View › Refresh (#122)', async () => {
+    const calls = fakeBridge();
+    const win = await renderFolder();
+    const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+    const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
+    const refresh = within(bar).getByRole('button', { name: 'Refresh' });
+
+    const projects = count('projects');
+    fireEvent.click(refresh);
+    await tick();
+    expect(count('projects')).toBe(projects + 1);
+    fireEvent.keyDown(row(win, 'bakery'), { key: 'F5' });
+    await tick();
+    expect(count('projects')).toBe(projects + 2);
+    // Never while typing: F5 in the Address box leaves Hermes alone.
+    fireEvent.keyDown(address(win), { key: 'F5' });
+    await tick();
+    expect(count('projects')).toBe(projects + 2);
+
+    // Inside a folder the button re-reads the listing too.
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    const files = count('project_files');
+    fireEvent.click(refresh);
+    await within(win).findByText('src');
+    expect(count('project_files')).toBe(files + 1);
   });
 
   it('Back ▾ lists earlier places, the current one ticked; picking one jumps there', async () => {
