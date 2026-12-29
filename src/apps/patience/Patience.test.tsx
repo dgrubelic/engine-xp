@@ -12,13 +12,29 @@ import { SETTINGS_KEY } from './patienceState';
 
 // Moving cards comes with #156, so no real game reaches a face-down column top yet: with this
 // flag set, a deal hands column 2 back with its face-up card taken off.
-const fake = vi.hoisted(() => ({ faceDownTop: false }));
+// `wonDeal` (#157): the next deal comes with all 52 cards already home, straight from the game
+// state (no UI move exists for a win yet); later deals are real again.
+const fake = vi.hoisted(() => ({ faceDownTop: false, wonDeal: false }));
 vi.mock('./klondike', async (importOriginal) => {
   const real = await importOriginal<typeof import('./klondike')>();
   return {
     ...real,
     deal: (...args: Parameters<typeof real.deal>) => {
       const game = real.deal(...args);
+      if (fake.wonDeal) {
+        fake.wonDeal = false;
+        const ranks = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
+        return {
+          ...game,
+          stock: [],
+          waste: [],
+          tableau: game.tableau.map(() => []),
+          foundations: real.SUITS.map((suit) =>
+            ranks.map((rank) => ({ suit, rank, faceUp: true })),
+          ),
+          score: 120,
+        };
+      }
       if (!fake.faceDownTop) return game;
       return { ...game, tableau: game.tableau.map((col, i) => (i === 1 ? col.slice(0, -1) : col)) };
     },
@@ -58,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   fake.faceDownTop = false;
+  fake.wonDeal = false;
   vi.useRealTimers();
   // The stubs shadow Element.prototype's own getters; removing them brings those back.
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
@@ -228,6 +245,36 @@ describe("Wingy's Patience window", () => {
     fireEvent.keyDown(win.querySelector('.patience__table')!, { key: 'F2' });
     expect(stock(win).getAttribute('aria-label')).toBe('Stock, 24 cards');
     expect(waste(win).getAttribute('aria-label')).toBe('Waste, 0 cards');
+  });
+
+  it('won: shows the win notice, and Deal Again (the focused default) deals a new game', () => {
+    fake.wonDeal = true;
+    const win = openGame();
+    const notice = within(win).getByRole('alertdialog', { name: "Wingy's Patience" });
+    const text = document.getElementById(notice.getAttribute('aria-describedby')!)!;
+    expect(text.textContent).toBe('You won!Score: 120. Time: 0:00.');
+    const dealAgain = within(notice).getByRole('button', { name: 'Deal Again' });
+    expect(dealAgain.className).toBe('xp-default');
+    expect(document.activeElement).toBe(dealAgain);
+    fireEvent.click(dealAgain);
+    expect(within(win).queryByRole('alertdialog')).toBeNull();
+    expect(stock(win).getAttribute('aria-label')).toBe('Stock, 24 cards');
+    expect(document.activeElement).toBe(win.querySelector('.patience__table'));
+  });
+
+  it('won: Esc closes the notice and leaves the finished table', () => {
+    fake.wonDeal = true;
+    const win = openGame();
+    const notice = within(win).getByRole('alertdialog');
+    fireEvent.keyDown(within(notice).getByRole('button', { name: 'Deal Again' }), {
+      key: 'Escape',
+    });
+    expect(within(win).queryByRole('alertdialog')).toBeNull();
+    expect(within(win).getByRole('group', { name: /^Foundation 1, King/ })).toBeTruthy();
+    expect(document.activeElement).toBe(win.querySelector('.patience__table'));
+    // F2 works on the finished table again.
+    fireEvent.keyDown(win.querySelector('.patience__table')!, { key: 'F2' });
+    expect(stock(win).getAttribute('aria-label')).toBe('Stock, 24 cards');
   });
 
   it('Draw Three deals again, turns three cards and shows the top three', () => {

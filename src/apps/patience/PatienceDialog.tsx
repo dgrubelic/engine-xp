@@ -15,9 +15,11 @@ interface ShellProps {
   onClose: () => void;
   first: React.RefObject<HTMLElement | null>;
   children: ReactNode;
+  /** An alert dialog: announced on open with the text of `describedBy` (the win notice). */
+  describedBy?: string;
 }
 
-function DialogShell({ title, className, onClose, first, children }: ShellProps) {
+function DialogShell({ title, className, onClose, first, children, describedBy }: ShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModal(ref, first, onClose, false);
@@ -26,9 +28,10 @@ function DialogShell({ title, className, onClose, first, children }: ShellProps)
       <div
         ref={ref}
         className={`window patience-dialog ${className}`}
-        role="dialog"
+        role={describedBy ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedBy}
       >
         <div className="title-bar">
           <div className="title-bar-text" id={titleId}>
@@ -135,6 +138,49 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
       <div className="patience-dialog__buttons">
         <button type="button" className="xp-default" ref={ok} onClick={onClose}>
           OK
+        </button>
+      </div>
+    </DialogShell>
+  );
+}
+
+/**
+ * The plain win notice (#157): no celebration, just the result. Deal Again is the default
+ * button and has focus, so Enter deals again; Esc, × and Close leave the finished table.
+ */
+export function WinDialog({
+  score,
+  time,
+  onDealAgain,
+  onClose,
+}: {
+  score: number;
+  time: string;
+  onDealAgain: () => void;
+  onClose: () => void;
+}) {
+  const dealAgain = useRef<HTMLButtonElement>(null);
+  const textId = useId();
+  return (
+    <DialogShell
+      title="Wingy's Patience"
+      className="patience-win"
+      onClose={onClose}
+      first={dealAgain}
+      describedBy={textId}
+    >
+      <div id={textId}>
+        <p className="patience-win__head">You won!</p>
+        <p>
+          Score: {score}. Time: {time}.
+        </p>
+      </div>
+      <div className="patience-dialog__buttons">
+        <button type="button" className="xp-default" ref={dealAgain} onClick={onDealAgain}>
+          Deal Again
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
         </button>
       </div>
     </DialogShell>

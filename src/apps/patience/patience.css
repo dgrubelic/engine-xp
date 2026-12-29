@@ -259,3 +259,12 @@ button.xp-plain.patience__pile:disabled {
 .patience-about__name {
   font-weight: bold;
 }
+
+/* The plain win notice (#157): text and two buttons, nothing else. */
+.patience-win {
+  width: min(240px, calc(100% - 16px));
+}
+
+.patience-win__head {
+  font-weight: bold;
+}

@@ -14,8 +14,9 @@ import { useAgentsWorking } from './agentsWorking';
 import { cardBackUrl, SUIT_SPRITE, type CardBack } from './cardArt';
 import { cardName } from './cardFace';
 import { CardFace, SuitSprite } from './CardView';
+import { isWon, type Game } from './klondike';
 import { columnSteps, tableLayout, type TableLayout } from './layout';
-import { AboutPatienceDialog, CardBackDialog, HowToPlayDialog } from './PatienceDialog';
+import { AboutPatienceDialog, CardBackDialog, HowToPlayDialog, WinDialog } from './PatienceDialog';
 import {
   accelerator,
   isInFront,
@@ -48,6 +49,10 @@ export function Patience({ windowId }: AppProps) {
   const { state: wm, dispatch: wmDispatch } = useWindowManager();
   const [state, act] = useReducer(patienceReducer, undefined, init);
   const [dialog, setDialog] = useState<PatienceDialogName | null>(null);
+  // The win notice (#157) shows once per won deal; Close leaves the finished table.
+  const [winClosed, setWinClosed] = useState<Game | null>(null);
+  const winOpen = isWon(state.game) && winClosed !== state.game;
+  const modal = dialog !== null || winOpen;
   const tableRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const inFront = isInFront(windowId, wm);
@@ -87,17 +92,17 @@ export function Patience({ windowId }: AppProps) {
   // Keyboard focus lands on the table when the window comes to the front, so F2 and Ctrl+Z
   // work at once (the window frame itself would otherwise hold it).
   useEffect(() => {
-    if (!inFront || dialog) return;
+    if (!inFront || modal) return;
     const el = tableRef.current;
     if (el && !el.closest('.patience')?.contains(document.activeElement)) {
       el.focus({ preventScroll: true });
     }
-  }, [inFront, dialog]);
+  }, [inFront, modal]);
 
   // A chosen menu item or a turned-up card button unmounts with focus on it, so focus falls to
   // the page: put it back on the table (after every render, as both come with a state change).
   useEffect(() => {
-    if (!inFront || dialog) return;
+    if (!inFront || modal) return;
     const active = document.activeElement;
     if (active === null || active === document.body)
       tableRef.current?.focus({ preventScroll: true });
@@ -106,7 +111,7 @@ export function Patience({ windowId }: AppProps) {
   // F2 and Ctrl+Z belong to the window while it is the active one: they are read on the
   // document, so they also work when focus is on the page itself (#155 review).
   useEffect(() => {
-    if (!inFront || dialog) return;
+    if (!inFront || modal) return;
     const root = tableRef.current?.closest('.patience');
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -120,7 +125,7 @@ export function Patience({ windowId }: AppProps) {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [inFront, dialog]);
+  }, [inFront, modal]);
 
   const exit = () => wmDispatch({ type: 'close', id: windowId });
   const menus = patienceMenus(state, act, setDialog, exit);
@@ -169,6 +174,14 @@ export function Patience({ windowId }: AppProps) {
       )}
       {dialog === 'help' && <HowToPlayDialog onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutPatienceDialog onClose={() => setDialog(null)} />}
+      {winOpen && dialog === null && (
+        <WinDialog
+          score={state.game.score}
+          time={clockText(state.seconds)}
+          onDealAgain={() => act({ type: 'deal' })}
+          onClose={() => setWinClosed(state.game)}
+        />
+      )}
     </div>
   );
 }
