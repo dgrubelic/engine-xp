@@ -1,7 +1,7 @@
 /**
  * The contact list as plain data: every Hermes profile is a contact, placed in one of three
  * sections. No main agent, no filter. Which section a profile is in comes from a `StatusOf`
- * function; until the live status (#24) and the board (#25) feed it, everyone is Online.
+ * function: the Hermes board (#25, `boardStatus`) plus pending approvals (#24).
  */
 import type { Profile } from '../../hermes/bridge';
 import type { IconName } from '../../icons';
@@ -24,8 +24,70 @@ export interface ContactState {
 /** Where a profile belongs right now. */
 export type StatusOf = (profile: Profile) => ContactState;
 
-/** v1 before #24/#25: Hermes has told us nothing about work yet, so everyone is Online. */
+/** Before the first board answer: Hermes has told us nothing about work yet. */
 export const everyoneOnline: StatusOf = () => ({ status: 'online' });
+
+/** The fields of one `hermes kanban list --json` task that the list reads. Hermes's JSON is
+ * kept as it comes; anything else in a task is ignored. */
+export interface BoardTask {
+  id: string;
+  title: string;
+  assignee: string | null;
+  status: string;
+}
+
+/** Hermes's `kanban list --json` answer as is: a JSON list of tasks. Anything else fails
+ * visibly (shown in the error dialog), no repair. */
+export function boardTasks(json: unknown): BoardTask[] {
+  if (!Array.isArray(json)) {
+    throw new Error(
+      `hermes kanban list --json did not answer with a list: ${JSON.stringify(json)}`,
+    );
+  }
+  return json as BoardTask[];
+}
+
+/**
+ * Status straight from Hermes, per profile (= task assignee):
+ * - a blocked task, or a pending approval in an open chat → Needs you;
+ * - else a running task → Working, with the task's title;
+ * - else Online.
+ * Several tasks: the first one in Hermes's own list order wins.
+ * `pendingApprovals` = profiles with an approval waiting in an open chat; fed by #24, empty
+ * until then.
+ */
+export function boardStatus(
+  tasks: readonly BoardTask[],
+  pendingApprovals: ReadonlySet<string> = new Set(),
+): StatusOf {
+  return (profile) => {
+    const own = tasks.filter((t) => t.assignee === profile.name);
+    const blocked = own.find((t) => t.status === 'blocked');
+    if (blocked) return { status: 'needs_you', detail: `Blocked: ${blocked.title}` };
+    if (pendingApprovals.has(profile.name)) {
+      return { status: 'needs_you', detail: 'Waiting for your approval' };
+    }
+    const running = own.find((t) => t.status === 'running');
+    if (running) return { status: 'working', detail: running.title };
+    return { status: 'online' };
+  };
+}
+
+/** Blocked board tasks as Needs-you items, in Hermes's order. Only tasks of known profiles. */
+export function blockedItems(
+  tasks: readonly BoardTask[],
+  profiles: readonly Profile[],
+): NeedsYouItem[] {
+  const names = new Set(profiles.map((p) => p.name));
+  return tasks
+    .filter((t) => t.status === 'blocked' && t.assignee !== null && names.has(t.assignee))
+    .map((t) => ({
+      id: `task:${t.id}`,
+      profile: t.assignee ?? '',
+      title: 'blocked task',
+      detail: t.title,
+    }));
+}
 
 export interface Contact {
   profile: Profile;

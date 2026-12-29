@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
+import board from './fixtures/kanban-list.json';
+import { BOARD_POLL_MS } from './useBoard';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -36,14 +38,32 @@ const FAILED = {
   stderr: 'Error: profiles directory is not readable\n',
 };
 
-/** A fake bridge (the Rust commands behind the one spawn function). `profiles` is read on
- * every call, so a test can change what Hermes answers before a refresh. */
-function fakeBridge(state: { profiles: unknown[]; fail?: boolean }) {
+const BOARD_FAILED = {
+  kind: 'exit',
+  command: 'hermes kanban list --json',
+  code: 1,
+  stdout: '',
+  stderr: 'Error: kanban database is locked\n',
+};
+
+interface BridgeState {
+  profiles: unknown[];
+  fail?: boolean;
+  /** What `hermes kanban list --json` answers (an empty board if left out). */
+  board?: unknown;
+  boardFail?: boolean;
+}
+
+/** A fake bridge (the Rust commands behind the one spawn function). The state is read on
+ * every call, so a test can change what Hermes answers before a refresh or the next poll. */
+function fakeBridge(state: BridgeState) {
   const calls: string[] = [];
   desktop.isTauri = true;
   mockIPC((cmd) => {
     calls.push(cmd);
     switch (cmd) {
+      case 'kanban_list':
+        return state.boardFail ? reject(BOARD_FAILED) : (state.board ?? []);
       case 'hermes_version':
         return 'Hermes Agent v1.1.0';
       case 'connections':
@@ -181,5 +201,104 @@ describe('Chats contact list', () => {
     renderChats();
     expect(await screen.findByRole('alertdialog')).toBeTruthy();
     expect(screen.getByText('No answer from Hermes')).toBeTruthy();
+  });
+});
+
+/** Counts `kanban_list` calls so far. */
+const boardReads = (calls: string[]) => calls.filter((c) => c === 'kanban_list').length;
+
+/** Lets the fake 10 s poll timer fire and the answer land. */
+async function nextPoll() {
+  await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+}
+
+describe('Chats status from the Hermes board', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('puts each agent where the board says, and says what it reads and how often', async () => {
+    fakeBridge({
+      profiles: [profile('default'), profile('coder'), profile('ops'), profile('writer')],
+      board,
+    });
+    renderChats();
+
+    const working = await screen.findByRole('list', { name: 'Working (1)' });
+    expect(
+      within(working)
+        .getAllByRole('button')
+        .map((r) => r.textContent),
+    ).toEqual(['coder Fix the login page']);
+    const needsYou = screen.getByRole('list', { name: 'Needs you (1)' });
+    expect(
+      within(needsYou)
+        .getAllByRole('button')
+        .map((r) => r.textContent),
+    ).toEqual(['ops Blocked: Which colour for the logo?']);
+    expect(screen.getByText('ops · blocked task')).toBeTruthy();
+    const online = screen.getByRole('list', { name: 'Online (2)' });
+    expect(
+      within(online)
+        .getAllByRole('button')
+        .map((r) => r.textContent),
+    ).toEqual(['default claude-sonnet-5', 'writer claude-sonnet-5']);
+    expect(
+      screen.getByText(
+        'Status reads the Hermes board (hermes kanban list) every 10 s while Chats is open.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('reads the board every 10 s while Chats is open and stops when it closes', async () => {
+    const state: BridgeState = { profiles: [profile('default'), profile('coder')] };
+    const calls = fakeBridge(state);
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (2)' });
+    expect(boardReads(calls)).toBe(1);
+
+    state.board = board;
+    await nextPoll();
+    expect(boardReads(calls)).toBe(2);
+    expect(await screen.findByRole('list', { name: 'Working (1)' })).toBeTruthy();
+    await nextPoll();
+    expect(boardReads(calls)).toBe(3);
+
+    const chats = windowNamed('Chats')[0] as HTMLElement;
+    fireEvent.click(within(chats).getByRole('button', { name: 'Close' }));
+    expect(windowNamed('Chats')).toHaveLength(0);
+    await nextPoll();
+    await nextPoll();
+    expect(boardReads(calls)).toBe(3);
+  });
+
+  it("a failing poll shows Hermes's error once, and again only after a read worked", async () => {
+    const state: BridgeState = { profiles: [profile('coder')], board, boardFail: true };
+    const calls = fakeBridge(state);
+    renderChats();
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('hermes kanban list --json failed (exit code 1).');
+    expect(dialog.querySelector('pre')?.textContent).toBe(BOARD_FAILED.stderr);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await nextPoll();
+    await nextPoll();
+    expect(boardReads(calls)).toBe(3);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    state.boardFail = false;
+    await nextPoll();
+    expect(await screen.findByRole('list', { name: 'Working (1)' })).toBeTruthy();
+
+    state.boardFail = true;
+    await nextPoll();
+    expect(await screen.findByRole('alertdialog')).toBeTruthy();
+    // The last board answer stays on screen.
+    expect(screen.getByRole('list', { name: 'Working (1)' })).toBeTruthy();
   });
 });

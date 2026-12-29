@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '../../hermes/bridge';
-import { contactsOf, sectionsOf, type StatusOf } from './contacts';
+import {
+  blockedItems,
+  boardStatus,
+  boardTasks,
+  contactsOf,
+  sectionsOf,
+  type StatusOf,
+} from './contacts';
+import board from './fixtures/kanban-list.json';
 
 function profile(name: string, model = 'claude-sonnet'): Profile {
   return { name, model, gateway: 'stopped', active: false };
@@ -45,5 +53,55 @@ describe('contact list data', () => {
       '',
       'claude-sonnet',
     ]);
+  });
+});
+
+/** `fixtures/kanban-list.json`: hand-written in the shape of Hermes 1.1.0's
+ * `kanban list --json` (`_task_to_dict`), made-up tasks only. */
+describe('status from the Hermes board', () => {
+  const tasks = boardTasks(board);
+  const team = [profile('default'), profile('coder'), profile('ops'), profile('writer')];
+
+  it('maps running to Working with the title, blocked to Needs you, the rest to Online', () => {
+    const contacts = contactsOf(team, boardStatus(tasks));
+    expect(contacts.map((c) => [c.profile.name, c.status, c.detail])).toEqual([
+      ['default', 'online', 'claude-sonnet'],
+      ['coder', 'working', 'Fix the login page'],
+      // ops also has a running task: the blocked one needs the user first.
+      ['ops', 'needs_you', 'Blocked: Which colour for the logo?'],
+      ['writer', 'online', 'claude-sonnet'],
+    ]);
+  });
+
+  it('a pending approval in an open chat (the #24 input) puts the profile under Needs you', () => {
+    const contacts = contactsOf(team, boardStatus(tasks, new Set(['writer', 'coder'])));
+    expect(contacts.map((c) => [c.profile.name, c.status, c.detail])).toEqual([
+      ['default', 'online', 'claude-sonnet'],
+      ['coder', 'needs_you', 'Waiting for your approval'],
+      ['ops', 'needs_you', 'Blocked: Which colour for the logo?'],
+      ['writer', 'needs_you', 'Waiting for your approval'],
+    ]);
+  });
+
+  it('lists blocked tasks of known profiles in the Needs-you box', () => {
+    expect(blockedItems(tasks, team)).toEqual([
+      {
+        id: 'task:t_c3d4e5f6',
+        profile: 'ops',
+        title: 'blocked task',
+        detail: 'Which colour for the logo?',
+      },
+    ]);
+  });
+
+  it('an empty board leaves everyone Online', () => {
+    const contacts = contactsOf(team, boardStatus(boardTasks([])));
+    expect(contacts.every((c) => c.status === 'online')).toBe(true);
+  });
+
+  it('fails visibly when Hermes answers something other than a list', () => {
+    expect(() => boardTasks({ error: 'x' })).toThrow(
+      'hermes kanban list --json did not answer with a list: {"error":"x"}',
+    );
   });
 });

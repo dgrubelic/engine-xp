@@ -430,8 +430,16 @@ body {
 .chats__foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 6px 4px 4px;
+}
+
+/* Help line: what the status reads and how often. */
+.chats__source {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #555;
 }
 
 /* ---------- Agent window (#22) and the chat placeholder ---------- */

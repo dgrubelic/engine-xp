@@ -6,6 +6,8 @@ import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
 import {
+  blockedItems,
+  boardStatus,
   contactsOf,
   everyoneOnline,
   sectionsOf,
@@ -13,6 +15,7 @@ import {
   type ContactStatus,
   type NeedsYouItem,
 } from './contacts';
+import { BOARD_SOURCE_TEXT, useBoard } from './useBoard';
 
 /** The Chats app: the contact list of every Hermes profile, behind the Hermes check. */
 export function Chats({ windowId }: AppProps) {
@@ -46,8 +49,9 @@ async function load(connectionId: string): Promise<Loaded> {
   }
 }
 
-/** Until #24/#25: nothing waits for the user yet. */
-const NO_ITEMS: readonly NeedsYouItem[] = [];
+/** Profiles with an approval waiting in an open chat: the one input #24 feeds (empty until
+ * then; no approval UI here). */
+const PENDING_APPROVALS: ReadonlySet<string> = new Set();
 
 function ContactList({ windowId }: { windowId: string }) {
   const showError = useShowError();
@@ -56,6 +60,7 @@ function ContactList({ windowId }: { windowId: string }) {
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<ContactStatus>>(new Set());
+  const board = useBoard(THIS_MAC, showError);
 
   const apply = useCallback(
     (result: Loaded) => {
@@ -99,7 +104,10 @@ function ContactList({ windowId }: { windowId: string }) {
     });
   }
 
-  const sections = sectionsOf(contactsOf(snapshot?.profiles ?? [], everyoneOnline));
+  const profiles = snapshot?.profiles ?? [];
+  const statusOf = board ? boardStatus(board, PENDING_APPROVALS) : everyoneOnline;
+  const sections = sectionsOf(contactsOf(profiles, statusOf));
+  const needsYou: readonly NeedsYouItem[] = board ? blockedItems(board, profiles) : [];
   const count = snapshot?.profiles.length ?? 0;
 
   return (
@@ -132,8 +140,8 @@ function ContactList({ windowId }: { windowId: string }) {
         {sections.map((section) => {
           const open = !collapsed.has(section.status);
           const headId = `${windowId}-${section.status}`;
-          const items = section.status === 'needs_you' ? NO_ITEMS : null;
-          const total = items ? items.length : section.contacts.length;
+          const items = section.status === 'needs_you' ? needsYou : null;
+          const total = section.contacts.length;
           return (
             <section
               key={section.status}
@@ -171,6 +179,7 @@ function ContactList({ windowId }: { windowId: string }) {
       </div>
 
       <div className="chats__foot">
+        <p className="chats__source">{BOARD_SOURCE_TEXT}</p>
         <button type="button" disabled title="Not available yet">
           + Add an agent
         </button>
