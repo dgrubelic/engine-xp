@@ -9,11 +9,48 @@ const code = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{t
   query: '?raw',
   import: 'default',
 });
-const styles = import.meta.glob<string>('/src/**/*.css', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-});
+// Vitest hands CSS imports back empty (even `?raw`, #118), so read the CSS files with Node
+// itself. The repo has no Node types, hence the narrow local type. Tests run from the repo root.
+type Fs = {
+  readFileSync(path: string, encoding: 'utf8'): string;
+  readdirSync(path: string, options: { recursive: true }): string[];
+};
+const node = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: string): unknown; cwd(): string };
+  }
+).process;
+const fs = node.getBuiltinModule('node:fs') as Fs;
+const srcDir = `${node.cwd()}/src`;
+const styles: Record<string, string> = Object.fromEntries(
+  fs
+    .readdirSync(srcDir, { recursive: true })
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => [`/src/${file}`, fs.readFileSync(`${srcDir}/${file}`, 'utf8')]),
+);
+
+/**
+ * CSS pictures allowed by the CSS guard, as `file: selector`. The wallpaper is a picture, not
+ * an icon. The other three are small inline SVG drawings from the window chrome (#65); they
+ * were already there when #118 made the guard read the real CSS, so they are listed here
+ * as they are (no CSS change in #118). Any new `url(...)` in CSS fails the guard.
+ */
+const CSS_PICTURES = [
+  "/src/shell/shell.css: url('./wallpaper.jpg')",
+  '/src/index.css: .chats__need::before',
+  '/src/index.css: .explorer .explorer__task-toggle',
+  '/src/index.css: .xp-size-grip',
+];
+
+/** The selector of the CSS rule that holds position `at` (comments removed). */
+function ruleSelector(text: string, at: number): string {
+  const open = text.lastIndexOf('{', at);
+  const start = Math.max(text.lastIndexOf('}', open), text.lastIndexOf(';', open)) + 1;
+  return text
+    .slice(start, open)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .trim();
+}
 
 const IMAGE = /\.(svg|png|ico|gif|jpe?g|webp|bmp)\b/;
 
@@ -65,11 +102,22 @@ describe('one icon lookup', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('CSS draws no icons (only the wallpaper picture)', () => {
+  test('the CSS guard sees the real CSS', () => {
+    expect(Object.keys(styles)).toContain('/src/index.css');
+    expect(Object.keys(styles).length).toBeGreaterThan(5);
+    expect(styles['/src/index.css']?.length ?? 0).toBeGreaterThan(1000);
+  });
+
+  test('CSS draws no icons (only the listed pictures)', () => {
     const offenders: string[] = [];
     for (const [path, text] of Object.entries(styles)) {
-      for (const url of text.match(/url\([^)]*\)/g) ?? []) {
-        if (url !== "url('./wallpaper.jpg')") offenders.push(`${path}: ${url}`);
+      for (const match of text.matchAll(/url\([^)]*\)/g)) {
+        const url = match[0];
+        const allowed =
+          CSS_PICTURES.includes(`${path}: ${url}`) ||
+          (url.startsWith('url("data:') &&
+            CSS_PICTURES.includes(`${path}: ${ruleSelector(text, match.index)}`));
+        if (!allowed) offenders.push(`${path}: ${url.slice(0, 80)}`);
       }
     }
     expect(offenders).toEqual([]);
