@@ -41,6 +41,9 @@ export function DisplayProperties({
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const browseRef = useRef<HTMLButtonElement>(null);
+  /** Set when the file picker closed: Browse... takes the focus back once enabled. */
+  const refocusBrowse = useRef(false);
   const [pending, setPending] = useState<{ source: Source; position: Position } | null>(null);
   const [preview, setPreview] = useState<{ key: string; picture: Picture | null } | null>(null);
   const [browsing, setBrowsing] = useState(false);
@@ -170,6 +173,7 @@ export function DisplayProperties({
 
   async function browse() {
     setBrowsing(true);
+    let failed = false;
     try {
       // Cancel in the file picker = null: nothing changes at all.
       const source = await store.browse();
@@ -179,11 +183,23 @@ export function DisplayProperties({
         choose(source);
       }
     } catch (e) {
+      failed = true;
       showError(e, { title: 'Display Properties' });
     } finally {
+      // XP: after the file dialog closes (pick or cancel), focus is back on Browse... so
+      // Enter or Esc work at once (#67). An error dialog keeps the focus it took.
+      refocusBrowse.current = !failed;
       setBrowsing(false);
     }
   }
+
+  // Browse... is disabled while the picker is open, so it can take the focus only once it
+  // is enabled again: after the render that ends `browsing`.
+  useEffect(() => {
+    if (browsing || !refocusBrowse.current) return;
+    refocusBrowse.current = false;
+    browseRef.current?.focus();
+  }, [browsing]);
 
   const shown: WallpaperState['shown'] =
     selected.kind === 'ours' || selected.kind === 'none'
@@ -268,7 +284,7 @@ export function DisplayProperties({
             ))}
           </ul>
           <div className="display-props__side">
-            <button type="button" disabled={browsing} onClick={() => void browse()}>
+            <button ref={browseRef} type="button" disabled={browsing} onClick={() => void browse()}>
               Browse...
             </button>
             <label htmlFor={`${id}-pos`} className="display-props__label">

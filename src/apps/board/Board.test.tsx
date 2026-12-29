@@ -270,10 +270,10 @@ describe('Board window', () => {
     fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'F5' });
     for (let i = 0; i < 4; i += 1) await tick();
     expect(reads(fake)).toHaveLength(before + 2);
-    // Never while typing: F5 in Look for leaves the board alone.
+    // F5 has no typing meaning, so it refreshes from a field too, as in XP Explorer (#67).
     fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Look for:' }), { key: 'F5' });
     for (let i = 0; i < 4; i += 1) await tick();
-    expect(reads(fake)).toHaveLength(before + 2);
+    expect(reads(fake)).toHaveLength(before + 3);
   });
 
   it('a By project folder sets the Project filter: Filter Applied until Show all projects', async () => {

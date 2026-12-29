@@ -84,7 +84,9 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
     const el = ref.current;
     if (!el) return;
     function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape' && !busy) {
+      // Esc, and Alt+F4 as in an XP dialog: close the dialog only, never the window (#67).
+      const altF4 = e.key === 'F4' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+      if ((e.key === 'Escape' || altF4) && !busy) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -114,12 +116,15 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
     return () => el.removeEventListener('keydown', onKeyDown);
   }, [busy, onClose]);
 
-  // Modal: a click on the backdrop must not take focus out of the dialog.
+  // Modal: a click on the backdrop, or on a part of the dialog that takes no focus (its title
+  // bar, text), must not take focus out of the dialog to the window behind it (#67: Alt+F4
+  // would then close the window).
   useEffect(() => {
     const backdrop = ref.current?.parentElement;
     if (!backdrop) return;
     function onMouseDown(e: MouseEvent) {
-      if (e.target === backdrop) e.preventDefault();
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t?.closest(`${FOCUSABLE}, label`)) e.preventDefault();
     }
     backdrop.addEventListener('mousedown', onMouseDown);
     return () => backdrop.removeEventListener('mousedown', onMouseDown);

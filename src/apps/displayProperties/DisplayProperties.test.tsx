@@ -185,6 +185,26 @@ describe('Display Properties (#69)', () => {
     expect((await screen.findByRole('alertdialog')).textContent).toContain('denied');
   });
 
+  it('focus is back on Browse... after the picker closes, on pick and on cancel (#67)', async () => {
+    for (const answer of ['Holiday.png', null]) {
+      let close: (name: string | null) => void = () => {};
+      const paper = paperWithFolder(() => new Promise((r) => (close = r)));
+      const win = await renderDialog(paper);
+      const browse = within(win).getByRole('button', { name: 'Browse...' });
+      browse.focus();
+      fireEvent.click(browse);
+      // While the picker is open the button is disabled; the desktop gets the focus.
+      await vi.waitFor(() => expect(browse).toHaveProperty('disabled', true));
+      (document.activeElement as HTMLElement | null)?.blur();
+      await act(async () => {
+        close(answer);
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => expect(document.activeElement).toBe(browse));
+      cleanup();
+    }
+  });
+
   describe('Browse... and the XP rule "nothing changes until OK or Apply" (QA B6/B7)', () => {
     const options = (list: HTMLElement) =>
       within(list)

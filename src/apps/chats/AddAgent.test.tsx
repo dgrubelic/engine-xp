@@ -203,6 +203,31 @@ describe('Add agent', () => {
     expect(creates(calls)).toEqual([]);
   });
 
+  it('Alt+F4 closes only the dialog, also after a click on its title bar (#67)', async () => {
+    fakeBridge({ profiles: [profile('default', true)] });
+    let dialog = await openDialog();
+    const chats = () => screen.queryByRole('region', { name: 'Chats' });
+    expect(chats()).toBeTruthy();
+
+    // A press on the title bar (no focusable part) keeps focus in the dialog, as the backdrop
+    // does; a press on a field still focuses it.
+    const bar = dialog.querySelector('.title-bar') as HTMLElement;
+    expect(fireEvent.mouseDown(bar)).toBe(false);
+    expect(fireEvent.mouseDown(within(dialog).getByLabelText('Name:'))).toBe(true);
+
+    // Focus on the window section behind the open dialog: Alt+F4 leaves the window open.
+    const win = chats() as HTMLElement;
+    win.focus();
+    fireEvent.keyDown(win, { key: 'F4', altKey: true });
+    expect(chats()).toBeTruthy();
+
+    // Inside the dialog, Alt+F4 closes the dialog and only the dialog.
+    dialog = screen.getByRole('dialog', { name: 'Add an agent' });
+    fireEvent.keyDown(within(dialog).getByLabelText('Name:'), { key: 'F4', altKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Add an agent' })).toBeNull();
+    expect(chats()).toBeTruthy();
+  });
+
   it('keeps Tab inside the dialog and gives focus back to the Add button on close', async () => {
     fakeBridge({ profiles: [profile('default', true)] });
     render(

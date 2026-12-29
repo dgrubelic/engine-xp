@@ -450,7 +450,7 @@ describe('windows', () => {
     const icon = within(win).getByRole('button', { name: 'System menu' });
     const menuItems = () =>
       [...within(win).getByRole('menu').querySelectorAll('[role^="menuitem"]')].map((el) => [
-        el.textContent,
+        el.firstChild?.textContent,
         el.getAttribute('aria-disabled') === 'true',
       ]);
 
@@ -474,6 +474,46 @@ describe('windows', () => {
     expect(within(win).getByRole('button', { name: 'Maximize' })).toBeTruthy();
 
     fireEvent.doubleClick(icon);
+    expect(screen.queryByRole('region', { name: 'Notepad' })).toBeNull();
+  });
+
+  test('system menu: Close is the bold default with Alt+F4, and Alt+F4 closes (#67)', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
+    fireEvent.click(within(win).getByRole('button', { name: 'System menu' }));
+    const close = within(within(win).getByRole('menu')).getByRole('menuitem', { name: 'Close' });
+    expect(close.classList.contains('desktop-menu__item--default')).toBe(true);
+    expect(close.getAttribute('aria-keyshortcuts')).toBe('Alt+F4');
+    expect(close.querySelector('.desktop-menu__shortcut')?.textContent).toBe('Alt+F4');
+    fireEvent.keyDown(close, { key: 'Escape' });
+
+    // Option+F4 on the Mac keyboard: the window closes, from anywhere inside it.
+    const text = within(win).getByRole('textbox', { name: 'Text' });
+    fireEvent.keyDown(text, { key: 'F4', altKey: true, shiftKey: true });
+    expect(screen.getByRole('region', { name: 'Notepad' })).toBeTruthy();
+    fireEvent.keyDown(text, { key: 'F4' });
+    expect(screen.getByRole('region', { name: 'Notepad' })).toBeTruthy();
+    fireEvent.keyDown(text, { key: 'F4', altKey: true });
+    expect(screen.queryByRole('region', { name: 'Notepad' })).toBeNull();
+  });
+
+  test('click the desktop, then the title bar: Alt+F4 closes the window (#67)', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
+    const icon = within(screen.getByRole('list', { name: 'Desktop' })).getByRole('button', {
+      name: 'Notepad',
+    });
+    fireEvent.pointerDown(icon);
+    act(() => icon.focus());
+    expect(win.contains(document.activeElement)).toBe(false);
+
+    const bar = win.querySelector('.wm-window__bar') as HTMLElement;
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 100, clientY: 40 });
+    fireEvent.pointerUp(bar, { button: 0, pointerId: 1, clientX: 100, clientY: 40 });
+    expect(win.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'F4', altKey: true });
     expect(screen.queryByRole('region', { name: 'Notepad' })).toBeNull();
   });
 

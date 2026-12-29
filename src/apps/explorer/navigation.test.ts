@@ -57,6 +57,19 @@ describe('navKey', () => {
     expect(navKey({ ...key('Backspace'), target: input })).toBeNull();
     expect(navKey({ ...key('F5'), target: item })).toBeNull();
   });
+
+  it('F5 refreshes from the Address box; Backspace and Option+arrows stay in it (#67)', () => {
+    const address = document.createElement('input');
+    expect(navKey({ ...key('F5'), target: address })).toBe('refresh');
+    expect(navKey({ ...key('F5', { shiftKey: true }), target: address })).toBeNull();
+    expect(navKey({ ...key('Backspace'), target: address })).toBeNull();
+    expect(navKey({ ...key('ArrowLeft', { altKey: true }), target: address })).toBeNull();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const field = document.createElement('input');
+    dialog.append(field);
+    expect(navKey({ ...key('F5'), target: field })).toBeNull();
+  });
 });
 
 describe('resolveAddress', () => {

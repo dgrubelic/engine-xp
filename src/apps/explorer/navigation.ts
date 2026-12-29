@@ -57,6 +57,18 @@ export function navKey(e: {
   target: EventTarget | null;
 }): NavKey | null {
   const t = e.target instanceof Element ? e.target : null;
+  // F5 is a window accelerator with no typing meaning, so it refreshes from the Address
+  // box too (XP Explorer, #67). Menus and dialogs still keep it.
+  if (
+    e.key === 'F5' &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    !t?.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')
+  ) {
+    return 'refresh';
+  }
   // A field (typing) or an open menu / list (its own keys) keeps the key.
   if (
     t?.closest(

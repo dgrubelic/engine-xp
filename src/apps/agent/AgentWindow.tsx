@@ -252,13 +252,15 @@ export function AgentWindow({ windowId, params }: AppProps) {
           const headId = `${windowId}-g-${g.key}`;
           return (
             <section key={g.key} className="agent-window__group" aria-labelledby={headId}>
-              <h2 className="agent-window__group-title" id={headId}>
+              {/* Explorer "Show in Groups" header (A-5, #67): the name only; the chat count
+                  is the tooltip, as in the Explorer groups. */}
+              <h2
+                className="agent-window__group-title"
+                id={headId}
+                title={`${g.chats.length} ${g.chats.length === 1 ? 'chat' : 'chats'}`}
+              >
                 {g.title}
                 {g.path && <span className="agent-window__path"> {g.path}</span>}
-                <span className="agent-window__count">
-                  {' '}
-                  · {g.chats.length} {g.chats.length === 1 ? 'chat' : 'chats'}
-                </span>
               </h2>
               <ul aria-labelledby={headId}>
                 {g.chats.map((chat) => (

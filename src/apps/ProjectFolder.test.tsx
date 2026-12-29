@@ -658,10 +658,10 @@ describe('project folder toolbar and Address band (#64)', () => {
     fireEvent.keyDown(row(win, 'bakery'), { key: 'F5' });
     await tick();
     expect(count('projects')).toBe(projects + 2);
-    // Never while typing: F5 in the Address box leaves Hermes alone.
+    // F5 has no typing meaning, so it refreshes from the Address box too, as in XP (#67).
     fireEvent.keyDown(address(win), { key: 'F5' });
     await tick();
-    expect(count('projects')).toBe(projects + 2);
+    expect(count('projects')).toBe(projects + 3);
 
     // Inside a folder the button re-reads the listing too.
     fireEvent.doubleClick(row(win, 'bakery'));

@@ -76,7 +76,12 @@ function renderDesktop(startOpen = false) {
 function names(menu: HTMLElement): (string | null)[] {
   return [...menu.querySelectorAll('[role^="menuitem"]')]
     .filter((el) => el.closest('[role="menu"]') === menu)
-    .map((el) => el.textContent);
+    .map((el) => {
+      // The name only: drop the grey shortcut column ("Alt+F4").
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelector('.desktop-menu__shortcut')?.remove();
+      return copy.textContent;
+    });
 }
 
 describe('Start menu All Programs (#66)', () => {
@@ -201,6 +206,22 @@ describe('desktop right-click (#66)', () => {
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
     expect(menu.isConnected).toBe(true);
     expect(document.activeElement?.textContent).toBe('Arrange Icons By');
+  });
+
+  test('hovering an item moves the keyboard position: ↓ goes on from it (#67)', () => {
+    const { container } = renderDesktop();
+    const desk = area(container);
+    desk.focus();
+    fireEvent.keyDown(desk, { key: 'F10', shiftKey: true });
+    const menu = screen.getByRole('menu', { name: 'Desktop' });
+    const own = [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter(
+      (el) => el.closest('[role="menu"]') === menu,
+    );
+    const refresh = own.find((el) => el.textContent === 'Refresh') as HTMLElement;
+    fireEvent.pointerEnter(refresh);
+    expect(document.activeElement).toBe(refresh);
+    fireEvent.keyDown(refresh, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(own[own.indexOf(refresh) + 1]);
   });
 
   test('same-name folders: name and path on their own lines, full path as tooltip', async () => {
@@ -339,5 +360,11 @@ describe('pure helpers (#66)', () => {
       ['Maximize', true],
       ['Close', false],
     ]);
+    // XP: Close is the default (bold) item and shows its accelerator (#67).
+    expect(items.find((i) => i.label === 'Close')).toMatchObject({
+      isDefault: true,
+      shortcut: 'Alt+F4',
+    });
+    expect(items.filter((i) => i.isDefault)).toHaveLength(1);
   });
 });

@@ -493,6 +493,19 @@ button.xp-plain:focus-visible {
   color: #fff;
 }
 
+/* Hover moves focus (#67): once the keyboard moves on, the hovered row goes plain, as in XP.
+   Disabled rows are left out on purpose: they keep their own grey. */
+.desktop-menu:focus-within
+  .desktop-menu__item:hover:not(:focus, .desktop-menu__item--open, [aria-disabled='true']) {
+  --btn-bg: transparent;
+  color: inherit;
+}
+
+/* XP draws a menu's default command bold (Close in the system menu, #67). */
+.desktop-menu__item--default {
+  font-weight: 700;
+}
+
 /* XP menus (#64): tick/dot in the left padding, grey right-aligned shortcut column. */
 .desktop-menu__check {
   position: absolute;
@@ -512,6 +525,12 @@ button.xp-plain:focus-visible {
 .desktop-menu__item:focus-visible .desktop-menu__shortcut,
 .desktop-menu--key .desktop-menu__item:focus .desktop-menu__shortcut {
   color: #fff;
+}
+
+.desktop-menu:focus-within
+  .desktop-menu__item:hover:not(:focus, [aria-disabled='true'])
+  .desktop-menu__shortcut {
+  color: #aca899;
 }
 
 .desktop-menu__item[aria-disabled='true'] {

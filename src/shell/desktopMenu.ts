@@ -106,7 +106,14 @@ export function windowMenuItems(
       disabled: win.maximized && !win.minimized,
       onSelect: run(win.maximized ? { type: 'focus', id } : { type: 'toggleMaximize', id }),
     },
-    { label: 'Close', separatorBefore: true, onSelect: run({ type: 'close', id }) },
+    // XP: Close is the default (bold) item, with its accelerator; Window.tsx wires Alt+F4.
+    {
+      label: 'Close',
+      shortcut: 'Alt+F4',
+      isDefault: true,
+      separatorBefore: true,
+      onSelect: run({ type: 'close', id }),
+    },
   ];
 }
 

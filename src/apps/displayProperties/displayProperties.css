@@ -148,6 +148,8 @@
 
 .display-props__side select {
   width: 100%;
+  /* XP.css leaves 32 px for a 15 px arrow, which cuts "Stretch" in the 75 px box (#67). */
+  padding-right: 20px;
 }
 
 .display-props__buttons {

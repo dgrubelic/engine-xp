@@ -319,10 +319,10 @@ describe('My Computer', () => {
     fireEvent.keyDown(within(win).getByText('Regex for postcodes'), { key: 'F5' });
     await tick();
     expect(reads()).toBe(before + 2);
-    // Never while typing: F5 in the Address box leaves Hermes alone.
+    // F5 has no typing meaning, so it refreshes from the Address box too, as in XP (#67).
     fireEvent.keyDown(within(win).getByRole('combobox', { name: 'Address' }), { key: 'F5' });
     await tick();
-    expect(reads()).toBe(before + 2);
+    expect(reads()).toBe(before + 3);
   });
 
   it('same toolbar as a folder: Back, Forward and Up greyed at the top; Other places', async () => {

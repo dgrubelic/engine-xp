@@ -53,19 +53,32 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   const [sysMenu, setSysMenu] = useState<{ byKey: boolean; back: HTMLElement | null } | null>(null);
 
   // Alt+Space opens the system menu, as in XP (Option+Space on the Mac keyboard).
+  // Alt+F4 closes the window, the system menu's Close accelerator (Option+F4, with fn on
+  // Mac keyboards). Inside an in-window dialog (Add an agent) it is left alone: XP's
+  // Alt+F4 there would close that dialog, never the window behind it.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && (e.code === 'Space' || e.key === ' ') && !e.metaKey && !e.ctrlKey) {
+      if (!e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault();
         const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setSysMenu({ byKey: true, back });
+        return;
+      }
+      if (e.key === 'F4' && !e.shiftKey) {
+        const t = e.target instanceof Element ? e.target : null;
+        if (t?.closest('[role="dialog"], [role="alertdialog"]')) return;
+        // A modal dialog open in the window, focus somehow outside it: never close behind it.
+        if (el.querySelector('[aria-modal="true"]')) return;
+        e.preventDefault();
+        dispatch({ type: 'close', id });
       }
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, []);
+  }, [dispatch, id]);
 
   // Bring keyboard focus along when the window becomes active (opened, restored, or the
   // window above it closed), unless focus is already inside it or a dialog has it (#77).
@@ -136,7 +149,13 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
       {/* Double-click is a mouse shortcut; the Maximize/Restore button does the same by keyboard. */}
       <div
         className="title-bar wm-window__bar"
-        onPointerDown={(e) => startDrag(e, null)}
+        onPointerDown={(e) => {
+          // startDrag prevents the default focus move, and an already active window gets no
+          // focus effect: focus it here, or Alt+F4 / Alt+Space would go to the desktop (#67).
+          if (!ref.current?.contains(document.activeElement))
+            ref.current?.focus({ preventScroll: true });
+          startDrag(e, null);
+        }}
         onDoubleClick={(e) => {
           if (!onButton(e)) dispatch({ type: 'toggleMaximize', id });
         }}

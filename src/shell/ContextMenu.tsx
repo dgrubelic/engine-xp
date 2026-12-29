@@ -23,6 +23,8 @@ export interface ContextMenuItem {
   shortcut?: string;
   /** Greyed, can't be chosen (e.g. Restore on a window that is already restored). */
   disabled?: boolean;
+  /** The menu's default command, drawn bold as in XP (Close in the system menu). */
+  isDefault?: boolean;
   /** XP menu line above this item. */
   separatorBefore?: boolean;
   /** A 16 px icon at the left (Start menu All Programs). */
@@ -186,8 +188,12 @@ export function MenuList({
             tabIndex={-1}
             className={`xp-plain desktop-menu__item${isSub ? ' desktop-menu__item--sub' : ''}${
               isOpen ? ' desktop-menu__item--open' : ''
-            }`}
-            onPointerEnter={() => later(hasSub(item) ? index : null)}
+            }${item.isDefault ? ' desktop-menu__item--default' : ''}`}
+            onPointerEnter={(e) => {
+              // Hovering moves the keyboard position too (XP): ↓ goes on from this item.
+              e.currentTarget.focus();
+              later(hasSub(item) ? index : null);
+            }}
             onClick={(e) => {
               if (item.disabled) return;
               if (isSub) {

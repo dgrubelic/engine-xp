@@ -153,8 +153,11 @@ async function renderAgent() {
   return win;
 }
 
+/** Header text plus its tooltip (the count lives in `title`, as in the Explorer groups). */
 const groupTitles = (win: HTMLElement) =>
-  [...win.querySelectorAll('.agent-window__group-title')].map((h) => h.textContent);
+  [...win.querySelectorAll('.agent-window__group-title')].map(
+    (h) => `${h.textContent} · ${h.getAttribute('title')}`,
+  );
 
 const row = (win: HTMLElement, title: string) =>
   within(win).getByText(title).closest('button') as HTMLButtonElement;

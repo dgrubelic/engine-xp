@@ -637,8 +637,14 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   margin-top: 4px;
 }
 
+/* XP.css resets textareas to border 0; an XP text box has the 1 px #7f9db9 frame on white,
+   multi-line or not (#67). */
 .add-agent__body textarea {
-  /* Start height = rows 2; grows with the text up to a cap, then scrolls (#134, sendBoxHeight.ts). */
+  border: 1px solid #7f9db9;
+  background: #fff;
+  padding: 2px 3px;
+  /* Start height = rows 2; grows with the text up to a cap, then scrolls (#134, sendBoxHeight.ts).
+     fitTextBox reads this padding and border from the computed style, so the cap stays 8 lines. */
   flex: none;
   overflow-y: hidden;
   resize: none;
@@ -1245,14 +1251,17 @@ button.xp-plain.chat-approval__option:disabled {
   list-style: none;
 }
 
+/* Same XP "Show in Groups" header as .explorer__group-title (A-5, #67). */
 .agent-window__group-title {
-  margin: 6px 6px 2px;
-  padding-bottom: 2px;
+  margin: 8px 6px 2px;
+  padding-bottom: 3px;
   font-size: 12px;
-  border-bottom: 1px solid #c0c0c0;
+  font-weight: 400;
+  color: #215dc6;
+  border-bottom: 0;
+  background: linear-gradient(90deg, #a5b6e3, transparent) no-repeat left bottom / 100% 1px;
 }
 
-.agent-window__count,
 .agent-window__path,
 .agent-window__pin {
   font-weight: 400;
