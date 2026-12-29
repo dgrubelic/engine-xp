@@ -193,7 +193,7 @@ describe('wallpaper list and choice (#69)', () => {
     expect(pictureSize(new Uint8Array([1, 2, 3]))).toBeNull();
   });
 
-  it('refuses a picture claiming over 50 megapixels before decoding it (hamon-cto)', async () => {
+  it('refuses a picture claiming over 50 megapixels before decoding it', async () => {
     const decode = vi.fn(() => Promise.resolve({ width: 1, height: 1 }));
     for (const bomb of [
       jpegHeader(65535, 65535),
@@ -233,7 +233,7 @@ describe('wallpaper list and choice (#69)', () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
-  it('keeps at most a few read pictures as data URLs (hamon-cto nit)', async () => {
+  it('keeps at most a few read pictures as data URLs', async () => {
     const names = ['A', 'B', 'C', 'D', 'E', 'F'].map((n) => `${DESKTOP}/${n}.jpg`);
     const { icons, paper, read } = setup(names.map((name) => ({ name, problem: null })));
     paper.start();

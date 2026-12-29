@@ -6,7 +6,7 @@
 //! runs --json` (see `calls`), never from Hermes's files.
 //!
 //! Hermes 1.1.0 prints one line per event:
-//! `[2026-12-29 07:41] t_e5a68fe0 completed          (@hamon-dev) {'summary': '...'}`
+//! `[2026-12-29 07:41] t_e5a68fe0 completed          (@coder) {'summary': '...'}`
 //! (time, task id, event kind, `@assignee` or `@-`, then the payload as Python text). Only the
 //! first three fields are read. Fragile by nature: a line we cannot read is handed on as is.
 
@@ -190,7 +190,7 @@ mod tests {
     use std::time::Instant;
 
     const LINE: &str =
-        "[2026-12-29 07:41] t_e5a68fe0 completed          (@hamon-dev) {'summary': 'PR #53'}";
+        "[2026-12-29 07:41] t_e5a68fe0 completed          (@coder) {'summary': 'PR #53'}";
 
     #[test]
     fn reads_task_id_kind_and_assignee() {
@@ -199,7 +199,7 @@ mod tests {
             Some(WatchEvent::Task {
                 task_id: "t_e5a68fe0".into(),
                 kind: "completed".into(),
-                assignee: Some("hamon-dev".into()),
+                assignee: Some("coder".into()),
                 line: LINE.into(),
             })
         );
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(parse_line(""), None);
         for odd in [
             "[2026-12-29 07:41]",
-            "[2026-12-29 07:41] t_1 completed hamon-dev",
+            "[2026-12-29 07:41] t_1 completed coder",
             "[2026-12-29 07:41] -h completed (@x)",
         ] {
             assert_eq!(

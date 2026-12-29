@@ -400,7 +400,7 @@ describe('Board window', () => {
     expect(folder(/^Needs you/).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('a Hamon-size board: Done shows the newest 200, Today open, older groups closed', async () => {
+  it('a large board: Done shows the newest 200, Today open, older groups closed', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     fakeBridge(bigBoard(nowSec));
     await renderBoard();

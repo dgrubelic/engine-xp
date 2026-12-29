@@ -1,7 +1,7 @@
 //! Hermes projects and which chats belong to them (#21). Data only; the desktop folders, the
 //! project folder window, the agent window and My Computer read the [`Snapshot`].
 //!
-//! Where the data comes from (Hermes 1.1.0, facts: hamon-cto `engine-xp-chats-redraw-facts.md`):
+//! Where the data comes from (Hermes 1.1.0):
 //! - Projects: `hermes -p <profile> project list` (slugs only, archived left out), then
 //!   `project show <slug>` for id, name, primary and folders. Keyed on the id: slugs do not
 //!   follow names.

@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn profile_names() {
-        for ok in ["xptest", "hamon-dev", "a", "p_2"] {
+        for ok in ["xptest", "coder", "a", "p_2"] {
             assert!(valid_profile_name(ok), "{ok}");
         }
         for bad in [

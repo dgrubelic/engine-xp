@@ -4,7 +4,7 @@
 //! it only reads known file names from the folders the user picked (at most one per source,
 //! [`Source`]: a new pick of the same source replaces the old one).
 //!
-//! Rules (security, reviewed by hamon-cto):
+//! Rules (security):
 //! - A folder comes only from the native folder picker (the app, not the web view, opens it)
 //!   and is saved as a path in `own-folder.json` in the app's config folder. Nothing else.
 //! - Only [`known`] names are read, from `src/icons/own-folder.json`: the open format's

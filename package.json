@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "license": "MIT",
-  "author": "Hamon",
+  "author": "Davor Grubelić",
   "type": "module",
   "engines": {
     "node": ">=24"

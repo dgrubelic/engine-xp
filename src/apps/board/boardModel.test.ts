@@ -227,7 +227,7 @@ describe('grouping', () => {
     expect(timeText(done[3]?.completed_at, now)).toBe('01/11/2026');
   });
 
-  test('a Hamon-size board: Done keeps the newest 200, counted in full', () => {
+  test('a large board: Done keeps the newest 200, counted in full', () => {
     const nowSec = Math.floor(new Date(2026, 11, 29, 15, 0).getTime() / 1000);
     const board = bigBoard(nowSec);
     const tree = folderTree(board, new Map(), { ...base, placed: false });

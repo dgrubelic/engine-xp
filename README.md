@@ -2,6 +2,8 @@
 
 A Windows XP style desktop app for macOS that is a shell for the [Hermes Agent](https://hermes-agent.nousresearch.com) you already run on your own computer. The desktop is a web app (Vite + React + TypeScript (strict) with [XP.css](https://github.com/botoxparty/XP.css), MIT) inside a [Tauri 2](https://tauri.app) window; the Rust side talks to Hermes through the `hermes` CLI. No server of ours and no secrets.
 
+Engine XP is not affiliated with, endorsed or sponsored by Microsoft. Windows and Windows XP are trademarks of Microsoft Corporation. The project ships none of Microsoft's assets.
+
 Right now it has the desktop shell (boot, welcome, desktop, taskbar, Start menu), the window manager with two apps (About and Notepad) and the Hermes bridge (no Hermes UI yet).
 
 ## Build the app (macOS)
@@ -221,11 +223,11 @@ Nothing from the folder is copied into the app or this repo; only the folder's p
 - Either folder works as the pick: the collection's root (the whole repo, downloaded or cloned) or its `Icons/Windows XP` folder. Engine XP tells them apart by looking for the mapped file names; it never reads above the picked folder.
 - Any slot also takes the slot-name files of [Make your own icon set](#make-your-own-icon-set) in the picked folder (and in any other chosen folder); they win over the collection's file.
 - Wallpapers: the `wallpapers` kind in the same mapping (`Wallpapers/Windows XP/Desktop`, slot `bliss` = the preselected one). Rust lists only that folder and reads only `.bmp`/`.jpg`/`.jpeg` files lying directly in it (bare names directly in the pick only when the pick IS that folder, found by Bliss being there; never in the collection root or the icons folder). Caps: 1 MB per icon (SVG too, #106), 32 MB per wallpaper or Browse... picture (a 4K 24-bit BMP is ~25 MB); the web view also refuses any picture whose header claims more than 50 megapixels before decoding it. A Browse... picture stays pending in Rust's memory until OK/Apply; only then is its path saved. The choice (file name and Position) is kept in the web view's localStorage (`engine-xp.wallpaper`), never the picture.
-- The Control Panel text names no collection on purpose. Whether this README keeps naming it before the repo goes public is on the founder's go-public list.
+- The Control Panel text names no collection on purpose.
 
 ## Licence
 
-Engine XP is licensed under the MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Hamon.
+Engine XP is licensed under the MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Davor Grubelić.
 
 Third-party material: see [NOTICE](NOTICE). Not covered by the MIT licence:
 

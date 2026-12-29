@@ -223,7 +223,7 @@ export async function browserDecode(
 }
 
 /**
- * Most pixels a picture may claim before it is decoded (hamon-cto: a small crafted JPEG or RLE
+ * Most pixels a picture may claim before it is decoded (a small crafted JPEG or RLE
  * BMP can claim 65535 x 65535, many GB once decoded, and the saved choice would crash the web
  * view at every start). 50 MP holds an 8K screen (33 MP) with room.
  */

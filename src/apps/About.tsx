@@ -18,14 +18,14 @@ export function About({ windowId }: AppProps) {
       </p>
       <p>
         {APP_TITLE} is not affiliated with, endorsed or sponsored by Microsoft. Windows and Windows
-        XP are trademarks of Microsoft Corporation. No original Microsoft artwork, icons, sounds or
-        font files are used.
+        XP are trademarks of Microsoft Corporation. The project ships none of Microsoft's assets: no
+        original Microsoft artwork, icons, sounds or font files are used.
       </p>
 
       <p>
-        Copyright &copy; 2026 Hamon. {APP_TITLE} is licensed under the MIT License (the LICENSE file
-        that comes with it). The items below that name another licence are not covered by it; the
-        NOTICE file lists them.
+        Copyright &copy; 2026 Davor Grubelić. {APP_TITLE} is licensed under the MIT License (the
+        LICENSE file that comes with it). The items below that name another licence are not covered
+        by it; the NOTICE file lists them.
       </p>
 
       <h2 className="about__heading" id={credits}>

@@ -1,5 +1,5 @@
 /**
- * A made-up board of Hamon's size (#92): thousands of done tasks and a few dozen open ones,
+ * A made-up large board (#92): thousands of done tasks and a few dozen open ones,
  * generated (no real task, agent or config). Fields as Hermes 1.1.0 `kanban list --json`
  * prints them (`KanbanTask`), so the Board reads it like the real read.
  */
