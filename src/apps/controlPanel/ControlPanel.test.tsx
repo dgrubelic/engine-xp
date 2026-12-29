@@ -126,7 +126,7 @@ describe('Control Panel', () => {
     expect(names).toContain('log-off');
     expect(names).toContain('nav-back');
     expect(names).toContain('desktop');
-    // The UI names no third-party collection (PM decision; the README does).
+    // The UI names no third-party collection (PM decision; docs/icons-and-wallpaper.md does).
     expect(icons.textContent).not.toMatch(/windows-ui-assets/i);
     expect(slots.every((li) => li.textContent?.includes('Using ours'))).toBe(true);
 

@@ -3,7 +3,7 @@ import { DRAWN_ICONS } from '.';
 import { slotsOf } from './collection';
 
 /**
- * The README's "Make your own icon set" slot list is the public contract (#106): it must name
+ * The "Every slot" list in docs/icons-and-wallpaper.md is the public contract (#106): it must name
  * exactly the slots in `own-folder.json`, in the same order, each with a description, so
  * neither can drift. Read with node:fs (Vitest hands file imports to the bundler).
  */
@@ -14,9 +14,9 @@ const node = (
   }
 ).process;
 const fs = node.getBuiltinModule('node:fs') as Fs;
-const readme = fs.readFileSync(`${node.cwd()}/README.md`, 'utf8');
+const readme = fs.readFileSync(`${node.cwd()}/docs/icons-and-wallpaper.md`, 'utf8');
 
-describe('README slot list (#106)', () => {
+describe('docs slot list (#106)', () => {
   test('lists every slot of own-folder.json, in order, each with a description', () => {
     const block = /<!-- slots:start -->\n([\s\S]*?)<!-- slots:end -->/.exec(readme)?.[1];
     expect(block).toBeDefined();

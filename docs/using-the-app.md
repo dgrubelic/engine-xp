@@ -1,0 +1,31 @@
+# Using the app
+
+Back to the [README](../README.md). New here? Start with [First start](../README.md#first-start).
+
+## Chats
+
+Every Hermes agent (profile) is a contact, sorted into Needs you, Working and Online. Double-click one to open its window with its chats, grouped by project; every chat opens in its own Messenger-style window, with live replies and tool activity. **Add an agent** puts a new one in Hermes, and **Change model** sets an agent's default model.
+
+When an agent asks for permission, you get a dialog with Hermes's exact options. Only your click answers it; Engine XP never answers on its own.
+
+Stopping work:
+
+- **Stop reply** stops the reply in progress. The chat stays open.
+- Closing a chat window while the agent is replying also stops that turn.
+- **Pause all agents…**, at the bottom of the contact list, runs `hermes pause` after you confirm: new work stops, turns already running finish. While Hermes is paused, Chats says so and offers **Resume**.
+
+Your Hermes projects are folders on the desktop. Open one to see its chats grouped by agent, plus the project's real files (they open in your Mac's default app). **New Project** creates a project in Hermes.
+
+## Board
+
+A read-only view of your Hermes boards, in an Outlook-style task list with a reading pane. It shows the tasks from every board, done ones included, and you can open the chat of the agent working on a task. You can't change tasks from here; use Hermes for that.
+
+## Wingy
+
+Wingy is the assistant on your desktop. When an agent needs you, Wingy says so in a balloon, with a button that takes you to that chat. Wingy also tells you when an agent has finished, keeps a log, and sends a macOS notification when Engine XP isn't in front. Click Wingy to see everything that's waiting. Wingy never answers anything for you.
+
+## Wingy's Patience
+
+A card game for while your agents work: our own game on Klondike rules, with our own cards. The status bar shows "N agents working" (running Board tasks), and Wingy still pops up over the game when an agent needs you.
+
+See also: [Your own icons and wallpaper](icons-and-wallpaper.md).
