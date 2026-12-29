@@ -138,6 +138,7 @@ export function restoreSpecs(layout: SavedLayout, apps: readonly AppDefinition[]
       defaultSize: app.defaultSize,
       ...(app.minSize ? { minSize: app.minSize } : {}),
       ...(app.singleInstance ? { singleInstance: true } : {}),
+      ...(app.dialog ? { dialog: true } : {}),
       rect: w.rect,
       minimized: w.minimized,
       maximized: w.maximized,

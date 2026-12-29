@@ -150,6 +150,7 @@ export const apps: readonly AppDefinition[] = [
     singleInstance: true,
     launcher: false,
     allPrograms: false,
+    dialog: true,
   },
   {
     // Opened from a desktop folder or the Start menu: one window per folder (`key`).

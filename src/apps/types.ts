@@ -38,4 +38,10 @@ export interface AppDefinition {
   launcher?: boolean;
   /** `false` = never in Start ▸ All Programs (a settings dialog, e.g. Display Properties). */
   allPrograms?: boolean;
+  /**
+   * An XP dialog window (#138), like Display Properties (desk.cpl): only the ✕ button, no
+   * resize edges, a title double-click does nothing, the system menu is Move and Close, and
+   * Tab / Shift+Tab stay inside it. It keeps its taskbar button.
+   */
+  dialog?: boolean;
 }

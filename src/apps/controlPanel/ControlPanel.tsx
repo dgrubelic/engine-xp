@@ -6,7 +6,7 @@ import type { OwnSource } from '../../hermes/ownFolder';
 import { iconUrl } from '../../icons';
 import { ownIcons as appOwnIcons, type OwnIcons } from '../../icons/ownIcons';
 import { AddressBar } from '../explorer/AddressBar';
-import { Explorer, SizeGrip, TaskBox } from '../explorer/Explorer';
+import { Explorer, MenuBar, SizeGrip, TaskBox } from '../explorer/Explorer';
 import { emptyHistory, notFoundText, step, visit, type History } from '../explorer/navigation';
 import { OtherPlaces } from '../explorer/OtherPlaces';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
@@ -55,7 +55,7 @@ export function ControlPanel({
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const paperState = useSyncExternalStore(paper.subscribe, paper.getState);
   const [font] = useState(() => shellFont());
-  const { openApp } = useWindowManager();
+  const { openApp, dispatch } = useWindowManager();
   const showError = useShowError();
 
   async function run(action: () => Promise<void>) {
@@ -90,10 +90,59 @@ export function ControlPanel({
   }
   const off = state.status === 'off';
   const busy = state.status === 'loading';
+  const canBack = nav.history.back.length > 0;
+  const canForward = nav.history.forward.length > 0;
 
   return (
     <div className="control-panel">
       <Explorer
+        // XP Control Panel's menu bar (#138), working items only: no Edit, Favorites or Tools.
+        menuBar={
+          <MenuBar
+            menus={[
+              {
+                label: 'File',
+                items: [
+                  { label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) },
+                ],
+              },
+              {
+                label: 'View',
+                items: [
+                  {
+                    label: 'Go To',
+                    submenu: [
+                      {
+                        label: 'Back',
+                        shortcut: 'Option+←',
+                        disabled: !canBack,
+                        onSelect: () => stepBy(-1),
+                      },
+                      {
+                        label: 'Forward',
+                        shortcut: 'Option+→',
+                        disabled: !canForward,
+                        onSelect: () => stepBy(1),
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                label: 'Help',
+                items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
+              },
+            ]}
+          />
+        }
+        // Keeps focus in the window when a navigation removes the focused element (the
+        // category, a menu item, a now-disabled toolbar button), so Option+←/→ keep working.
+        place={page}
+        // Option+←/→ = the Back and Forward buttons (#138); the Explorer leaves fields alone.
+        onNavKey={(key) => {
+          if (key === 'back') stepBy(-1);
+          else if (key === 'forward') stepBy(1);
+        }}
         toolbar={
           <Toolbar label="Standard Buttons">
             <ToolbarButton
@@ -101,14 +150,14 @@ export function ControlPanel({
               label="Back"
               showLabel
               tooltip="Back"
-              disabled={nav.history.back.length === 0}
+              disabled={!canBack}
               onClick={() => stepBy(-1)}
             />
             <ToolbarButton
               icon="nav-forward"
               label="Forward"
               tooltip="Forward"
-              disabled={nav.history.forward.length === 0}
+              disabled={!canForward}
               onClick={() => stepBy(1)}
             />
             <ToolbarButton

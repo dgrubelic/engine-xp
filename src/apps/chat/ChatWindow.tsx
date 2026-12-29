@@ -17,7 +17,7 @@ import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { toErrorText } from '../../hermes/errorText';
 import type { Chat } from '../../hermes/projects';
-import { ProjectsContext } from '../../hermes/projectsContext';
+import { ProjectsContext, useChatLastActive } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import { RESTORED_PARAM } from '../../wm/desktopLayout';
@@ -26,7 +26,8 @@ import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
 import { BoardChip } from '../board/BoardChip';
-import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
+import type { ApprovalItem, ChatSession, Item } from './chatSession';
+import { statusText } from './chatStatus';
 import { chatFor, startChat } from './openChats';
 import { chatTitleTail } from './openChatWindow';
 import { fitSendBox } from './sendBoxHeight';
@@ -59,6 +60,8 @@ export function ChatWindow({ windowId, params }: AppProps) {
     [profile, sessionId],
   );
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
+  // Messenger's idle line falls back to Hermes's own last activity of the chat (#138).
+  const lastActive = useChatLastActive(profile, sessionId);
   const askDelete = useDeleteChat();
   const projects = useContext(ProjectsContext);
 
@@ -218,7 +221,7 @@ export function ChatWindow({ windowId, params }: AppProps) {
       />
       <div className="chat-window__statusbar xp-statusbar">
         <p className="chat-window__status" role="status">
-          {statusText(status)}
+          {statusText(status, lastActive)}
         </p>
         <SizeGrip />
       </div>
@@ -258,16 +261,6 @@ function LoadFailed({ error, onClose }: { error: unknown; onClose: () => void })
       </button>
     </div>
   );
-}
-
-function statusText(s: Status): string {
-  if (s.phase === 'loading') return 'Loading…';
-  if (s.phase === 'reconnecting') return 'Reconnecting…';
-  if (s.phase === 'ended') return s.ended ?? '';
-  if (s.stopping) return 'Stopping…';
-  if (s.waiting > 0) return 'Waiting for your approval';
-  if (s.replying > 0) return 'replying…';
-  return '';
 }
 
 /** How close to the bottom still counts as "at the bottom" (px). */

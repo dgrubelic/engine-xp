@@ -93,6 +93,29 @@ export function windowMenuItems(
     dispatch(action);
   };
   const id = win.id;
+  // XP: Close is the default (bold) item, with its accelerator; Window.tsx wires Alt+F4.
+  const close: ContextMenuItem = {
+    label: 'Close',
+    shortcut: 'Alt+F4',
+    isDefault: true,
+    separatorBefore: true,
+    onSelect: run({ type: 'close', id }),
+  };
+  // An XP dialog's system menu (Display Properties, #138): Move and Close only. Move lets the
+  // arrow keys move the window (Window.tsx); a minimised dialog comes back first.
+  if (win.dialog) {
+    return [
+      {
+        label: 'Move',
+        onSelect: () => {
+          done();
+          if (win.minimized) dispatch({ type: 'focus', id });
+          dispatch({ type: 'keyMoveStart', id });
+        },
+      },
+      close,
+    ];
+  }
   return [
     {
       label: 'Restore',
@@ -106,14 +129,7 @@ export function windowMenuItems(
       disabled: win.maximized && !win.minimized,
       onSelect: run(win.maximized ? { type: 'focus', id } : { type: 'toggleMaximize', id }),
     },
-    // XP: Close is the default (bold) item, with its accelerator; Window.tsx wires Alt+F4.
-    {
-      label: 'Close',
-      shortcut: 'Alt+F4',
-      isDefault: true,
-      separatorBefore: true,
-      onSelect: run({ type: 'close', id }),
-    },
+    close,
   ];
 }
 

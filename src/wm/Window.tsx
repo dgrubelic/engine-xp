@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type PointerEvent } from 'r
 import type { AppDefinition } from '../apps/types';
 import { ContextMenu } from '../shell/ContextMenu';
 import { windowMenuItems } from '../shell/desktopMenu';
+import { moveStep, wrapTarget } from './dialogKeys';
 import {
   displayRect,
   resizeRect,
@@ -48,6 +49,8 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   const titleId = `${id}-title`;
   const rect = displayRect(win, viewport);
   const App = app.component;
+  /** An XP dialog (#138): only ✕, no resize, no title double-click, Move + Close menu. */
+  const dialog = app.dialog === true;
   /** The system menu (E-1, #65): open, whether the keyboard opened it, and where Esc puts
    * the focus back. */
   const [sysMenu, setSysMenu] = useState<{ byKey: boolean; back: HTMLElement | null } | null>(null);
@@ -56,10 +59,22 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   // Alt+F4 closes the window, the system menu's Close accelerator (Option+F4, with fn on
   // Mac keyboards). Inside an in-window dialog (Add an agent) it is left alone: XP's
   // Alt+F4 there would close that dialog, never the window behind it.
+  // An XP dialog window (#138) also keeps Tab and Shift+Tab inside itself, going round; keys
+  // inside an in-window modal (it wraps on its own) are left alone.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const onKey = (e: KeyboardEvent) => {
+      if (dialog && e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        const t = e.target instanceof Element ? e.target : null;
+        if (e.defaultPrevented || t?.closest('[role="dialog"], [role="alertdialog"]')) return;
+        const to = wrapTarget(el, t === el ? null : t, e.shiftKey);
+        if (to) {
+          e.preventDefault();
+          to.focus();
+        }
+        return;
+      }
       if (!e.altKey || e.metaKey || e.ctrlKey) return;
       if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault();
@@ -78,7 +93,47 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [dispatch, id]);
+  }, [dispatch, id, dialog]);
+
+  // System menu ▸ Move (dialogs, #138), as in XP: the arrow keys move the window, Enter or a
+  // click keeps it there, Esc puts it back. Every other key waits until the move ends.
+  const moving = win.moveFrom !== undefined;
+  const at = useRef(win.rect);
+  useEffect(() => {
+    at.current = win.rect;
+  }, [win.rect]);
+  /** Where focus was when the system menu last opened. */
+  const menuBack = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (sysMenu) menuBack.current = sysMenu.back;
+  }, [sysMenu]);
+  useEffect(() => {
+    if (!moving) return;
+    // The chosen menu item is gone, so focus fell to the page: back to where it was before the
+    // menu opened (or the window), so Tab and Alt+Space work once the move is over.
+    const el = ref.current;
+    if (el && !el.contains(document.activeElement)) {
+      const back = menuBack.current;
+      (back?.isConnected && el.contains(back) ? back : el).focus({ preventScroll: true });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const by = moveStep(e.key);
+      if (by) {
+        dispatch({ type: 'move', id, x: at.current.x + by.dx, y: at.current.y + by.dy });
+      } else if (e.key === 'Enter' || e.key === 'Escape') {
+        dispatch({ type: 'keyMoveEnd', id, cancel: e.key === 'Escape' });
+      }
+    };
+    const onPress = () => dispatch({ type: 'keyMoveEnd', id, cancel: false });
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
+    };
+  }, [moving, dispatch, id]);
 
   // Bring keyboard focus along when the window becomes active (opened, restored, or the
   // window above it closed), unless focus is already inside it or a dialog has it (#77).
@@ -137,7 +192,7 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   return (
     <section
       ref={ref}
-      className={`window wm-window${active ? '' : ' wm-window--inactive'}${win.maximized ? ' wm-window--maximized' : ''}`}
+      className={`window wm-window${active ? '' : ' wm-window--inactive'}${win.maximized ? ' wm-window--maximized' : ''}${dialog ? ' wm-window--dialog' : ''}${moving ? ' wm-window--moving' : ''}`}
       aria-label={win.label}
       data-app={app.id}
       hidden={win.minimized}
@@ -146,7 +201,8 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
       onPointerDownCapture={() => dispatch({ type: 'focus', id })}
       onFocus={() => dispatch({ type: 'focus', id })}
     >
-      {/* Double-click is a mouse shortcut; the Maximize/Restore button does the same by keyboard. */}
+      {/* Double-click is a mouse shortcut; the Maximize/Restore button does the same by keyboard.
+          A dialog has neither (XP): its title double-click does nothing. */}
       <div
         className="title-bar wm-window__bar"
         onPointerDown={(e) => {
@@ -157,7 +213,7 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
           startDrag(e, null);
         }}
         onDoubleClick={(e) => {
-          if (!onButton(e)) dispatch({ type: 'toggleMaximize', id });
+          if (!dialog && !onButton(e)) dispatch({ type: 'toggleMaximize', id });
         }}
         {...dragHandlers}
       >
@@ -203,16 +259,20 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
           </h2>
         </div>
         <div className="title-bar-controls">
-          <button
-            type="button"
-            aria-label="Minimize"
-            onClick={() => dispatch({ type: 'minimize', id })}
-          />
-          <button
-            type="button"
-            aria-label={win.maximized ? 'Restore' : 'Maximize'}
-            onClick={() => dispatch({ type: 'toggleMaximize', id })}
-          />
+          {!dialog && (
+            <>
+              <button
+                type="button"
+                aria-label="Minimize"
+                onClick={() => dispatch({ type: 'minimize', id })}
+              />
+              <button
+                type="button"
+                aria-label={win.maximized ? 'Restore' : 'Maximize'}
+                onClick={() => dispatch({ type: 'toggleMaximize', id })}
+              />
+            </>
+          )}
           <button
             type="button"
             aria-label="Close"
@@ -235,6 +295,7 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
         />
       )}
       {!win.maximized &&
+        !dialog &&
         EDGES.map((edge) => (
           <div
             key={edge}

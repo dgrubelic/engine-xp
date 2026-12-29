@@ -79,6 +79,9 @@ export interface Status {
   /** Why `session/load` failed (Hermes's error as it came), shown in the window with Close
    * until the chat works again. `null` when the load did not fail. */
   loadError: unknown;
+  /** When (ms since epoch, this Mac's clock) the last agent message of this chat arrived
+   * here, live. Replayed history carries no time, so it never sets this (#138). */
+  lastMessageAt: number | null;
 }
 
 export type Agent = ReturnType<typeof acpAgent>;
@@ -129,6 +132,8 @@ export class ChatSession {
    * `session/load` failed was never opened, and Hermes answers its `session/close` with
    * not_found, so it is not sent. */
   private opened: boolean;
+  /** Arrival time of the newest live agent chunk (see `Status.lastMessageAt`). */
+  private lastAgentChunk: number | null = null;
 
   constructor(target: ChatTarget, agent: Agent, phase: Phase) {
     this.target = target;
@@ -144,6 +149,7 @@ export class ChatSession {
       stopReason: null,
       failure: null,
       loadError: null,
+      lastMessageAt: null,
     };
     this.opened = phase === 'ready';
   }
@@ -233,6 +239,7 @@ export class ChatSession {
         waiting: this.permissions.length,
         // The cancelled turn has ended: Stop reply can be used again for a later turn.
         stopping: false,
+        lastMessageAt: this.lastAgentChunk,
       });
     }
   }
@@ -320,6 +327,15 @@ export class ChatSession {
     if (e.sessionId !== sessionId) return;
     switch (e.type) {
       case 'message_chunk':
+        // A live reply (not the history `session/load` replays): its arrival time is the
+        // status bar's "Last message received at" (#138). Shown once the turn is over, so
+        // the status changes once per turn, not per chunk.
+        if (this.status.phase === 'ready') {
+          this.lastAgentChunk = Date.now();
+          if (this.inFlight === 0) this.setStatus({ lastMessageAt: this.lastAgentChunk });
+        }
+        this.chunk('agent', e.messageId, e.text);
+        return;
       case 'thought_chunk':
       case 'user_chunk':
         this.chunk(CHUNK_KINDS[e.type] as ChunkKind, e.messageId, e.text);

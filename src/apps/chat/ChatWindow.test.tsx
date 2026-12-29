@@ -241,7 +241,10 @@ describe('chat window', () => {
       endTurn(streamTurn.result);
       await Promise.resolve();
     });
-    expect(within(win).getByRole('status').textContent).toBe('');
+    // Idle again: Messenger's line with the time the reply came in (#138).
+    expect(within(win).getByRole('status').textContent).toMatch(
+      /^Last message received at .+ on .+\.$/,
+    );
     expect(within(win).queryByRole('button', { name: '■ Stop reply' })).toBeNull();
   });
 
@@ -868,7 +871,8 @@ describe('approval card', () => {
     const c = card(win);
     expect(within(c).queryAllByRole('button')).toEqual([]);
     expect(c.textContent).toContain('You answered: Deny');
-    expect(within(win).getByRole('status').textContent).toBe('');
+    // The turn is over: idle line with the time of the reply (#138).
+    expect(within(win).getByRole('status').textContent).toMatch(/^Last message received at /);
   });
 
   it('a refused answer shows Hermes’s error and keeps the buttons', async () => {

@@ -285,6 +285,116 @@ describe('Control Panel', () => {
     expect(button('Back')).toHaveProperty('disabled', false);
   });
 
+  it('Option+←/→ are Back and Forward, but not while typing in the Address box (#138)', () => {
+    const win = renderPanel(createOwnIcons(fakeFiles(), testRasterize));
+    const heading = () => win.querySelector('.cpanel__title')?.textContent;
+    fireEvent.click(within(win).getByRole('button', { name: 'Appearance and Themes' }));
+    expect(heading()).toBe('Appearance and Themes');
+    const body = win.querySelector('.cpanel') as HTMLElement;
+    fireEvent.keyDown(body, { key: 'ArrowLeft', altKey: true });
+    expect(heading()).toBe('Pick a category');
+    fireEvent.keyDown(body, { key: 'ArrowRight', altKey: true });
+    expect(heading()).toBe('Appearance and Themes');
+    const address = within(win).getByRole('combobox', { name: 'Address' });
+    fireEvent.keyDown(address, { key: 'ArrowLeft', altKey: true });
+    expect(heading()).toBe('Appearance and Themes');
+  });
+
+  it('Option+←/→ keep working right after a navigation took the focused element away (#138)', () => {
+    const win = renderPanel(createOwnIcons(fakeFiles(), testRasterize));
+    const heading = () => win.querySelector('.cpanel__title')?.textContent;
+    // The key goes wherever focus is now, as a real key press does: never to a stale element.
+    const press = (key: 'ArrowLeft' | 'ArrowRight') => {
+      const at = document.activeElement ?? document.body;
+      expect(win.contains(at)).toBe(true);
+      expect(at.matches(':disabled')).toBe(false);
+      fireEvent.keyDown(at, { key, altKey: true });
+    };
+    const pressIn = (el: HTMLElement) => {
+      el.focus();
+      fireEvent.click(el);
+    };
+
+    // Category click: the focused category button goes with the page.
+    pressIn(within(win).getByRole('button', { name: 'Appearance and Themes' }));
+    expect(heading()).toBe('Appearance and Themes');
+    press('ArrowLeft');
+    expect(heading()).toBe('Pick a category');
+
+    // Toolbar Forward: the last step disables the focused button.
+    pressIn(within(win).getByRole('button', { name: 'Forward' }));
+    expect(heading()).toBe('Appearance and Themes');
+    press('ArrowLeft');
+    expect(heading()).toBe('Pick a category');
+
+    // View › Go To › Forward: the menu (and its focused item) closes.
+    const bar = within(win).getByRole('menubar');
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'View' }));
+    const view = within(win).getByRole('menu');
+    fireEvent.click(within(view).getByRole('menuitem', { name: /Go To/ }));
+    const goTo = within(win)
+      .getAllByRole('menu')
+      .find((m) => m !== view) as HTMLElement;
+    pressIn(within(goTo).getByRole('menuitem', { name: /Forward/ }));
+    expect(heading()).toBe('Appearance and Themes');
+    expect(within(win).queryByRole('menu')).toBeNull();
+    press('ArrowLeft');
+    expect(heading()).toBe('Pick a category');
+    press('ArrowRight');
+    expect(heading()).toBe('Appearance and Themes');
+  });
+
+  it('menu bar with working items only: File, View › Go To, Help (#138)', () => {
+    const store = createOwnIcons(fakeFiles(), testRasterize);
+    const panel = findApp(CONTROL_PANEL_APP) as AppDefinition;
+    const about = findApp('about') as AppDefinition;
+    render(
+      <ErrorDialogProvider>
+        <WindowManager
+          apps={[
+            { ...panel, component: (p: AppProps) => <ControlPanel {...p} store={store} /> },
+            about,
+          ]}
+        >
+          <Open />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    const win = screen.getAllByRole('region', { name: 'Control Panel' })[0] as HTMLElement;
+    const bar = within(win).getByRole('menubar');
+    const top = [...bar.querySelectorAll(':scope [role="menuitem"]')].map((el) => el.textContent);
+    expect(top).toEqual(['File', 'View', 'Help']);
+    const open = (name: string) => fireEvent.click(within(bar).getByRole('menuitem', { name }));
+    const itemsOf = (menu: HTMLElement) =>
+      [...menu.querySelectorAll('[role^="menuitem"]')]
+        .filter((el) => el.closest('[role="menu"]') === menu)
+        .map((el) => el.firstChild?.textContent);
+
+    open('View');
+    const view = within(win).getByRole('menu');
+    expect(itemsOf(view)).toEqual(['Go To']);
+    fireEvent.click(within(view).getByRole('menuitem', { name: /Go To/ }));
+    const goTo = within(win)
+      .getAllByRole('menu')
+      .find((m) => m !== view) as HTMLElement;
+    expect(itemsOf(goTo)).toEqual(['Back', 'Forward']);
+    const back = within(goTo).getByRole('menuitem', { name: /Back/ });
+    expect(back.getAttribute('aria-disabled')).toBe('true');
+    expect(back.getAttribute('aria-keyshortcuts')).toBe('Option+←');
+    fireEvent.keyDown(back, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+
+    open('Help');
+    fireEvent.click(
+      within(within(win).getByRole('menu')).getByRole('menuitem', { name: 'About Engine XP' }),
+    );
+    expect(screen.getByRole('region', { name: about.name })).toBeTruthy();
+
+    open('File');
+    fireEvent.click(within(within(win).getByRole('menu')).getByRole('menuitem', { name: 'Close' }));
+    expect(screen.queryByRole('region', { name: 'Control Panel' })).toBeNull();
+  });
+
   it('the preview lists the folder wallpapers; the font line says which font is in use', async () => {
     const files = fakeFiles();
     files.probe = vi.fn((_source: OwnSource, names: string[]) =>

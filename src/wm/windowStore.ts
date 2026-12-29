@@ -28,6 +28,8 @@ export interface WindowSpec {
   key?: string;
   /** Data the app's component gets (e.g. which profile an agent window shows). */
   params?: Readonly<Record<string, string>>;
+  /** An XP dialog window (`AppDefinition.dialog`): never resized or maximised. */
+  dialog?: boolean;
 }
 
 export interface WindowState {
@@ -46,6 +48,11 @@ export interface WindowState {
   maximized: boolean;
   /** Stacking order: higher is in front. */
   z: number;
+  /** An XP dialog (Display Properties): only ✕, fixed size, never maximised (#138). */
+  dialog?: true;
+  /** System menu ▸ Move is running (keyboard move): where the window was when it began,
+   * so Esc can put it back. */
+  moveFrom?: Rect;
 }
 
 export interface WmState {
@@ -69,6 +76,9 @@ export type WmAction =
   | { type: 'setTitle'; id: string; title: string; titleTail?: string }
   /** Taskbar button: focus the window, or minimise it if it is already the active one. */
   | { type: 'taskbarClick'; id: string }
+  /** System menu ▸ Move: the arrow keys move the window until Enter (keep) or Esc (back). */
+  | { type: 'keyMoveStart'; id: string }
+  | { type: 'keyMoveEnd'; id: string; cancel: boolean }
   | { type: 'setViewport'; viewport: Size }
   /** The desktop as it was saved (#82): replaces every window, once, when the desktop starts. */
   | { type: 'restore'; windows: readonly RestoreSpec[] };
@@ -180,8 +190,9 @@ function restore(state: WmState, specs: readonly RestoreSpec[]): WmState {
       rect: fitOnScreen(spec.rect, minSize, state.viewport),
       minSize,
       minimized: spec.minimized,
-      maximized: spec.maximized,
+      maximized: spec.maximized && !spec.dialog,
       z: stack.indexOf(spec) + 1,
+      ...(spec.dialog ? { dialog: true as const } : {}),
     };
     if (spec === focused) activeId = win.id;
     windows.push(win);
@@ -308,6 +319,7 @@ function open(state: WmState, spec: WindowSpec): WmState {
     minimized: false,
     maximized: false,
     z: state.nextZ,
+    ...(spec.dialog ? { dialog: true as const } : {}),
   };
   return {
     ...state,
@@ -332,7 +344,7 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
       );
     case 'resize':
       return update(state, action.id, (w) =>
-        w.maximized
+        w.maximized || w.dialog
           ? w
           : { ...w, rect: clampPosition(withMinSize(action.rect, w.minSize), state.viewport) },
       );
@@ -341,6 +353,7 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
       return state.activeId === action.id ? { ...next, activeId: topVisible(next.windows) } : next;
     }
     case 'toggleMaximize': {
+      if (state.windows.find((w) => w.id === action.id)?.dialog) return state;
       const next = update(state, action.id, (w) => ({ ...w, maximized: !w.maximized }));
       return focus(next, action.id);
     }
@@ -368,6 +381,20 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
         ? wmReducer(state, { type: 'minimize', id: win.id })
         : focus(state, win.id);
     }
+    case 'keyMoveStart': {
+      const win = state.windows.find((w) => w.id === action.id);
+      if (!win || win.maximized) return state;
+      return focus(
+        update(state, action.id, (w) => ({ ...w, moveFrom: w.rect })),
+        action.id,
+      );
+    }
+    case 'keyMoveEnd':
+      return update(state, action.id, (w) => {
+        if (!w.moveFrom) return w;
+        const { moveFrom, ...rest } = w;
+        return action.cancel ? { ...rest, rect: moveFrom } : rest;
+      });
     case 'restore':
       return restore(state, action.windows);
     case 'setViewport':

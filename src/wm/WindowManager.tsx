@@ -121,6 +121,7 @@ export function WindowManager({ apps, persist = false, children }: Props) {
           defaultSize: app.defaultSize,
           minSize: app.minSize,
           singleInstance: app.singleInstance,
+          ...(app.dialog ? { dialog: true } : {}),
         },
       });
     },

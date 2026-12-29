@@ -66,7 +66,8 @@ export function Explorer({
   // (it is rebuilt per place), and focus would fall to the page, where Backspace, Option+←/→
   // and F5 reach nothing. XP keeps focus in the list: hold it on the list box now, then on the
   // folder we came from (or the first row) once the new rows are there. Focus that is still
-  // on a toolbar button stays there.
+  // on a toolbar button stays there, unless the navigation disabled it (Back at the start):
+  // the browser takes focus off a disabled button a moment later.
   useEffect(() => {
     if (shownPlace.current === place) return;
     shownPlace.current = place;
@@ -78,6 +79,7 @@ export function Explorer({
       !active ||
       active === document.body ||
       !root.contains(active) ||
+      active.matches(':disabled') ||
       active.closest('.explorer__address') !== null;
     if (!lost) return;
     body.focus();

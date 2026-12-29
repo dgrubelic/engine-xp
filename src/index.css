@@ -2655,8 +2655,10 @@ button.xp-plain.assistant__figure:focus-visible {
   padding: 0;
 }
 
-.wm-window__menu {
-  z-index: 5;
+/* Above everything in the window, also XP.css's selected tab (z-index 8; Display Properties).
+   Two classes: shell.css's later `.desktop-menu { z-index: 1 }` beat the single class. */
+.desktop-menu.wm-window__menu {
+  z-index: 10;
   white-space: nowrap;
 }
 
