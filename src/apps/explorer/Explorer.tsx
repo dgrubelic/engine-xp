@@ -1,13 +1,18 @@
 /**
  * The Explorer-style window shared by the project folder (#29) and My Computer (#30):
- * toolbar, address bar, task pane, a details view with XP "Show in Groups" headers and the
- * status bar with the connection's Hermes version.
+ * menu bar (optional), toolbar, address bar, task pane, a details view with XP "Show in
+ * Groups" headers and the status bar with the connection's Hermes version. Every drop-down
+ * (menu bar, ▾ buttons) is the shared `ContextMenu` (#42).
  */
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { iconUrl, type IconName } from '../../icons';
-import { useHermesVersion } from './useHermesVersion';
+import type { ContextMenuItem } from '../../shell/ContextMenu';
+import { useDropMenu, useToggleGuard } from './dropMenu';
+import type { VersionState } from './useHermesVersion';
 
 interface ExplorerProps {
+  /** XP menu bar (File / Edit / View / Help), above the toolbar. */
+  menuBar?: ReactNode;
   toolbar: ReactNode;
   /** Address bar text, e.g. "Desktop ▸ bakery-site". */
   address: string;
@@ -17,9 +22,10 @@ interface ExplorerProps {
   status: ReactNode;
 }
 
-export function Explorer({ toolbar, address, tasks, children, status }: ExplorerProps) {
+export function Explorer({ menuBar, toolbar, address, tasks, children, status }: ExplorerProps) {
   return (
     <div className="explorer">
+      {menuBar}
       <div className="explorer__toolbar">{toolbar}</div>
       <p className="explorer__address">
         <span className="explorer__address-label">Address</span>
@@ -30,6 +36,151 @@ export function Explorer({ toolbar, address, tasks, children, status }: Explorer
         <div className="explorer__body">{children}</div>
       </div>
       {status}
+    </div>
+  );
+}
+
+interface DropButtonProps {
+  /** Button text, e.g. "Views: Details ▾". */
+  children: ReactNode;
+  /** Accessible name of the menu. */
+  menuLabel: string;
+  /** The entries; or `load` when they come from Hermes on open (null = do not open). */
+  items?: ContextMenuItem[];
+  load?: () => Promise<ContextMenuItem[] | null>;
+  disabled?: boolean;
+}
+
+/** Toolbar "… ▾" button: click, Enter, Space or ↓ opens its menu under it. */
+export function DropButton({ children, menuLabel, items, load, disabled }: DropButtonProps) {
+  const menu = useDropMenu(menuLabel);
+  const guard = useToggleGuard(menu.anchor);
+  const isOpen = menu.anchor !== null;
+  // One `load` at a time: a double click while Hermes answers must not ask twice.
+  const loading = useRef(false);
+
+  async function show(button: HTMLElement) {
+    if (!load) {
+      if (items && items.length > 0) menu.open(button, items);
+      return;
+    }
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const list = await load();
+      if (list && list.length > 0) menu.open(button, list);
+    } finally {
+      loading.current = false;
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        disabled={disabled}
+        onPointerDown={guard.onPointerDown}
+        onClick={(e) => {
+          if (guard.consume()) return;
+          if (isOpen) menu.close();
+          else void show(e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          void show(e.currentTarget);
+        }}
+      >
+        {children}
+      </button>
+      {menu.render()}
+    </>
+  );
+}
+
+export interface MenuSpec {
+  label: string;
+  items: ContextMenuItem[];
+}
+
+/**
+ * XP menu bar. Keyboard: one Tab stop; ←/→ move between menus (and switch the open one),
+ * Enter, Space or ↓ open, ↑/↓ inside, Esc closes back to the menu's name. Menus without
+ * entries are left out.
+ */
+export function MenuBar({ menus }: { menus: MenuSpec[] }) {
+  const shown = menus.filter((m) => m.items.length > 0);
+  const [current, setCurrent] = useState(0);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const menu = useDropMenu(shown[openIndex ?? 0]?.label ?? 'Menu');
+  const guard = useToggleGuard(menu.anchor);
+
+  function wrap(i: number) {
+    return (i + shown.length) % shown.length;
+  }
+
+  /** The bar's menu names, found from any of them. */
+  function namesBeside(el: Element | null): HTMLElement[] {
+    const bar = el?.closest('[role="menubar"]');
+    return bar ? [...bar.querySelectorAll<HTMLElement>(':scope > [role="menuitem"]')] : [];
+  }
+
+  function openAt(i: number, from: Element | null) {
+    const at = wrap(i);
+    const button = namesBeside(from)[at];
+    const spec = shown[at];
+    if (!button || !spec) return;
+    setCurrent(at);
+    setOpenIndex(at);
+    menu.open(button, spec.items);
+  }
+
+  function keyDown(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = wrap(i + (e.key === 'ArrowRight' ? 1 : -1));
+      setCurrent(next);
+      namesBeside(e.currentTarget)[next]?.focus();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      openAt(i, e.currentTarget);
+    }
+  }
+
+  // The menu closed (pick, Esc, outside press): nothing open any more.
+  const open = menu.anchor === null ? null : openIndex;
+
+  return (
+    <div className="explorer__menubar" role="menubar" aria-label="Menu bar">
+      {shown.map((m, i) => (
+        <button
+          key={m.label}
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={open === i}
+          tabIndex={i === current ? 0 : -1}
+          className={`xp-plain explorer__menubar-item${open === i ? ' explorer__menubar-item--open' : ''}`}
+          onPointerDown={guard.onPointerDown}
+          onClick={(e) => {
+            if (guard.consume()) return;
+            if (open === i) menu.close();
+            else openAt(i, e.currentTarget);
+          }}
+          // XP: with a menu open, pointing at another name switches to it; closed, hover opens nothing.
+          onPointerEnter={(e) => {
+            if (open !== null && open !== i) openAt(i, e.currentTarget);
+          }}
+          onKeyDown={(e) => keyDown(e, i)}
+        >
+          {m.label}
+        </button>
+      ))}
+      {menu.render((step) => {
+        if (open !== null) openAt(open + step, menu.anchor);
+      })}
     </div>
   );
 }
@@ -47,12 +198,12 @@ export function TaskBox({ title, children }: { title: string; children: ReactNod
 interface StatusBarProps {
   /** Joined with " · "; empty ones are left out. */
   parts: (string | null | false | undefined)[];
-  connectionId: string;
+  /** From the window's one `useConnectionInfo` / `useHermesVersion`. */
+  version: VersionState;
 }
 
 /** Every Explorer window's status bar: item count, "Also called" names, Hermes version. */
-export function ExplorerStatusBar({ parts, connectionId }: StatusBarProps) {
-  const version = useHermesVersion(connectionId);
+export function ExplorerStatusBar({ parts, version }: StatusBarProps) {
   const text =
     version.status === 'known'
       ? version.version
@@ -81,6 +232,8 @@ export interface DetailsRow {
   title?: string;
   /** Greyed (still listed). */
   dim?: boolean;
+  /** Without groups, rows with a value come first, highest first (chats: last active). */
+  order?: number | null;
   /** Double-click or Enter. */
   open: () => void;
 }

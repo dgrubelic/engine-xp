@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HermesFailure } from '../hermes/bridge';
 import { ErrorDialogProvider } from '../hermes/ErrorDialog';
 import type { FileEntry } from '../hermes/files';
@@ -310,9 +310,10 @@ describe('project folder window', () => {
     });
     const win = await renderFolder();
     fireEvent.click(within(win).getByRole('button', { name: 'Show in Finder' }));
-    expect((await screen.findByRole('alertdialog')).textContent).toContain(
-      'is not inside this project’s folders',
-    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('is not inside this project’s folders');
+    // macOS text, not Hermes's: the dialog is titled with the folder's name (#50 item 3).
+    expect(screen.getByRole('alertdialog', { name: 'bakery' })).toBe(dialog);
   });
 
   it('New chat here: pick the agent; the chat starts in its project folder', async () => {
@@ -334,5 +335,202 @@ describe('project folder window', () => {
       cwd: '/w/bakery',
     });
     expect(calls.some((c) => c.cmd === 'acp_load_session')).toBe(false);
+  });
+
+  it('the task pane’s “+ New chat here…” opens the same agent menu', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.click(within(win).getByRole('button', { name: /^\+ New chat here…/ }));
+    const menu = within(win).getByRole('menu', { name: 'New chat here' });
+    expect(document.activeElement).toBe(
+      within(menu).getByRole('menuitem', { name: 'New chat with coder' }),
+    );
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(within(win).queryByRole('menu')).toBeNull();
+  });
+
+  it('Other places: My Computer opens My Computer, Desktop minimises every window', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const places = within(win).getByRole('region', { name: 'Other places' });
+    fireEvent.click(within(places).getByRole('button', { name: 'My Computer' }));
+    const myComputer = screen.getAllByRole('region', { name: 'My Computer' })[0] as HTMLElement;
+    fireEvent.click(within(places).getByRole('button', { name: 'Desktop' }));
+    expect(win.closest('[hidden]')).not.toBeNull();
+    expect(myComputer.closest('[hidden]')).not.toBeNull();
+  });
+
+  it('Views ▾ › Show in Groups off: one list, chats newest first, then the folders', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    const item = within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' });
+    expect(item.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(item);
+    expect(groupTitles(win)).toEqual([]);
+    expect([...win.querySelectorAll('.explorer__name-text')].map((n) => n.textContent)).toEqual([
+      'Fix the checkout form',
+      'Winter menu in English',
+      'Opening hours bug',
+      'bakery',
+      'photos',
+    ]);
+    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    const off = within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' });
+    expect(off.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(off);
+    expect(groupTitles(win)).toHaveLength(3);
+  });
+});
+
+describe('project folder menu bar (#50)', () => {
+  const names = (menu: HTMLElement) =>
+    [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
+
+  it('has File, Edit, View and Help with only entries that work; one Tab stop', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const bar = within(win).getByRole('menubar');
+    const top = within(bar).getAllByRole('menuitem');
+    expect(top.map((b) => b.textContent)).toEqual(['File', 'Edit', 'View', 'Help']);
+    expect(top.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1]);
+
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'File' }));
+    expect(names(within(win).getByRole('menu', { name: 'File' }))).toEqual([
+      'New chat with coder',
+      'New chat with writer',
+      'Show in Finder',
+      'Close',
+    ]);
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'View' }));
+    // Top level: no Back/Up yet (nothing to go back to).
+    expect(names(within(win).getByRole('menu', { name: 'View' }))).toEqual([
+      '✓Show in Groups',
+      'Refresh',
+    ]);
+  });
+
+  it('keyboard: ←/→ between names, ↓ opens, ←/→ switch the open menu, Esc goes back', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const bar = within(win).getByRole('menubar');
+    const file = within(bar).getByRole('menuitem', { name: 'File' });
+    file.focus();
+    fireEvent.keyDown(file, { key: 'ArrowRight' });
+    const edit = within(bar).getByRole('menuitem', { name: 'Edit' });
+    expect(document.activeElement).toBe(edit);
+    expect(edit.tabIndex).toBe(0);
+
+    fireEvent.keyDown(edit, { key: 'ArrowDown' });
+    let menu = within(win).getByRole('menu', { name: 'Edit' });
+    expect(edit.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement?.textContent).toBe('Copy folder path');
+
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    menu = within(win).getByRole('menu', { name: 'View' });
+    expect(document.activeElement?.textContent).toBe('✓Show in Groups');
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toBe('Refresh');
+
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(within(win).queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(within(bar).getByRole('menuitem', { name: 'View' }));
+  });
+
+  it('hover: with a menu open another name switches to its menu; closed, hover opens nothing', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const bar = within(win).getByRole('menubar');
+    const file = within(bar).getByRole('menuitem', { name: 'File' });
+    const edit = within(bar).getByRole('menuitem', { name: 'Edit' });
+
+    fireEvent.pointerEnter(edit);
+    expect(within(win).queryByRole('menu')).toBeNull();
+    expect(edit.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(file);
+    expect(within(win).getByRole('menu', { name: 'File' })).toBeTruthy();
+    fireEvent.pointerEnter(edit);
+    expect(
+      within(win)
+        .getAllByRole('menu')
+        .map((m) => m.getAttribute('aria-label')),
+    ).toEqual(['Edit']);
+    expect(edit.getAttribute('aria-expanded')).toBe('true');
+    expect(file.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a second press on an open menu’s name closes it', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const help = within(win).getByRole('menuitem', { name: 'Help' });
+    fireEvent.click(help);
+    expect(within(win).getByRole('menu', { name: 'Help' })).toBeTruthy();
+    fireEvent.pointerDown(help);
+    fireEvent.click(help);
+    expect(within(win).queryByRole('menu')).toBeNull();
+  });
+
+  it('Help › About opens About; File › Close closes the window', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'Help' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'About Engine XP' }));
+    expect(screen.getAllByRole('region', { name: 'About Engine XP' })).toHaveLength(1);
+    expect(within(win).queryByRole('menu')).toBeNull();
+
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'Close' }));
+    expect(screen.queryAllByRole('region', { name: 'bakery-site' })).toHaveLength(0);
+  });
+
+  it('Edit › Copy folder path copies the folder the window is in', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    try {
+      fakeBridge();
+      const win = await renderFolder();
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Edit' }));
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Copy folder path' }));
+      fireEvent.doubleClick(row(win, 'bakery'));
+      expect(await within(win).findByText('src')).toBeTruthy();
+      fireEvent.doubleClick(row(win, 'src'));
+      expect(await within(win).findByText('index.html')).toBeTruthy();
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Edit' }));
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Copy folder path' }));
+      expect(writeText.mock.calls).toEqual([['/w/bakery'], ['/w/bakery/src']]);
+
+      // Inside a folder View has Back and Up (and no groups to show).
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+      expect(names(within(win).getByRole('menu', { name: 'View' }))).toEqual([
+        'Back',
+        'Up',
+        'Refresh',
+      ]);
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Up' }));
+      expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a failed folder listing: dialog titled with the folder name, not “Hermes”', async () => {
+    fakeBridge();
+    mockIPC((cmd) => {
+      if (cmd === 'projects') return SNAPSHOT;
+      if (cmd === 'connections') return [{ id: 'this-mac', version: 'v' }];
+      if (cmd === 'project_files') {
+        return reject({
+          kind: 'file',
+          command: 'list',
+          message: 'Permission denied (os error 13)',
+        });
+      }
+      return null;
+    });
+    const win = await renderFolder();
+    fireEvent.doubleClick(row(win, 'photos'));
+    const dialog = await screen.findByRole('alertdialog', { name: 'photos' });
+    expect(dialog.textContent).toContain('Permission denied');
   });
 });

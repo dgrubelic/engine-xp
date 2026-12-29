@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { iconUrl } from '../icons';
-import { ErrorDialogContext } from './errorContext';
+import { ErrorDialogContext, type ShowErrorOptions } from './errorContext';
 import { copyText, toErrorText, type ErrorText } from './errorText';
 
 interface Props {
   text: ErrorText;
   onClose: () => void;
+  /** Title bar text; default "Hermes" (see `ShowErrorOptions.title`). */
+  title?: string;
 }
 
 /**
@@ -13,7 +15,7 @@ interface Props {
  * it wrote it, OK and Copy text. Modal: focus moves to OK, Tab stays inside, Enter = OK,
  * Esc closes, focus goes back to where it was.
  */
-export function ErrorDialog({ text, onClose }: Props) {
+export function ErrorDialog({ text, onClose, title = 'Hermes' }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   const copyRef = useRef<HTMLButtonElement>(null);
@@ -101,7 +103,7 @@ export function ErrorDialog({ text, onClose }: Props) {
       >
         <div className="title-bar">
           <div className="title-bar-text" id={titleId}>
-            Hermes
+            {title}
           </div>
           <div className="title-bar-controls">
             <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} />
@@ -142,11 +144,11 @@ export function ErrorDialog({ text, onClose }: Props) {
  * in line and show one after the other.
  */
 export function ErrorDialogProvider({ children }: { children: ReactNode }) {
-  const [queue, setQueue] = useState<{ id: number; text: ErrorText }[]>([]);
+  const [queue, setQueue] = useState<{ id: number; text: ErrorText; title?: string }[]>([]);
   const nextId = useRef(0);
-  const show = useCallback((error: unknown) => {
+  const show = useCallback((error: unknown, options?: ShowErrorOptions) => {
     const id = nextId.current++;
-    setQueue((q) => [...q, { id, text: toErrorText(error) }]);
+    setQueue((q) => [...q, { id, text: toErrorText(error), title: options?.title }]);
   }, []);
   const close = useCallback(() => setQueue((q) => q.slice(1)), []);
   const current = queue[0];
@@ -155,7 +157,9 @@ export function ErrorDialogProvider({ children }: { children: ReactNode }) {
     <ErrorDialogContext value={show}>
       {children}
       {/* A new key per failure: focus moves into each new dialog. */}
-      {current && <ErrorDialog key={current.id} text={current.text} onClose={close} />}
+      {current && (
+        <ErrorDialog key={current.id} text={current.text} title={current.title} onClose={close} />
+      )}
     </ErrorDialogContext>
   );
 }

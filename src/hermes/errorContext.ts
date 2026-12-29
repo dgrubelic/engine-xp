@@ -1,7 +1,13 @@
 import { createContext, useContext } from 'react';
 
+export interface ShowErrorOptions {
+  /** Dialog title; default "Hermes". A file error (macOS text, not Hermes's) passes a neutral
+   * one: the file name or "Chats". */
+  title?: string;
+}
+
 /** Shows a Hermes failure (any `HermesError`, or any other thrown value) in the XP error dialog. */
-export type ShowError = (error: unknown) => void;
+export type ShowError = (error: unknown, options?: ShowErrorOptions) => void;
 
 export const ErrorDialogContext = createContext<ShowError | null>(null);
 

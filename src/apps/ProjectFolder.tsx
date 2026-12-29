@@ -1,20 +1,26 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { acpAgent } from '../hermes/acp';
 import { THIS_MAC } from '../hermes/bridge';
 import { useShowError } from '../hermes/errorContext';
 import { listFiles, openPath, type FileEntry } from '../hermes/files';
 import type { Chat, ProjectFolder as Folder } from '../hermes/projects';
 import { useProjects } from '../hermes/projectsContext';
+import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { lastActiveText } from './agent/agentChats';
 import { openChatWindow } from './chat/openChatWindow';
 import {
   DetailsView,
+  DropButton,
   Explorer,
   ExplorerStatusBar,
+  MenuBar,
   TaskBox,
   type DetailsGroup,
 } from './explorer/Explorer';
+import { useDropMenu } from './explorer/dropMenu';
+import { OtherPlaces } from './explorer/OtherPlaces';
+import { useHermesVersion } from './explorer/useHermesVersion';
 import {
   agentChatGroups,
   alsoCalledText,
@@ -26,11 +32,15 @@ import {
   newChatAgents,
   parentWithin,
   partsBelow,
+  withoutGroups,
   type NewChatAgent,
 } from './projectFolderView';
 import type { AppProps } from './types';
 
 const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
+
+/** Title of a file error dialog when there is no file name (#50 item 3). */
+const NEUTRAL_TITLE = 'Chats';
 
 /** Where the window is: the top level (chats + the project's folders) or one real folder. */
 type Place = null | { root: string; path: string };
@@ -44,16 +54,18 @@ function baseName(path: string): string {
  * One project folder (#29, wireframe 02), `params.folder` = `ProjectFolder.key`: an Explorer
  * window with the project's chats grouped by agent (every agent with chats there) and the
  * project's real folders. Double-click a chat = its chat window; a folder = browse into it
- * here; a file = macOS `open` (no viewers of ours).
+ * here; a file = macOS `open` (no viewers of ours). Menu bar (#50): only entries that work.
  */
 export function ProjectFolder({ windowId, params }: AppProps) {
   const { snapshot, status, refresh } = useProjects();
   const showError = useShowError();
-  const { openApp } = useWindowManager();
+  const { openApp, dispatch } = useWindowManager();
+  const version = useHermesVersion(THIS_MAC);
   const [place, setPlace] = useState<Place>(null);
   const [back, setBack] = useState<Place[]>([]);
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [grouped, setGrouped] = useState(true);
+  const taskMenu = useDropMenu('New chat here');
   const folder = snapshot?.folders.find((f) => f.key === params.folder);
 
   // Read Hermes again on open (the store shares a refresh already running).
@@ -61,7 +73,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     void refresh();
   }, [refresh]);
 
-  // The listing of the folder the window is in.
+  // The listing of the folder the window is in. Its errors are macOS text, not Hermes's.
   useEffect(() => {
     if (!place) return;
     let live = true;
@@ -70,7 +82,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
         if (live) setEntries(list);
       },
       (error: unknown) => {
-        if (live) showError(error);
+        if (live) showError(error, { title: baseName(place.path) || NEUTRAL_TITLE });
       },
     );
     return () => {
@@ -107,7 +119,15 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   }
 
   function open(path: string) {
-    openPath(THIS_MAC, folder?.key ?? '', path).catch(showError);
+    openPath(THIS_MAC, folder?.key ?? '', path).catch((error: unknown) =>
+      showError(error, { title: baseName(path) || NEUTRAL_TITLE }),
+    );
+  }
+
+  function copyPath(path: string) {
+    navigator.clipboard
+      .writeText(path)
+      .catch((error: unknown) => showError(error, { title: NEUTRAL_TITLE }));
   }
 
   function openChat(chat: Chat, f: Folder) {
@@ -123,7 +143,6 @@ export function ProjectFolder({ windowId, params }: AppProps) {
 
   /** ACP `session/new` in the agent's project folder, then the new chat's window. */
   async function newChat(agent: NewChatAgent, f: Folder) {
-    setMenuOpen(false);
     try {
       const id = await acpAgent(THIS_MAC, agent.profile).newSession(agent.cwd);
       openChatWindow(openApp, {
@@ -147,6 +166,15 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   const address = ['Desktop', name, ...(place ? [baseName(place.root)] : [])]
     .concat(place ? partsBelow(place.root, place.path) : [])
     .join(' ▸ ');
+  const here = place?.path ?? roots[0]?.path ?? null;
+
+  const newChatItems: ContextMenuItem[] = agents.map((a) => ({
+    label: `New chat with ${a.profile}`,
+    onSelect: () => void newChat(a, folder),
+  }));
+  const viewItems: ContextMenuItem[] = [
+    { label: 'Show in Groups', checked: grouped, onSelect: () => setGrouped((g) => !g) },
+  ];
 
   const top: DetailsGroup[] = [
     ...agentChatGroups(groups, (chat) => openChat(chat, folder)),
@@ -184,8 +212,41 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     ? entries && countText(entries.length, 'item', 'items')
     : `${countText(chatCount, 'chat', 'chats')}, ${countText(roots.length, 'folder', 'folders')}`;
 
+  const menuBar = (
+    <MenuBar
+      menus={[
+        {
+          label: 'File',
+          items: [
+            ...newChatItems,
+            ...(here ? [{ label: 'Show in Finder', onSelect: () => open(here) }] : []),
+            { label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) },
+          ],
+        },
+        {
+          label: 'Edit',
+          items: here ? [{ label: 'Copy folder path', onSelect: () => copyPath(here) }] : [],
+        },
+        {
+          label: 'View',
+          items: [
+            ...(place ? [] : viewItems),
+            ...(back.length > 0 ? [{ label: 'Back', onSelect: goBack }] : []),
+            ...(place ? [{ label: 'Up', onSelect: goUp }] : []),
+            { label: 'Refresh', onSelect: () => void refresh() },
+          ],
+        },
+        {
+          label: 'Help',
+          items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
+        },
+      ]}
+    />
+  );
+
   return (
     <Explorer
+      menuBar={menuBar}
       toolbar={
         <>
           <button type="button" disabled={back.length === 0} onClick={goBack}>
@@ -194,12 +255,12 @@ export function ProjectFolder({ windowId, params }: AppProps) {
           <button type="button" disabled={!place} onClick={goUp}>
             ▲ Up
           </button>
-          <NewChatMenu
-            agents={agents}
-            open={menuOpen}
-            onToggle={setMenuOpen}
-            onPick={(a) => void newChat(a, folder)}
-          />
+          <DropButton menuLabel="Views" items={viewItems} disabled={place !== null}>
+            Views: Details ▾
+          </DropButton>
+          <DropButton menuLabel="New chat here" items={newChatItems} disabled={agents.length === 0}>
+            + New chat here ▾
+          </DropButton>
           <button type="button" disabled={status === 'loading'} onClick={() => void refresh()}>
             Refresh
           </button>
@@ -212,20 +273,22 @@ export function ProjectFolder({ windowId, params }: AppProps) {
             <button
               type="button"
               className="xp-plain explorer__task"
+              aria-haspopup="menu"
               disabled={agents.length === 0}
-              onClick={() => setMenuOpen(true)}
+              onClick={(e) => taskMenu.open(e.currentTarget, newChatItems)}
             >
               + New chat here… <span className="explorer__task-hint">(pick an agent)</span>
             </button>
             <button
               type="button"
               className="xp-plain explorer__task"
-              disabled={roots.length === 0}
-              onClick={() => open(place?.path ?? roots[0]?.path ?? '')}
+              disabled={here === null}
+              onClick={() => here && open(here)}
             >
               Show in Finder
             </button>
           </TaskBox>
+          <OtherPlaces />
           <TaskBox title="Details">
             <p className="explorer__detail-name">{folder.name}</p>
             {roots.map((r) => (
@@ -235,9 +298,10 @@ export function ProjectFolder({ windowId, params }: AppProps) {
             ))}
             <p className="explorer__detail-held">Held by: {heldBy(folder).join(', ')}</p>
           </TaskBox>
+          {taskMenu.render()}
         </>
       }
-      status={<ExplorerStatusBar connectionId={THIS_MAC} parts={[counts, alsoCalled]} />}
+      status={<ExplorerStatusBar version={version} parts={[counts, alsoCalled]} />}
     >
       {place ? (
         <DetailsView
@@ -247,91 +311,8 @@ export function ProjectFolder({ windowId, params }: AppProps) {
           empty={entries ? 'This folder is empty.' : 'Reading the folder…'}
         />
       ) : (
-        <DetailsView id={windowId} columns={COLUMNS} groups={top} />
+        <DetailsView id={windowId} columns={COLUMNS} groups={grouped ? top : withoutGroups(top)} />
       )}
     </Explorer>
-  );
-}
-
-interface MenuProps {
-  agents: NewChatAgent[];
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  onPick: (agent: NewChatAgent) => void;
-}
-
-/** "+ New chat here ▾": one item per agent holding the project (its primary folder). */
-function NewChatMenu({ agents, open, onToggle, onPick }: MenuProps) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    function outside(e: MouseEvent) {
-      if (!boxRef.current?.contains(e.target as Node)) onToggle(false);
-    }
-    document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
-  }, [open, onToggle]);
-
-  function keyDown(e: KeyboardEvent<HTMLUListElement>) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onToggle(false);
-      buttonRef.current?.focus();
-      return;
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const step = e.key === 'ArrowDown' ? 1 : -1;
-    items[(at + step + items.length) % items.length]?.focus();
-  }
-
-  return (
-    <div className="explorer__menu-box" ref={boxRef}>
-      <button
-        type="button"
-        ref={buttonRef}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={agents.length === 0}
-        onClick={() => onToggle(!open)}
-      >
-        + New chat here ▾
-      </button>
-      {open && (
-        <ul
-          className="explorer__menu"
-          role="menu"
-          aria-label="New chat here"
-          ref={menuRef}
-          onKeyDown={keyDown}
-          // WebKit does not focus a clicked button: keep focus in the menu.
-          onMouseDown={(e) => e.preventDefault()}
-          onBlur={(e) => {
-            if (!boxRef.current?.contains(e.relatedTarget)) onToggle(false);
-          }}
-        >
-          {agents.map((a) => (
-            <li role="none" key={a.profile}>
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className="xp-plain"
-                title={a.cwd}
-                onClick={() => onPick(a)}
-              >
-                New chat with {a.profile}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

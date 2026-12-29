@@ -45,6 +45,7 @@ export function agentChatGroups(groups: AgentGroup[], open: (chat: Chat) => void
         cells: [chat.profile, lastActiveText(chat.lastActive), chat.source ?? ''],
         title: resume ? `${title}\n${resume}` : title,
         dim: resume !== null,
+        order: chat.lastActive,
         open: () => open(chat),
       };
     }),
@@ -138,4 +139,22 @@ export function parentWithin(root: string, path: string): string | null {
   const trimmed = path.replace(/\/+$/, '');
   const at = trimmed.lastIndexOf('/');
   return at <= 0 ? null : trimmed.slice(0, at);
+}
+
+/** View ▸ Show in Groups off (#50): one list without headers, rows with an `order` first
+ * (chats, newest first, like the Last active column), then the rest in their order. */
+export function withoutGroups(groups: DetailsGroup[]): DetailsGroup[] {
+  const rows = groups.flatMap((g) => g.rows.map((r) => ({ ...r, key: `${g.key}/${r.key}` })));
+  const ordered = rows
+    .filter((r) => r.order != null)
+    .sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+  return [{ key: 'all', rows: [...ordered, ...rows.filter((r) => r.order == null)] }];
+}
+
+/** My Computer's address (wireframe 06): "My Computer · Hermes 1.1.0 on this Mac". The number
+ * comes from Hermes's own `--version` line; a line without one is shown whole. */
+export function myComputerAddress(version: string | null): string {
+  if (version === null) return 'My Computer';
+  const number = /\bv?(\d+\.\d+(?:\.\d+)?)\b/.exec(version)?.[1];
+  return `My Computer · ${number ? `Hermes ${number}` : version} on this Mac`;
 }

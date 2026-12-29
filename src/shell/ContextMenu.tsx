@@ -3,7 +3,11 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 export interface ContextMenuItem {
   label: string;
   onSelect: () => void;
+  /** An on/off entry ("Show in Groups"): shown with a tick when on. */
+  checked?: boolean;
 }
+
+const ITEM = '[role^="menuitem"]';
 
 interface Props {
   /** Accessible name of the menu. */
@@ -14,13 +18,16 @@ interface Props {
   onClose: () => void;
   /** Focused again when Esc closes the menu (e.g. the right-clicked row). */
   returnFocus?: HTMLElement | null;
+  /** Left/right arrow inside the menu (a menu bar opens its neighbour). */
+  onArrow?: (step: 1 | -1) => void;
 }
 
 /**
- * The XP right-click menu (desktop, agent window chats). First item focused on open, arrows
+ * The XP right-click menu (desktop, agent window chats), also the drop-down of Explorer menu
+ * bars and ▾ buttons. First item focused on open, arrows
  * move, Esc, Tab or a press elsewhere closes it. Kept inside its positioned ancestor.
  */
-export function ContextMenu({ label, at, items, onClose, returnFocus }: Props) {
+export function ContextMenu({ label, at, items, onClose, returnFocus, onArrow }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   // Shift up/left when it would stick out of its container (a click near the bottom edge).
@@ -35,7 +42,7 @@ export function ContextMenu({ label, at, items, onClose, returnFocus }: Props) {
   }, [at]);
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    ref.current?.querySelector<HTMLElement>(ITEM)?.focus();
   }, []);
 
   useEffect(() => {
@@ -60,9 +67,14 @@ export function ContextMenu({ label, at, items, onClose, returnFocus }: Props) {
   }, [onClose, returnFocus]);
 
   function move(e: KeyboardEvent<HTMLDivElement>) {
+    if (onArrow && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      onArrow(e.key === 'ArrowRight' ? 1 : -1);
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(ITEM)];
     const at = all.indexOf(document.activeElement as HTMLElement);
     const step = e.key === 'ArrowDown' ? 1 : -1;
     all[(at + step + all.length) % all.length]?.focus();
@@ -82,11 +94,17 @@ export function ContextMenu({ label, at, items, onClose, returnFocus }: Props) {
         <button
           key={item.label}
           type="button"
-          role="menuitem"
+          role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+          aria-checked={item.checked}
           tabIndex={-1}
           className="xp-plain desktop-menu__item"
           onClick={item.onSelect}
         >
+          {item.checked && (
+            <span className="desktop-menu__check" aria-hidden="true">
+              ✓
+            </span>
+          )}
           {item.label}
         </button>
       ))}

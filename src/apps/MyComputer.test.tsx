@@ -212,11 +212,145 @@ describe('My Computer', () => {
       'Hermes version: not known',
     );
 
+    // Properties after a failure asks again: ONE read, so ONE error dialog (#50 item 6).
     fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
     const again = await screen.findByRole('alertdialog');
     expect(again.textContent).toContain('made-up failure');
+    fireEvent.click(within(again).getByRole('button', { name: 'OK' }));
+    await tick();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     const dialog = within(win).getByRole('dialog', { name: 'System Properties' });
     expect(dialog.querySelector('.system-props__version')?.textContent).toBe('not known');
+    // The connection list itself answered: path and name are shown.
+    expect(within(dialog).getByText('This Mac')).toBeTruthy();
     expect(calls.filter((c) => c === 'hermes_version')).toHaveLength(2);
+    expect(calls.filter((c) => c === 'connections')).toHaveLength(2);
+  });
+
+  it('a failing connection list: one error dialog per Properties open, not two (#50 item 6)', async () => {
+    const calls = fakeBridge();
+    mockIPC((cmd) => {
+      calls.push(cmd);
+      if (cmd === 'projects') return SNAPSHOT;
+      if (cmd === 'connections') return reject({ kind: 'no_desktop' });
+      return null;
+    });
+    const win = await renderMyComputer();
+    const first = await screen.findByRole('alertdialog');
+    fireEvent.click(within(first).getByRole('button', { name: 'OK' }));
+    await tick();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    const once = await screen.findByRole('alertdialog');
+    fireEvent.click(within(once).getByRole('button', { name: 'OK' }));
+    await tick();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const dialog = within(win).getByRole('dialog', { name: 'System Properties' });
+    expect(dialog.querySelector('.system-props__version')?.textContent).toBe('not known');
+    expect(dialog.querySelector('.system-props__path')?.textContent).toBe('not known');
+    expect(calls.filter((c) => c === 'connections')).toHaveLength(2);
+  });
+
+  it('a known version is not asked again when Properties opens', async () => {
+    const calls = fakeBridge();
+    const win = await renderMyComputer();
+    await within(win).findByText('My Computer · Hermes 1.1.0 on this Mac');
+    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    const dialog = within(win).getByRole('dialog', { name: 'System Properties' });
+    expect(dialog.querySelector('.system-props__version')?.textContent).toBe(VERSION);
+    expect(calls.filter((c) => c === 'connections')).toHaveLength(1);
+  });
+
+  it('address: “My Computer · Hermes <version> on this Mac” (wireframe 06)', async () => {
+    fakeBridge();
+    const win = await renderMyComputer();
+    expect(await within(win).findByText('My Computer · Hermes 1.1.0 on this Mac')).toBeTruthy();
+  });
+
+  it('+ New chat: pick any agent; the chat starts in the home folder', async () => {
+    const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+    const seen = fakeBridge();
+    mockIPC((cmd, args) => {
+      seen.push(cmd);
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      switch (cmd) {
+        case 'projects':
+          return SNAPSHOT;
+        case 'connections':
+          return [{ id: 'this-mac', name: 'This Mac', version: VERSION }];
+        case 'profile_list':
+          return [
+            { name: 'default', model: '—', gateway: 'stopped', active: true },
+            { name: 'newbie', model: '—', gateway: 'stopped', active: false },
+          ];
+        case 'plugin:path|resolve_directory':
+          return '/Users/someone';
+        case 'acp_new_session':
+          return 'sess-new-1';
+        default:
+          return null;
+      }
+    });
+    const win = await renderMyComputer();
+    // Nothing asked before the menu opens.
+    expect(seen).not.toContain('profile_list');
+    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    const menu = await within(win).findByRole('menu', { name: 'New chat' });
+    // Every agent, also one without chats.
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual(['New chat with default', 'New chat with newbie']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'New chat with newbie' }));
+    expect(await screen.findAllByRole('region', { name: 'New chat · newbie' })).toHaveLength(1);
+    expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
+      connectionId: 'this-mac',
+      profile: 'newbie',
+      cwd: '/Users/someone',
+    });
+  });
+
+  it('+ New chat: a double click while the agents load asks Hermes once', async () => {
+    const seen = fakeBridge();
+    let answer: (v: unknown) => void = () => {};
+    mockIPC((cmd) => {
+      seen.push(cmd);
+      switch (cmd) {
+        case 'projects':
+          return SNAPSHOT;
+        case 'connections':
+          return [{ id: 'this-mac', name: 'This Mac', version: VERSION }];
+        case 'profile_list':
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        default:
+          return null;
+      }
+    });
+    const win = await renderMyComputer();
+    const button = within(win).getByRole('button', { name: '+ New chat ▾' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(seen.filter((c) => c === 'profile_list')).toHaveLength(1);
+    act(() => answer([{ name: 'default', model: '—', gateway: 'stopped', active: true }]));
+    expect(await within(win).findByRole('menu', { name: 'New chat' })).toBeTruthy();
+  });
+
+  it('Views ▾ › Show in Groups off: one list, newest first', async () => {
+    fakeBridge();
+    const win = await renderMyComputer();
+    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    fireEvent.click(within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' }));
+    expect(groupTitles(win)).toEqual([]);
+    expect([...win.querySelectorAll('.explorer__name-text')].map((n) => n.textContent)).toEqual([
+      'Regex for postcodes',
+      'Flights to Lisbon in March',
+      'What is ACP?',
+      'Hello',
+    ]);
   });
 });

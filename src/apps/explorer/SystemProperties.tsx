@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { hermes, type Connection } from '../../hermes/bridge';
-import { useShowError } from '../../hermes/errorContext';
+import { useEffect, useId, useRef } from 'react';
 import { iconUrl } from '../../icons';
-import { useHermesVersion } from './useHermesVersion';
+import type { ConnectionInfo } from './useHermesVersion';
 
 interface Props {
-  connectionId: string;
+  /** The window's one connection read (`useConnectionInfo`), shared with its status bar. */
+  info: ConnectionInfo;
   onClose: () => void;
 }
 
@@ -14,34 +13,15 @@ const NOT_KNOWN = 'not known';
 /**
  * My Computer > Properties (#30): an XP System Properties-style dialog for one connection,
  * all from the connection list (#15): `hermes --version` as Hermes printed it (the first line,
- * the part the bridge keeps), the hermes path in use and the connection's name. A failed call
- * goes to the XP error dialog as Hermes wrote it; the field then says "not known".
+ * the part the bridge keeps), the hermes path in use and the connection's name. The read is
+ * the window's (#50 item 6: one `connections()` call, so a failure shows ONE error dialog,
+ * from that read); a field it could not fill says "not known".
  * Window-owned modal (like Add agent): OK, Esc or the close button closes it.
  */
-export function SystemProperties({ connectionId, onClose }: Props) {
-  const showError = useShowError();
-  const version = useHermesVersion(connectionId);
-  const [connection, setConnection] = useState<Connection | null | 'failed'>(null);
+export function SystemProperties({ info, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-
-  useEffect(() => {
-    let live = true;
-    hermes.connections().then(
-      (list) => {
-        if (live) setConnection(list.find((c) => c.id === connectionId) ?? 'failed');
-      },
-      (error: unknown) => {
-        if (!live) return;
-        setConnection('failed');
-        showError(error);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [connectionId, showError]);
 
   // Focus OK on open, back to the opener on close.
   useEffect(() => {
@@ -71,14 +51,10 @@ export function SystemProperties({ connectionId, onClose }: Props) {
     return () => el.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const known = connection !== null && connection !== 'failed' ? connection : null;
-  const versionText =
-    version.status === 'known'
-      ? version.version
-      : version.status === 'asking'
-        ? 'asking Hermes…'
-        : NOT_KNOWN;
-  const pending = connection === null ? 'asking…' : NOT_KNOWN;
+  const asking = info.status === 'asking';
+  const known = info.connection;
+  const versionText = info.version ?? (asking ? 'asking Hermes…' : NOT_KNOWN);
+  const pending = asking ? 'asking…' : NOT_KNOWN;
 
   return (
     <div className="system-props__backdrop">
