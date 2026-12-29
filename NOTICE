@@ -39,7 +39,7 @@ XP.css bundles three pixel fonts, which the built app ships with it:
   pixel recreations drawn on FontStruct, not Microsoft font files.
 - "Perfect DOS VGA 437 Win" (PerfectDOSVGA437Win.woff/.woff2) by Zeh Fernando. The font ships
   without a licence file; its author wrote "this font is free to use in whatever you want"
-  (dafont.com font page comments, 2014-09-16,
+  (dafont.com font page comments, 2014-09-16, checked 2026-12-29,
   https://www.dafont.com/font-comment.php?file=perfect_dos_vga_437).
 
 Other third-party packages

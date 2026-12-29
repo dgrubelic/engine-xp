@@ -19,6 +19,16 @@ describe('About', () => {
   it('names the licence of the pixel fonts XP.css bundles', () => {
     render(<About windowId="w1" params={{}} />);
     expect(screen.getByText(/Creative Commons Attribution-ShareAlike 3\.0/)).toBeTruthy();
-    expect(screen.getByText(/Zeh Fernando/)).toBeTruthy();
+    const dos = screen.getByText(/Zeh Fernando/);
+    expect(dos.textContent).toContain(
+      '“this font is free to use in whatever you want” (dafont.com',
+    );
+    expect(dos.textContent).toContain('comments, checked 2026-12-29)');
+    const link = screen.getByRole('link', { name: 'dafont.com font page comments' });
+    expect(link.getAttribute('href')).toBe(
+      'https://www.dafont.com/font-comment.php?file=perfect_dos_vga_437',
+    );
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
   });
 });

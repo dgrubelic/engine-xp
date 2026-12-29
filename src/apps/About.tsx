@@ -46,7 +46,16 @@ export function About({ windowId }: AppProps) {
           Pixel fonts bundled with XP.css: &ldquo;Pixelated MS Sans Serif&rdquo; (regular and bold),
           from the FontStructions &ldquo;MS Sans Serif&rdquo; and &ldquo;MS Sans Serif Bold&rdquo;
           by lou, Creative Commons Attribution-ShareAlike 3.0; &ldquo;Perfect DOS VGA 437&rdquo; by
-          Zeh Fernando, free to use in whatever you want (the author&rsquo;s words).
+          Zeh Fernando; the author wrote &ldquo;this font is free to use in whatever you want&rdquo;
+          (
+          <a
+            href="https://www.dafont.com/font-comment.php?file=perfect_dos_vga_437"
+            target="_blank"
+            rel="noreferrer"
+          >
+            dafont.com font page comments
+          </a>
+          , checked 2026-12-29).
         </li>
         <li>
           Title bars use the Trebuchet MS font if your system has it; no file for it is shipped.
