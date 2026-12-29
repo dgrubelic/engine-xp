@@ -3,7 +3,7 @@ import { useShowError } from '../../hermes/errorContext';
 import type { NeedsYouItem } from '../chats/contacts';
 import { useNeedsYou } from '../chats/useNeedsYou';
 import type { AppProps } from '../types';
-import { logText, timeLabel, type LogEntry } from './assistantLog';
+import { logText, logWho, timeLabel, type LogEntry } from './assistantLog';
 import { assistant } from './assistantStore';
 
 type Tab = 'waiting' | 'log';
@@ -159,7 +159,7 @@ function LogList({
             {timeLabel(e.at, now)}
           </time>
           <span className="assistant-window__text">
-            <span className="assistant-window__who">{e.profile}</span> {e.text}
+            <span className="assistant-window__who">{logWho(e.profile)}</span> {e.text}
             {e.summary && (
               <span className="assistant-window__summary">
                 {e.summary.label}: “{e.summary.text}”

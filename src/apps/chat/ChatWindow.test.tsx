@@ -818,7 +818,7 @@ describe('Stop reply (#26)', () => {
 describe('approval card', () => {
   const card = (win: HTMLElement) =>
     within(log(win)).getByRole('group', {
-      name: 'xptest asks: Approve edit: /tmp/xp17test/note.txt',
+      name: 'The agent asks: Approve edit: /tmp/xp17test/note.txt',
     });
   const answers = (calls: Call[]) => calls.filter((c) => c.cmd === 'acp_answer_permission');
 
@@ -833,6 +833,9 @@ describe('approval card', () => {
     const buttons = within(c).getAllByRole<HTMLButtonElement>('button');
     expect(buttons.map((b) => b.textContent)).toEqual(['Allow once', 'Deny']);
     expect(c.querySelector('pre')?.textContent).toContain('/tmp/xp17test/note.txt');
+    expect(c.querySelector('.chat-approval__hint')?.textContent).toBe(
+      'The agent waits until you click.',
+    );
     // Nothing preselected: no default, no pressed state, and focus stays in the message box,
     // so Enter while typing cannot answer it.
     for (const b of buttons) {
@@ -951,7 +954,7 @@ describe('approval card', () => {
         ],
       },
     ]);
-    const c = within(log(win)).getByRole('group', { name: 'xptest asks: Which colour?' });
+    const c = within(log(win)).getByRole('group', { name: 'The agent asks: Which colour?' });
     expect(
       within(c)
         .getAllByRole('button')

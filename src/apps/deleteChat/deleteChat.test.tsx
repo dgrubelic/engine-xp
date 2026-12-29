@@ -174,7 +174,7 @@ describe('Delete chat (#131)', () => {
     menuDelete(win, 'Fix login bug');
     const dialog = confirm();
     expect(dialog.textContent).toContain(
-      "Are you sure you want to permanently delete the chat 'Fix login bug' with coder?",
+      "Are you sure you want to permanently delete the chat 'Fix login bug' with the agent 'coder'?",
     );
     expect(dialog.textContent).toContain('This cannot be undone.');
     expect(dialog.textContent).not.toContain('pinned');
@@ -386,7 +386,7 @@ describe('Delete chat (#131)', () => {
       'Delete',
     ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
-    expect(confirm().textContent).toContain("'Fix login bug' with coder");
+    expect(confirm().textContent).toContain("'Fix login bug' with the agent 'coder'");
     fireEvent.keyDown(confirm(), { key: 'Escape' });
     fireEvent.keyDown(row(win, 'Price list'), { key: 'Delete' });
     fireEvent.click(within(confirm()).getByRole('button', { name: 'Yes' }));
@@ -532,9 +532,17 @@ describe('Delete chat (#131)', () => {
 describe('Delete chat words and keys', () => {
   it('lines: question, pinned, window, cannot be undone', () => {
     expect(confirmLines(chat('a', null, true), true)).toEqual([
-      "Are you sure you want to permanently delete the chat 'Untitled chat' with coder?",
+      "Are you sure you want to permanently delete the chat 'Untitled chat' with the agent 'coder'?",
       'This chat is pinned.',
       'Its window will be closed.',
+      'This cannot be undone.',
+    ]);
+  });
+
+  it("names Hermes's first agent 'default' as an agent (#168)", () => {
+    const first = { ...chat('a', 'Plan the week'), profile: 'default' };
+    expect(confirmLines(first, false)).toEqual([
+      "Are you sure you want to permanently delete the chat 'Plan the week' with the agent 'default'?",
       'This cannot be undone.',
     ]);
   });

@@ -194,7 +194,7 @@ describe('Wingy on every board (#128)', () => {
     // lab has no watch: its task finishing shows up in lab's next read, about a minute later.
     state.lists.lab = [{ ...job, status: 'done' }];
     await act(() => vi.advanceTimersByTimeAsync(61_000));
-    expect(await screen.findByText('ops: board task completed.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'ops': board task completed.")).toBeTruthy();
     const runs = state.calls.filter((c) => c.cmd === 'kanban_runs').map((c) => c.args);
     expect(runs).toContainEqual({ connectionId: 'this-mac', board: 'lab', taskId: 't_7' });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
@@ -234,7 +234,7 @@ describe('Wingy', () => {
     fakeHermes(state);
     render(<Desktop />);
 
-    expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'ops': board task blocked.")).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('“Which logo colour?”')).toBeTruthy();
     const figure = screen.getByRole('button', { name: /^Wingy: 1 waiting/ });
     // While the balloon is open: the announcing pose (#148); after it, the idle figure.
@@ -270,12 +270,12 @@ describe('Wingy', () => {
     notifier.background = true;
     const chats = [{ sessionId: 's1', title: 'Fix it' }];
     render(<Desktop chats={chats} />);
-    expect(await screen.findByText('ops: board task blocked.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'ops': board task blocked.")).toBeTruthy();
     await askApproval('tc-1', 'Approve edit: note.txt');
     await screen.findByRole('button', { name: /^Wingy: 2 waiting/ });
     expect(notifier.sent.map(([title]) => title)).toEqual([
-      'ops: board task blocked.',
-      'coder asks for your approval.',
+      "Agent 'ops': board task blocked.",
+      "Agent 'coder' asks for your approval.",
     ]);
     expect(localStorage.getItem(ANNOUNCED_KEY)).not.toContain('note.txt');
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
@@ -300,7 +300,7 @@ describe('Wingy', () => {
 
     // A new request is still announced.
     await askApproval('tc-2', 'Approve edit: menu.txt');
-    expect(await screen.findByText('coder asks for your approval.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'coder' asks for your approval.")).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('Approve edit: menu.txt')).toBeTruthy();
     expect(notifier.sent).toHaveLength(3);
   });
@@ -339,7 +339,7 @@ describe('Wingy', () => {
     // in "Fix it", now in the background, is announced, and only that one.
     expect(fixIt.className).toContain('wm-window--inactive');
     await askApproval('tc-2', 'Approve edit: menu.txt');
-    expect(await screen.findByText('coder asks for your approval.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'coder' asks for your approval.")).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('Approve edit: menu.txt')).toBeTruthy();
     expect(screen.queryByText('+1 more')).toBeNull();
     expect(screen.queryByText('Approve edit: note.txt', { selector: 'p' })).toBeNull();
@@ -459,7 +459,7 @@ describe('Wingy', () => {
     state.board = [blocked('t_1', 'Which logo colour?')];
     fakeHermes(state);
     render(<Desktop chats={[{ sessionId: 's1', title: 'Fix it' }]} />);
-    await screen.findByText('ops: board task blocked.');
+    await screen.findByText("Agent 'ops': board task blocked.");
     const figure = screen.getByRole('button', { name: /^Wingy: / });
 
     // Esc on Later: closed, and focus is on Wingy, not lost on <body>.
@@ -477,7 +477,7 @@ describe('Wingy', () => {
     act(() => box.focus());
     fireEvent.change(box, { target: { value: 'hi' } });
     fireEvent.submit(box.closest('form') as HTMLFormElement);
-    await screen.findByText('coder finished a reply.');
+    await screen.findByText("Agent 'coder' finished a reply.");
     await act(() => vi.advanceTimersByTimeAsync(FINISHED_MS));
     expect(balloon()).toBeNull();
     expect(document.activeElement).toBe(box);
@@ -485,7 +485,7 @@ describe('Wingy', () => {
     // The timer waits while the mouse is over the balloon or focus is in it.
     fireEvent.change(box, { target: { value: 'again' } });
     fireEvent.submit(box.closest('form') as HTMLFormElement);
-    await screen.findByText('coder finished a reply.');
+    await screen.findByText("Agent 'coder' finished a reply.");
     fireEvent.mouseEnter(balloon() as HTMLElement);
     await act(() => vi.advanceTimersByTimeAsync(FINISHED_MS * 2));
     expect(balloon()).not.toBeNull();
@@ -529,10 +529,12 @@ describe('Wingy', () => {
         },
       } satisfies AcpPayload);
     });
-    expect(await screen.findByText('coder asks a question.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'coder' asks a question.")).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('Kaffee or Café on the menu?')).toBeTruthy();
     // Not in front: the same words as a macOS notification.
-    expect(notifier.sent).toEqual([['coder asks a question.', 'Kaffee or Café on the menu?']]);
+    expect(notifier.sent).toEqual([
+      ["Agent 'coder' asks a question.", 'Kaffee or Café on the menu?'],
+    ]);
 
     const fixIt = windowNamed('Fix it - coder');
     const menu = windowNamed('Menu - coder');
@@ -608,8 +610,8 @@ describe('Wingy', () => {
     render(<Desktop />);
     const before = await openLog();
     expect(before).toEqual([
-      'ops board task “Rotate logs” · completedHermes summary: “Rotated 4 logs, freed 1.2 GB.”',
-      'ops board task “Rotate logs” · crashedHermes error: “worker exited 137”',
+      "Agent 'ops' board task “Rotate logs” · completedHermes summary: “Rotated 4 logs, freed 1.2 GB.”",
+      "Agent 'ops' board task “Rotate logs” · crashedHermes error: “worker exited 137”",
     ]);
     const runsCalls = () => state.calls.filter((c) => c.cmd === 'kanban_runs');
     expect(runsCalls().map((c) => c.args)).toEqual([
@@ -662,9 +664,9 @@ describe('Wingy', () => {
         },
       } satisfies WatchPayload);
     });
-    expect(await screen.findByText('ops: board task completed.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'ops': board task completed.")).toBeTruthy();
     expect(balloon()?.textContent).toContain('Hermes summary: “Rotated 4 logs.”');
-    expect(notifier.sent[0]?.[0]).toBe('ops: board task completed.');
+    expect(notifier.sent[0]?.[0]).toBe("Agent 'ops': board task completed.");
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     // A chat opened here: its turn ends while the user looks at it (#58): log line only.
@@ -684,7 +686,7 @@ describe('Wingy', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Wingy: / }));
     expect(chat.className).toContain('wm-window--inactive');
     await send('again');
-    expect(await screen.findByText('coder finished a reply.')).toBeTruthy();
+    expect(await screen.findByText("Agent 'coder' finished a reply.")).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('In “Fix it”')).toBeTruthy();
     expect(notifier.sent).toHaveLength(1);
 

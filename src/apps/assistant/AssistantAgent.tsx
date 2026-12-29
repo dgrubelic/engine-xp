@@ -25,7 +25,7 @@ import { taskKey, type BoardTask } from '../chats/contacts';
 import { useBoardsPeek } from '../chats/useBoard';
 import { useNeedsYou } from '../chats/useNeedsYou';
 import { chatInFront } from './chatInFront';
-import { firstLine, logTasks } from './assistantLog';
+import { agentLabel, firstLine, logTasks } from './assistantLog';
 import { assistant, type Balloon } from './assistantStore';
 
 /** The Waiting / Log window's app id. */
@@ -245,7 +245,8 @@ export function AssistantAgent() {
     // Blocked tasks get their Needs-you balloon from the board read.
     if (e.kind === 'blocked') return;
     const run = lastEnded(runs);
-    const who = run?.profile ?? task.assignee ?? 'An agent';
+    const profile = run?.profile ?? task.assignee;
+    const who = profile ? agentLabel(profile) : 'An agent';
     const summary = run?.summary ? `\nHermes summary: “${firstLine(run.summary)}”` : '';
     const balloon = {
       headline: `${who}: board task ${run?.outcome ?? e.kind}.`,
@@ -311,7 +312,7 @@ export function AssistantAgent() {
           wm.windows.find((w) => w.appId === CHAT_APP && w.key === chatKey)?.title ?? 'a chat';
         const how = stopReason && stopReason !== 'end_turn' ? ` (${stopReason})` : '';
         const balloon = {
-          headline: `${target.profile} finished a reply.`,
+          headline: `${agentLabel(target.profile)} finished a reply.`,
           text: `In “${chat}”${how}`,
         };
         const said = assistant.finished(

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { LOG_TASKS, logTasks, runEntries, sortLog, timeLabel } from './assistantLog';
+import {
+  LOG_TASKS,
+  agentLabel,
+  logTasks,
+  logText,
+  logWho,
+  runEntries,
+  sortLog,
+  timeLabel,
+} from './assistantLog';
 
 const task = (id: string, started: number | null, completed: number | null = null) => ({
   id,
@@ -72,5 +81,15 @@ describe('Wingy log', () => {
     expect(timeLabel(new Date(2026, 11, 29, 9, 58).getTime(), now)).toMatch(/09.58|9.58/);
     expect(timeLabel(new Date(2026, 11, 28, 23, 0).getTime(), now)).toBe('Yest.');
     expect(timeLabel(new Date(2026, 11, 20, 8, 0).getTime(), now)).not.toBe('Yest.');
+  });
+
+  it('names an agent as an agent in its sentences, Hermes lines stay as they are (#168)', () => {
+    expect(agentLabel('default')).toBe("Agent 'default'");
+    expect(logWho('default')).toBe("Agent 'default'");
+    expect(logWho('Hermes')).toBe('Hermes');
+    expect(logWho('—')).toBe('—');
+    const at = new Date(2026, 11, 29, 10, 44).getTime();
+    const line = logText([{ id: 'a', at, profile: 'default', text: 'finished a reply' }], at);
+    expect(line).toMatch(/ {2}Agent 'default' finished a reply$/);
   });
 });

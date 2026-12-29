@@ -14,7 +14,7 @@ export const shownTitle = (chat: Chat): string => chat.title ?? 'Untitled chat';
 /** The dialog's lines: the question first, then what else happens, then "cannot be undone". */
 export function confirmLines(chat: Chat, windowOpen: boolean): string[] {
   return [
-    `Are you sure you want to permanently delete the chat '${shownTitle(chat)}' with ${chat.profile}?`,
+    `Are you sure you want to permanently delete the chat '${shownTitle(chat)}' with the agent '${chat.profile}'?`,
     ...(chat.pinned ? ['This chat is pinned.'] : []),
     ...(windowOpen ? ['Its window will be closed.'] : []),
     'This cannot be undone.',

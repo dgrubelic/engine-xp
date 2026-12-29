@@ -11,7 +11,7 @@
  */
 import type { BoardRun } from '../../hermes/board';
 import type { BoardTask, NeedsYouItem } from '../chats/contacts';
-import { needEntry, runEntries, sortLog, type LogEntry } from './assistantLog';
+import { agentLabel, needEntry, runEntries, sortLog, type LogEntry } from './assistantLog';
 
 export interface Balloon {
   /** The Needs-you item id, or `finished:<…>`. */
@@ -76,13 +76,13 @@ const EMPTY: AssistantState = { log: [], logReady: false, balloons: [] };
 export function needsHeadline(item: NeedsYouItem): string {
   switch (item.kind) {
     case 'question':
-      return `${item.profile} asks a question.`;
+      return `${agentLabel(item.profile)} asks a question.`;
     case 'approval':
-      return `${item.profile} asks for your approval.`;
+      return `${agentLabel(item.profile)} asks for your approval.`;
     case 'error':
-      return `${item.profile}: Hermes error.`;
+      return `${agentLabel(item.profile)}: Hermes error.`;
     case 'task':
-      return `${item.profile}: board task blocked.`;
+      return `${agentLabel(item.profile)}: board task blocked.`;
   }
 }
 

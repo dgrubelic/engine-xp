@@ -384,13 +384,7 @@ const Row = memo(function Row({
   const item = useSyncExternalStore(session.subscribe, () => session.item(id));
   if (!item) return null;
   if (item.kind === 'approval') {
-    return (
-      <ApprovalCard
-        item={item}
-        profile={profile}
-        onAnswer={(optionId) => void session.answer(id, optionId)}
-      />
-    );
+    return <ApprovalCard item={item} onAnswer={(optionId) => void session.answer(id, optionId)} />;
   }
   return <ItemView item={item} profile={profile} />;
 });
@@ -477,11 +471,9 @@ function ToolCard({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
  */
 function ApprovalCard({
   item,
-  profile,
   onAnswer,
 }: {
   item: ApprovalItem;
-  profile: string;
   onAnswer: (optionId: string) => void;
 }) {
   const headId = useId();
@@ -513,7 +505,7 @@ function ApprovalCard({
           !
         </span>
         <span>
-          <strong>{profile} asks:</strong> {title}
+          <strong>The agent asks:</strong> {title}
         </span>
       </p>
       {details && <pre className="chat-approval__details">{details}</pre>}
@@ -534,9 +526,7 @@ function ApprovalCard({
             ))}
           </div>
           <p className="chat-approval__hint">
-            {item.state === 'sending'
-              ? 'Sending your answer…'
-              : `${profile} waits until you click.`}
+            {item.state === 'sending' ? 'Sending your answer…' : 'The agent waits until you click.'}
           </p>
         </>
       ) : item.state === 'answered' ? (

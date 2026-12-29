@@ -27,6 +27,15 @@ export interface LogEntry {
   chat?: string;
 }
 
+/** An agent's name in a sentence (#168): Hermes's first agent is called `default`, so a bare
+ * name ("default asks for your approval.") reads as nonsense. */
+export const agentLabel = (profile: string) => `Agent '${profile}'`;
+
+/** Who a log line is about, as shown: Hermes's own lines and runs without a profile ('—')
+ * stay as they are; a profile is named as an agent. */
+export const logWho = (profile: string) =>
+  profile === 'Hermes' || profile === '—' ? profile : agentLabel(profile);
+
 const seconds = (s: number | null | undefined) => (typeof s === 'number' ? s : 0);
 
 /** The board tasks that ever ran, most recent first (finished, else started), at most
@@ -115,7 +124,7 @@ export function logText(entries: readonly LogEntry[], now: number = Date.now()):
   return entries
     .map((e) => {
       const summary = e.summary ? ` — ${e.summary.label}: “${e.summary.text}”` : '';
-      return `${timeLabel(e.at, now)}  ${e.profile} ${e.text}${summary}`;
+      return `${timeLabel(e.at, now)}  ${logWho(e.profile)} ${e.text}${summary}`;
     })
     .join('\n');
 }

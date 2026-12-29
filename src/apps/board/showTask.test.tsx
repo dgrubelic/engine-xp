@@ -202,7 +202,7 @@ describe('Show task (#95)', () => {
     fakeBridge();
     await renderDesktop([]);
     const balloon = await screen.findByRole('status', { name: 'Wingy says' });
-    expect(within(balloon).getByText('researcher: board task blocked.')).toBeTruthy();
+    expect(within(balloon).getByText("Agent 'researcher': board task blocked.")).toBeTruthy();
     fireEvent.click(
       within(balloon).getByRole('button', { name: 'Show task: “Compare 3 till systems”' }),
     );
@@ -210,7 +210,7 @@ describe('Show task (#95)', () => {
     await settle();
     expectShown(BLOCKED_1, 'Monthly price or card fees: which matters more?');
     // The next balloon (the other blocked task) is the one on screen now.
-    expect(screen.queryByText('researcher: board task blocked.')).toBeNull();
+    expect(screen.queryByText("Agent 'researcher': board task blocked.")).toBeNull();
   });
 
   it('Board already open: focus and select there, no second Board window', async () => {
