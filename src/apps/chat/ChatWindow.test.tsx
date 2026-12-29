@@ -51,10 +51,13 @@ function fakeBridge(
     failLoad?: unknown;
     failAnswer?: unknown;
     failCancel?: unknown;
+    /** `acp_load_session` waits until the test ends it (`endLoad`). */
+    holdLoad?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
   const turns: ((result: unknown) => void)[] = [];
+  const loads: ((result: unknown) => void)[] = [];
   desktop.isTauri = true;
   mockIPC(
     (cmd, args) => {
@@ -69,6 +72,7 @@ function fakeBridge(
           return opts.failCancel ? reject(opts.failCancel) : null;
         case 'acp_load_session':
           if (opts.failLoad) return reject(opts.failLoad);
+          if (opts.holdLoad) return new Promise((resolve) => loads.push(resolve));
           return {};
         case 'plugin:path|resolve_directory':
           return '/Users/someone';
@@ -78,8 +82,21 @@ function fakeBridge(
     },
     { shouldMockEvents: true },
   );
-  return { calls, endTurn: (result: unknown) => turns.shift()?.(result) };
+  return {
+    calls,
+    endTurn: (result: unknown) => turns.shift()?.(result),
+    endLoad: () => loads.shift()?.({}),
+  };
 }
+
+/** jsdom has no layout: give the transcript a size and a scroll position. */
+function layout(el: HTMLElement, scrollTop: number) {
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 });
+  Object.defineProperty(el, 'clientHeight', { configurable: true, value: 100 });
+  Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: scrollTop });
+}
+
+const frames = () => act(() => new Promise((r) => setTimeout(r, 50)));
 
 const xptest = (over: Partial<ChatToOpen> = {}): ChatToOpen => ({
   profile: 'xptest',
@@ -229,6 +246,71 @@ describe('chat window', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(el.scrollTop).toBe(1000);
+  });
+
+  it('a long history opens at the newest message once session/load ends (#74)', async () => {
+    const { endLoad } = fakeBridge({ holdLoad: true });
+    await renderChats([xptest()]);
+    const win = windowOf('xp17-stream hi · xptest');
+    const el = log(win);
+    await hermesSends(reloadEvents.slice(1, 7));
+    await frames();
+    // The replayed history is laid out after its last event, with the view still at the top,
+    // and WebKit sends a scroll event from there (this used to leave the chat at its start).
+    layout(el, 0);
+    fireEvent.scroll(el);
+    await act(async () => {
+      endLoad();
+      await Promise.resolve();
+    });
+    await frames();
+    expect(el.scrollTop).toBe(1000);
+    expect(within(win).getByRole('status').textContent).toBe('');
+  });
+
+  it('reopening a minimised chat lands at the newest message again (#74)', async () => {
+    // jsdom has no ResizeObserver: a fake one the test fires for the transcript.
+    const observed = new Map<Element, () => void>();
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(target: Element) {
+        observed.set(target, this.cb);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      fakeBridge();
+      const ui = (chats: ChatToOpen[]) => (
+        <ErrorDialogProvider>
+          <WindowManager apps={apps}>
+            <Open chats={chats} />
+          </WindowManager>
+        </ErrorDialogProvider>
+      );
+      const { rerender } = render(ui([xptest()]));
+      await tick();
+      const win = windowOf('xp17-stream hi · xptest');
+      const el = log(win);
+      layout(el, 0);
+      await hermesSends(reloadEvents.slice(1, 7));
+      await frames();
+      expect(el.scrollTop).toBe(1000);
+
+      fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
+      expect(win.hidden).toBe(true);
+      // WebKit drops the scroll position of a display: none box.
+      el.scrollTop = 0;
+      // Opening the chat again (agent window, Needs you, ...) restores its window.
+      rerender(ui([xptest()]));
+      await tick();
+      expect(win.hidden).toBe(false);
+      act(() => observed.get(el)?.());
+      expect(el.scrollTop).toBe(1000);
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
   });
 
   it('closing a chat that could not be opened sends no session/close', async () => {

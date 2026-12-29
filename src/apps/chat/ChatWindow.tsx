@@ -2,6 +2,7 @@ import {
   memo,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -106,16 +107,38 @@ function Transcript({ session, profile }: { session: ChatSession; profile: strin
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
+  // An opened chat starts at its newest message (#74): history already here when the window
+  // mounts lands at the bottom at once. A minimised window is `hidden` (display: none), which
+  // drops the scroll position: when the box gets its size again (restore, reopen, resize), a
+  // view that was at the bottom goes back there.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [session]);
+
   // Follow the reply while the view is at the bottom; leave it alone once the user scrolls up.
   // Sending a message brings the view back down, so the message and its reply are in view.
+  // When `session/load` ends, the view goes to the newest message, whatever scroll events the
+  // replay caused on the way.
   useEffect(() => {
     let count = session.getOrder().length;
+    let loading = session.getStatus().phase === 'loading';
     return session.subscribe(() => {
       const order = session.getOrder();
       if (order.length > count && session.item(order[order.length - 1] ?? '')?.kind === 'user') {
         stick.current = true;
       }
       count = order.length;
+      const nowLoading = session.getStatus().phase === 'loading';
+      if (loading && !nowLoading) stick.current = true;
+      loading = nowLoading;
       requestAnimationFrame(() => {
         const el = ref.current;
         if (el && stick.current) el.scrollTop = el.scrollHeight;
