@@ -10,11 +10,17 @@ import {
 import { iconUrl, type IconName } from '../icons';
 
 export interface ContextMenuItem {
+  /** Unique key when labels can repeat (a Back menu can list one folder name twice). */
+  id?: string;
   label: string;
-  /** Ignored for an item with a `submenu` (choosing it opens the fly-out). */
-  onSelect: () => void;
+  /** Not needed for an item with a `submenu` / `loadSubmenu` (choosing it opens the fly-out). */
+  onSelect?: () => void;
   /** An on/off entry ("Show in Groups"): shown with a tick when on. */
   checked?: boolean;
+  /** With `checked`: one of a group of choices (Icons / List / Details), shown with a dot. */
+  radio?: boolean;
+  /** Grey text in the right-hand column ("F5"); also `aria-keyshortcuts`. */
+  shortcut?: string;
   /** Greyed, can't be chosen (e.g. Restore on a window that is already restored). */
   disabled?: boolean;
   /** XP menu line above this item. */
@@ -23,6 +29,8 @@ export interface ContextMenuItem {
   icon?: IconName;
   /** A fly-out (▸) opened by hover, click, Enter or →; ← or Esc goes back. */
   submenu?: ContextMenuItem[];
+  /** A fly-out read when it opens (from Hermes); null or empty = nothing to show. */
+  loadSubmenu?: () => Promise<ContextMenuItem[] | null>;
 }
 
 const ITEM = '[role^="menuitem"]';
@@ -87,15 +95,31 @@ export function MenuList({
   const [open, setOpen] = useState<{ index: number; byKey: boolean } | null>(null);
   const timer = useRef(0);
   const parents = useRef<(HTMLButtonElement | null)[]>([]);
+  const [loaded, setLoaded] = useState<Record<number, ContextMenuItem[]>>({});
+  const asking = useRef(new Set<number>());
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const hasSub = (item: ContextMenuItem | undefined) =>
+    Boolean(item && !item.disabled && (item.submenu || item.loadSubmenu));
+
+  /** Opens entry `index`'s fly-out; a `loadSubmenu` is read once, one read at a time. */
+  function openAt(index: number | null, byKey: boolean) {
+    setOpen(index === null ? null : { index, byKey });
+    const item = index === null ? undefined : items[index];
+    if (index === null || !item?.loadSubmenu || loaded[index] || asking.current.has(index)) {
+      return;
+    }
+    asking.current.add(index);
+    void item.loadSubmenu().then((list) => {
+      asking.current.delete(index);
+      if (list && list.length > 0) setLoaded((l) => ({ ...l, [index]: list }));
+    });
+  }
+
   function later(index: number | null) {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(
-      () => setOpen(index === null ? null : { index, byKey: false }),
-      SUBMENU_DELAY_MS,
-    );
+    timer.current = window.setTimeout(() => openAt(index, false), SUBMENU_DELAY_MS);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -107,11 +131,11 @@ export function MenuList({
     }
     const index = ownItems(menu).indexOf(document.activeElement as HTMLElement);
     const item = index >= 0 ? items[index] : undefined;
-    if (e.key === 'ArrowRight' && item?.submenu && !item.disabled) {
+    if (e.key === 'ArrowRight' && hasSub(item)) {
       e.preventDefault();
       e.stopPropagation();
       window.clearTimeout(timer.current);
-      setOpen({ index, byKey: true });
+      openAt(index, true);
       return;
     }
     if (onBack && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
@@ -138,38 +162,46 @@ export function MenuList({
       onKeyDown={onKeyDown}
     >
       {items.map((item, index) => {
-        const sub = item.submenu;
-        const isOpen = open?.index === index && !!sub;
+        const isSub = Boolean(item.submenu || item.loadSubmenu);
+        const sub = item.submenu ?? loaded[index];
+        const isOpen = open?.index === index && isSub;
+        const role =
+          item.checked === undefined
+            ? 'menuitem'
+            : item.radio
+              ? 'menuitemradio'
+              : 'menuitemcheckbox';
         const button = (
           <button
             ref={(el) => {
               parents.current[index] = el;
             }}
             type="button"
-            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            role={role}
             aria-checked={item.checked}
             aria-disabled={item.disabled || undefined}
-            aria-haspopup={sub ? 'menu' : undefined}
-            aria-expanded={sub ? isOpen : undefined}
+            aria-haspopup={isSub ? 'menu' : undefined}
+            aria-expanded={isSub ? isOpen : undefined}
+            aria-keyshortcuts={item.shortcut}
             tabIndex={-1}
-            className={`xp-plain desktop-menu__item${sub ? ' desktop-menu__item--sub' : ''}${
+            className={`xp-plain desktop-menu__item${isSub ? ' desktop-menu__item--sub' : ''}${
               isOpen ? ' desktop-menu__item--open' : ''
             }`}
-            onPointerEnter={() => later(sub && !item.disabled ? index : null)}
+            onPointerEnter={() => later(hasSub(item) ? index : null)}
             onClick={(e) => {
               if (item.disabled) return;
-              if (sub) {
+              if (isSub) {
                 window.clearTimeout(timer.current);
                 // Enter/Space on a focused item is a click with detail 0: a key open.
-                setOpen({ index, byKey: e.detail === 0 });
+                openAt(index, e.detail === 0);
                 return;
               }
-              item.onSelect();
+              item.onSelect?.();
             }}
           >
             {item.checked && (
               <span className="desktop-menu__check" aria-hidden="true">
-                ✓
+                {item.radio ? '●' : '✓'}
               </span>
             )}
             {item.icon && (
@@ -182,15 +214,20 @@ export function MenuList({
               />
             )}
             {item.label}
+            {item.shortcut && (
+              <span className="desktop-menu__shortcut" aria-hidden="true">
+                {item.shortcut}
+              </span>
+            )}
           </button>
         );
         return (
-          <div key={item.label} className="desktop-menu__entry">
+          <div key={item.id ?? item.label} className="desktop-menu__entry">
             {item.separatorBefore && <div role="separator" className="desktop-menu__sep" />}
-            {sub ? (
+            {isSub ? (
               <div className="desktop-menu__sub">
                 {button}
-                {isOpen && (
+                {isOpen && sub && (
                   <Flyout
                     label={item.label}
                     items={sub}

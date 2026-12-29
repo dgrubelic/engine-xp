@@ -3,29 +3,38 @@ import { useEffect, useState } from 'react';
 import { acpAgent } from '../hermes/acp';
 import { hermes, THIS_MAC } from '../hermes/bridge';
 import { useShowError } from '../hermes/errorContext';
+import { NoticeError } from '../hermes/errorText';
 import type { Chat } from '../hermes/projects';
 import { useProjects } from '../hermes/projectsContext';
 import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { openChatWindow } from './chat/openChatWindow';
+import { AddressBar, type AddressEntry } from './explorer/AddressBar';
 import {
   DetailsView,
-  DropButton,
   Explorer,
   ExplorerStatusBar,
   MenuBar,
   TaskBox,
+  TaskLink,
+  type ViewMode,
 } from './explorer/Explorer';
+import { notFoundText, resolveAddress, type NavKey } from './explorer/navigation';
+import { OtherPlaces } from './explorer/OtherPlaces';
+import { usePlaces } from './explorer/places';
 import { SystemProperties } from './explorer/SystemProperties';
-import { newProjectItems, useNewProject } from './newProject/newProjectContext';
+import { Toolbar, ToolbarButton, ToolbarSeparator } from './explorer/Toolbar';
+import { newProjectItems, useNewProject, withSeparator } from './newProject/newProjectContext';
 import { useConnectionInfo, versionState } from './explorer/useHermesVersion';
 import {
-  agentChatGroups,
-  chatGroups,
-  countText,
-  myComputerAddress,
-  withoutGroups,
-} from './projectFolderView';
+  arrangeItems,
+  arrangeRows,
+  viewItems,
+  viewMenu,
+  type ArrangeBy,
+  type ViewMenuOptions,
+} from './explorer/viewMenu';
+import { agentChatGroups, chatGroups, countText, withoutGroups } from './projectFolderView';
 import type { AppProps } from './types';
 
 /** App id of My Computer (#30); the Start menu's Places entry opens it by this id. */
@@ -35,19 +44,23 @@ const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
 
 /**
  * My Computer (#30, wireframe 06): the project folder's Explorer window, fed by Hermes's own
- * "No project" bucket (#21 placement, `Chat.folder === null`), grouped by agent, with the
- * connection's Hermes version in the address and status bar. Properties = the connection's
- * System Properties (Hermes version, hermes path, connection name), from the same one
- * connection read as the status bar (#50 item 6). "+ New chat" starts a chat with any agent
- * in the home folder (Hermes's "No project").
+ * "No project" bucket (#21 placement, `Chat.folder === null`), grouped by agent. File ›
+ * Properties and View system information open the connection's System Properties (Hermes
+ * version, hermes path, connection name), from the same one connection read as the status
+ * bar (#50 item 6). File › New ▸ starts a chat with any agent in the home folder (Hermes's
+ * "No project"). Same toolbar as the project folder (#64): Back/Forward/Up stay greyed here,
+ * as My Computer is a top level with no history of its own.
  */
 export function MyComputer({ windowId }: AppProps) {
   const { snapshot, status, refresh } = useProjects();
-  const { openApp } = useWindowManager();
+  const { openApp, dispatch } = useWindowManager();
+  const places = usePlaces();
   const showError = useShowError();
   const connection = useConnectionInfo(THIS_MAC);
   const [properties, setProperties] = useState(false);
   const [grouped, setGrouped] = useState(true);
+  const [view, setView] = useState<ViewMode>('details');
+  const [arrange, setArrange] = useState<ArrangeBy>('active');
   const newProject = useNewProject();
 
   // Read Hermes again on open (the store shares a refresh already running).
@@ -93,18 +106,18 @@ export function MyComputer({ windowId }: AppProps) {
     }
   }
 
-  /** The agents, from Hermes when the menu opens (every profile, also ones without chats). */
-  async function agentItems(): Promise<ContextMenuItem[] | null> {
-    try {
-      const profiles = await hermes.profileList(THIS_MAC);
-      return profiles.map((p) => ({
-        label: `New chat with ${p.name}`,
-        onSelect: () => void newChat(p.name),
-      }));
-    } catch (e) {
-      showError(e);
-      return null;
-    }
+  function goTo(typed: string) {
+    const target = resolveAddress(typed, snapshot?.folders ?? [], []);
+    if (!target || target.kind === 'path') {
+      showError(new NoticeError(notFoundText(typed)), { title: 'Engine XP' });
+    } else if (target.kind === 'project') {
+      const folder = snapshot?.folders.find((f) => f.key === target.key);
+      if (folder) places.openProject(folder);
+    } else if (target.kind === 'desktop') places.showDesktop();
+  }
+
+  function onNavKey(key: NavKey) {
+    if (key === 'refresh') void refresh();
   }
 
   const groups = snapshot ? chatGroups(snapshot, null) : [];
@@ -116,47 +129,136 @@ export function MyComputer({ windowId }: AppProps) {
       : 'Asking Hermes…';
   const rows = agentChatGroups(groups, openChat);
 
+  /** File › New ▸: the agents, from Hermes when it opens (every profile, also ones without
+   * chats). */
+  async function chatWith(): Promise<ContextMenuItem[] | null> {
+    try {
+      const profiles = await hermes.profileList(THIS_MAC);
+      return profiles.map((p) => ({
+        label: `Chat with ${p.name}`,
+        onSelect: () => void newChat(p.name),
+      }));
+    } catch (e) {
+      showError(e);
+      return null;
+    }
+  }
+  /** File › New ▸: Project (#61, as on the desktop), then the agents. */
+  async function newItems(): Promise<ContextMenuItem[] | null> {
+    const chats = await chatWith();
+    const project = newProjectItems(newProject);
+    if (!chats) return project.length > 0 ? project : null;
+    return [...project, ...withSeparator(chats, project.length > 0)];
+  }
+  const newMenu: ContextMenuItem[] = [{ label: 'New', loadSubmenu: newItems }];
+  const menuOptions: ViewMenuOptions = {
+    view,
+    setView,
+    arrange,
+    setArrange,
+    grouped,
+    setGrouped,
+    back: null,
+    forward: null,
+    up: null,
+    refresh: () => void refresh(),
+  };
+
+  const tree: AddressEntry[] = [
+    { key: 'desktop', label: 'Desktop', icon: 'desktop', depth: 0, pick: places.showDesktop },
+    {
+      key: 'my-computer',
+      label: 'My Computer',
+      icon: 'my-computer',
+      depth: 1,
+      current: true,
+      pick: () => {},
+    },
+    ...(snapshot?.folders ?? []).map((f) => ({
+      key: `p/${f.key}`,
+      label: f.sameName && f.path ? `${f.name} (${f.path})` : f.name,
+      icon: 'folder' as const,
+      depth: 1,
+      pick: () => places.openProject(f),
+    })),
+  ];
+
   return (
     <div className="my-computer">
       <Explorer
-        // File > New Project (#61). Until the XP menu bar of #64 lands, the smallest entry.
         menuBar={
           <MenuBar
-            menus={[{ label: 'File', items: newProjectItems(newProject, 'New Project...') }]}
+            menus={[
+              {
+                label: 'File',
+                items: [
+                  ...newMenu,
+                  {
+                    label: 'Properties',
+                    separatorBefore: true,
+                    onSelect: showProperties,
+                  },
+                  {
+                    label: 'Close',
+                    separatorBefore: true,
+                    onSelect: () => dispatch({ type: 'close', id: windowId }),
+                  },
+                ],
+              },
+              { label: 'View', items: viewMenu(menuOptions) },
+              {
+                label: 'Help',
+                items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
+              },
+            ]}
           />
         }
         toolbar={
-          <>
-            <DropButton
-              menuLabel="Views"
-              items={[
-                {
-                  label: 'Show in Groups',
-                  checked: grouped,
-                  onSelect: () => setGrouped((g) => !g),
-                },
-              ]}
-            >
-              Views: Details ▾
-            </DropButton>
-            <DropButton menuLabel="New chat" load={agentItems}>
-              + New chat ▾
-            </DropButton>
-            <button type="button" disabled={status === 'loading'} onClick={() => void refresh()}>
-              Refresh
-            </button>
-            <button type="button" onClick={showProperties}>
-              Properties
-            </button>
-          </>
+          <Toolbar label="Standard Buttons">
+            {/* The ▾ parts stay (greyed) so the toolbar is as wide as in a project folder. */}
+            <ToolbarButton
+              icon="nav-back"
+              label="Back"
+              showLabel
+              tooltip="Back"
+              disabled
+              split={[]}
+            />
+            <ToolbarButton
+              icon="nav-forward"
+              label="Forward"
+              tooltip="Forward"
+              disabled
+              split={[]}
+            />
+            <ToolbarButton icon="nav-up" label="Up" tooltip="Up one level" disabled />
+            <ToolbarSeparator />
+            <ToolbarButton
+              icon="views"
+              label="Views"
+              tooltip="Views"
+              menu={viewItems(view, setView)}
+            />
+          </Toolbar>
         }
-        address={myComputerAddress(connection.info.version)}
+        address={<AddressBar icon="my-computer" text="My Computer" entries={tree} onGo={goTo} />}
+        onNavKey={onNavKey}
+        bodyMenu={[
+          { label: 'View', submenu: viewItems(view, setView) },
+          { label: 'Arrange Icons by', submenu: arrangeItems(menuOptions) },
+          { label: 'Refresh', separatorBefore: true, onSelect: () => void refresh() },
+          ...newMenu.map((m) => ({ ...m, separatorBefore: true })),
+          { label: 'Properties', separatorBefore: true, onSelect: showProperties },
+        ]}
         tasks={
-          <TaskBox title="System tasks">
-            <button type="button" className="xp-plain explorer__task" onClick={showProperties}>
-              View system information
-            </button>
-          </TaskBox>
+          <>
+            <TaskBox title="System tasks">
+              <TaskLink icon="system-info" onClick={showProperties}>
+                View system information
+              </TaskLink>
+            </TaskBox>
+            <OtherPlaces from="my-computer" />
+          </>
         }
         status={
           <ExplorerStatusBar
@@ -172,7 +274,8 @@ export function MyComputer({ windowId }: AppProps) {
         <DetailsView
           id={windowId}
           columns={COLUMNS}
-          groups={grouped ? rows : withoutGroups(rows)}
+          view={view}
+          groups={arrangeRows(grouped ? rows : withoutGroups(rows), arrange)}
           empty={snapshot ? 'No chats outside a project.' : undefined}
         />
       </Explorer>

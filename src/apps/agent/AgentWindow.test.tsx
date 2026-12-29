@@ -188,7 +188,7 @@ describe('agent window', () => {
   it('New chat calls session/new in the project folder and opens its chat window', async () => {
     const calls = fakeBridge({});
     const win = await renderAgent();
-    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'New chat menu' }));
     const menu = within(win).getByRole('menu', { name: 'New chat' });
     expect(
       within(menu)
@@ -214,7 +214,7 @@ describe('agent window', () => {
   it('New chat without a project starts in the home folder', async () => {
     const calls = fakeBridge({});
     const win = await renderAgent();
-    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'New chat menu' }));
     fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat (no project)' }));
     await screen.findAllByRole('region', { name: 'New chat · coder' });
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args.cwd).toBe('/Users/someone');
@@ -268,7 +268,7 @@ describe('agent window', () => {
   it('the New chat menu: first item focused, arrows move, Esc and outside click close it', async () => {
     fakeBridge({});
     const win = await renderAgent();
-    const button = within(win).getByRole('button', { name: '+ New chat ▾' });
+    const button = within(win).getByRole('button', { name: 'New chat menu' });
     fireEvent.click(button);
     // Scoped to the menu: the menu bar's File is a menuitem too (#62).
     const items = within(within(win).getByRole('menu', { name: 'New chat' })).getAllByRole(
@@ -285,14 +285,44 @@ describe('agent window', () => {
     expect(within(win).queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    // A mousedown outside closes it; one inside does not.
+    // A press outside closes it; one inside does not.
     fireEvent.click(button);
-    fireEvent.mouseDown(
+    fireEvent.pointerDown(
       within(within(win).getByRole('menu')).getAllByRole('menuitem')[1] as HTMLElement,
     );
     expect(within(win).getByRole('menu')).toBeTruthy();
-    fireEvent.mouseDown(row(win, 'Fix the menu'));
+    fireEvent.pointerDown(row(win, 'Fix the menu'));
     expect(within(win).queryByRole('menu')).toBeNull();
+  });
+
+  it('toolbar (#64): New chat is a split button, its main part starts a chat without a project', async () => {
+    const calls = fakeBridge({});
+    const win = await renderAgent();
+    const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
+    const main = within(bar).getByRole('button', { name: 'New chat' });
+    expect(main.querySelector('img')).not.toBeNull();
+    expect(within(win).queryByRole('button', { name: 'Refresh' })).toBeNull();
+    // The Show filter sits inside the toolbar band (fix 5).
+    expect(within(bar).getByRole('combobox', { name: 'Show' })).toBeTruthy();
+    fireEvent.click(main);
+    await screen.findAllByRole('region', { name: 'New chat · coder' });
+    expect(calls.find((c) => c.cmd === 'acp_new_session')?.args.cwd).toBe('/Users/someone');
+  });
+
+  it('Refresh moved to View (F5), and F5 reads Hermes again', async () => {
+    const calls = fakeBridge({});
+    const win = await renderAgent();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    const before = calls.filter((c) => c.cmd === 'projects').length;
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+    const refresh = within(win).getByRole('menuitem', { name: 'Refresh' });
+    expect(refresh.getAttribute('aria-keyshortcuts')).toBe('F5');
+    fireEvent.click(refresh);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c.cmd === 'projects').length).toBe(before + 1);
+    fireEvent.keyDown(row(win, 'Fix the menu'), { key: 'F5' });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c.cmd === 'projects').length).toBe(before + 2);
   });
 
   it('reads the desktop’s shared projects: no second load when the window opens', async () => {
@@ -417,7 +447,7 @@ describe('agent window', () => {
     expect(dialog.textContent).toContain('Error: export is over sessions.max_export_messages');
     fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
 
-    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'New chat menu' }));
     fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat in bakery-site' }));
     expect((await screen.findByRole('alertdialog')).textContent).toContain('Hermes refused');
     expect(screen.queryAllByRole('region', { name: 'New chat · coder' })).toHaveLength(0);

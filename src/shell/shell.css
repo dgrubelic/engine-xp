@@ -475,6 +475,27 @@ button.xp-plain:focus-visible {
   color: #fff;
 }
 
+/* XP menus (#64): tick/dot in the left padding, grey right-aligned shortcut column. */
+.desktop-menu__check {
+  position: absolute;
+  left: 6px;
+}
+
+.desktop-menu__shortcut {
+  height: 13px;
+  margin-left: auto;
+  padding-left: 18px;
+  color: #808080;
+  /* A fixed line: a fallback font for ← → must not make the row taller than the others. */
+  line-height: 13px;
+}
+
+.desktop-menu__item:hover .desktop-menu__shortcut,
+.desktop-menu__item:focus-visible .desktop-menu__shortcut,
+.desktop-menu--key .desktop-menu__item:focus .desktop-menu__shortcut {
+  color: #fff;
+}
+
 .desktop-menu__item[aria-disabled='true'] {
   color: #aca899;
 }

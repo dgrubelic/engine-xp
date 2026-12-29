@@ -1,34 +1,27 @@
-import { useWindowManager } from '../../wm/context';
-import { MY_COMPUTER_APP } from '../MyComputer';
-import { TaskBox } from './Explorer';
+import { TaskBox, TaskLink } from './Explorer';
+import { usePlaces } from './places';
 
 /**
- * Task pane "Other places" (#50, wireframe 02): Desktop shows the desktop (every window
- * minimised, as the taskbar can bring them back), My Computer opens My Computer.
+ * Task pane "Other places" (#50, wireframe 02; icons #64). The project folder lists Desktop
+ * and My Computer; My Computer lists Desktop and Control Panel, as XP's did. Control Panel
+ * has no window yet, so it is greyed like its Start menu entry.
  */
-export function OtherPlaces() {
-  const { state, dispatch, openApp } = useWindowManager();
+export function OtherPlaces({ from }: { from: 'project' | 'my-computer' }) {
+  const places = usePlaces();
   return (
     <TaskBox title="Other places">
-      <button
-        type="button"
-        className="xp-plain explorer__task"
-        title="Minimise every window"
-        onClick={() => {
-          for (const w of state.windows) {
-            if (!w.minimized) dispatch({ type: 'minimize', id: w.id });
-          }
-        }}
-      >
+      <TaskLink icon="desktop" title="Minimise every window" onClick={places.showDesktop}>
         Desktop
-      </button>
-      <button
-        type="button"
-        className="xp-plain explorer__task"
-        onClick={() => openApp(MY_COMPUTER_APP)}
-      >
-        My Computer
-      </button>
+      </TaskLink>
+      {from === 'project' ? (
+        <TaskLink icon="my-computer" onClick={places.openMyComputer}>
+          My Computer
+        </TaskLink>
+      ) : (
+        <TaskLink icon="control-panel" disabled title="Not in Engine XP yet" onClick={() => {}}>
+          Control Panel
+        </TaskLink>
+      )}
     </TaskBox>
   );
 }

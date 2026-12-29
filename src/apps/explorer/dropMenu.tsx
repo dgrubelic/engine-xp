@@ -5,12 +5,33 @@
 import { useCallback, useRef, useState, type PointerEvent } from 'react';
 import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 
-/** Where a drop-down opens: under `anchor`, relative to its Explorer window (or the agent
- * window, whose menu bar is the same `MenuBar`, #62). */
+/** Where a drop-down opens: under `anchor` (a split button: under the whole button),
+ * relative to its window (`.explorer` or the agent window, whose menu bar is the same
+ * `MenuBar`, #62). */
 function below(anchor: HTMLElement): { x: number; y: number } {
   const box = anchor.closest('.explorer, .agent-window')?.getBoundingClientRect();
-  const r = anchor.getBoundingClientRect();
+  const r = (anchor.closest('[data-menu-anchor]') ?? anchor).getBoundingClientRect();
   return { x: r.left - (box?.left ?? 0), y: r.bottom - (box?.top ?? 0) };
+}
+
+/** Every entry (submenus too) closes the menu before it runs. */
+function closingFirst(items: ContextMenuItem[], close: () => void): ContextMenuItem[] {
+  return items.map((item) => ({
+    ...item,
+    submenu: item.submenu && closingFirst(item.submenu, close),
+    loadSubmenu:
+      item.loadSubmenu &&
+      (async () => {
+        const list = await item.loadSubmenu?.();
+        return list ? closingFirst(list, close) : null;
+      }),
+    onSelect:
+      item.onSelect &&
+      (() => {
+        close();
+        item.onSelect?.();
+      }),
+  }));
 }
 
 interface OpenMenu {
@@ -37,13 +58,7 @@ export function useDropMenu(label: string) {
         key={menu.items.map((i) => i.label).join('|')}
         label={label}
         at={below(menu.anchor)}
-        items={menu.items.map((item) => ({
-          ...item,
-          onSelect: () => {
-            setMenu(null);
-            item.onSelect();
-          },
-        }))}
+        items={closingFirst(menu.items, close)}
         onClose={close}
         returnFocus={menu.anchor}
         onArrow={onArrow}

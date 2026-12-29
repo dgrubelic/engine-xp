@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FALLBACK_ICON, LINE_ICONS, SHELL_ICONS, iconUrl } from '.';
+import { FALLBACK_ICON, LINE_ICONS, SHELL_ICONS, TOOLBAR_ICONS, iconUrl } from '.';
 
 // Small SVGs are inlined as data URLs, so compare lookups instead of file names.
 const fallback16 = iconUrl(FALLBACK_ICON, 16);
@@ -19,6 +19,18 @@ describe('icon lookup', () => {
       seen.add(small).add(large);
     }
     expect(seen.size).toBe(LINE_ICONS.length * 2);
+  });
+
+  test('every toolbar icon has its own 16 and 24 px drawing', () => {
+    const seen = new Set<string>();
+    for (const name of TOOLBAR_ICONS) {
+      const small = iconUrl(name, 16);
+      const large = iconUrl(name, 24);
+      expect(small).not.toBe(large);
+      expect(small).not.toBe(fallback16);
+      seen.add(small).add(large);
+    }
+    expect(seen.size).toBe(TOOLBAR_ICONS.length * 2);
   });
 
   test('every shell glyph resolves to its own image', () => {

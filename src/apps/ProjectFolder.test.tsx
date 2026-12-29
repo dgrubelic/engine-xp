@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -104,6 +104,17 @@ interface Bridge {
   known?: string | null;
   failVersion?: HermesFailure;
 }
+
+/** A menu entry's name without its tick, dot, shortcut or ▸ (all aria-hidden). */
+function label(el: Element | null): string {
+  if (!el) return '';
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+  return copy.textContent ?? '';
+}
+
+const address = (win: HTMLElement) =>
+  within(win).getByRole<HTMLInputElement>('combobox', { name: 'Address' });
 
 function fakeBridge(state: Bridge = {}) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -251,7 +262,7 @@ describe('project folder window', () => {
     const win = await renderFolder();
     fireEvent.doubleClick(row(win, 'bakery'));
     expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
-    expect(within(win).getByText('Desktop ▸ bakery-site ▸ bakery')).toBeTruthy();
+    expect(address(win).value).toBe('/w/bakery');
     expect(within(win).getByRole('status').textContent).toBe(
       '2 items · Also called: “Bakery” (writer)',
     );
@@ -272,16 +283,33 @@ describe('project folder window', () => {
     // Opening a file never shows anything of ours.
     expect(screen.queryAllByRole('region')).toHaveLength(regions);
 
-    // Into a sub folder, Up, then Back.
+    // Into a sub folder, Up, then Back and Forward.
     fireEvent.doubleClick(row(win, 'src'));
     expect(await within(win).findByText('index.html')).toBeTruthy();
-    expect(within(win).getByText('Desktop ▸ bakery-site ▸ bakery ▸ src')).toBeTruthy();
-    fireEvent.click(within(win).getByRole('button', { name: '▲ Up' }));
+    expect(address(win).value).toBe('/w/bakery/src');
+    fireEvent.click(within(win).getByRole('button', { name: 'Up' }));
     expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
-    fireEvent.click(within(win).getByRole('button', { name: '▲ Up' }));
+    fireEvent.click(within(win).getByRole('button', { name: 'Up' }));
     expect(await within(win).findByText('Fix the checkout form')).toBeTruthy();
-    fireEvent.click(within(win).getByRole('button', { name: '◀ Back' }));
+    // At the top: Up is greyed, Forward has nothing yet.
+    expect(within(win).getByRole('button', { name: 'Up' }).hasAttribute('disabled')).toBe(true);
+    expect(within(win).getByRole('button', { name: 'Forward' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    fireEvent.click(within(win).getByRole('button', { name: 'Back' }));
     expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+    const forward = within(win).getByRole('button', { name: 'Forward' });
+    expect(forward.getAttribute('title')).toBe('Forward to bakery-site');
+    fireEvent.click(forward);
+    expect(await within(win).findByText('Fix the checkout form')).toBeTruthy();
+    // A new place clears Forward.
+    fireEvent.click(within(win).getByRole('button', { name: 'Back' }));
+    expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+    fireEvent.doubleClick(row(win, 'src'));
+    expect(await within(win).findByText('index.html')).toBeTruthy();
+    expect(within(win).getByRole('button', { name: 'Forward' }).hasAttribute('disabled')).toBe(
+      true,
+    );
   });
 
   it('Show in Finder opens the primary folder through the same command', async () => {
@@ -316,17 +344,18 @@ describe('project folder window', () => {
     expect(screen.getByRole('alertdialog', { name: 'bakery' })).toBe(dialog);
   });
 
-  it('New chat here: pick the agent; the chat starts in its project folder', async () => {
+  it('File › New ▸ Chat with …: pick the agent; the chat starts in its project folder', async () => {
     const calls = fakeBridge();
     const win = await renderFolder();
-    fireEvent.click(within(win).getByRole('button', { name: '+ New chat here ▾' }));
-    const menu = within(win).getByRole('menu', { name: 'New chat here' });
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'New' }));
+    const menu = within(win).getByRole('menu', { name: 'New' });
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
-    ).toEqual(['New chat with coder', 'New chat with writer']);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'New chat with writer' }));
+    ).toEqual(['Chat with coder', 'Chat with writer']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Chat with writer' }));
     const created = await screen.findAllByRole('region', { name: 'New chat · writer' });
     expect(created).toHaveLength(1);
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
@@ -337,13 +366,13 @@ describe('project folder window', () => {
     expect(calls.some((c) => c.cmd === 'acp_load_session')).toBe(false);
   });
 
-  it('the task pane’s “+ New chat here…” opens the same agent menu', async () => {
+  it('the task pane’s “Start a new chat here” opens the same agent menu', async () => {
     fakeBridge();
     const win = await renderFolder();
-    fireEvent.click(within(win).getByRole('button', { name: /^\+ New chat here…/ }));
-    const menu = within(win).getByRole('menu', { name: 'New chat here' });
+    fireEvent.click(within(win).getByRole('button', { name: 'Start a new chat here' }));
+    const menu = within(win).getByRole('menu', { name: 'Start a new chat here' });
     expect(document.activeElement).toBe(
-      within(menu).getByRole('menuitem', { name: 'New chat with coder' }),
+      within(menu).getByRole('menuitem', { name: 'Chat with coder' }),
     );
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(within(win).queryByRole('menu')).toBeNull();
@@ -360,10 +389,14 @@ describe('project folder window', () => {
     expect(myComputer.closest('[hidden]')).not.toBeNull();
   });
 
-  it('Views ▾ › Show in Groups off: one list, chats newest first, then the folders', async () => {
+  it('View › Arrange Icons by › Show in Groups off: one list, chats newest first, then the folders', async () => {
     fakeBridge();
     const win = await renderFolder();
-    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    const openArrange = () => {
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
+    };
+    openArrange();
     const item = within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' });
     expect(item.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(item);
@@ -375,7 +408,7 @@ describe('project folder window', () => {
       'bakery',
       'photos',
     ]);
-    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    openArrange();
     const off = within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' });
     expect(off.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(off);
@@ -385,7 +418,9 @@ describe('project folder window', () => {
 
 describe('project folder menu bar (#50)', () => {
   const names = (menu: HTMLElement) =>
-    [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
+    [...menu.querySelectorAll('[role^="menuitem"]')]
+      .filter((el) => el.closest('[role="menu"]') === menu)
+      .map(label);
 
   it('has File, Edit, View and Help with only entries that work; one Tab stop', async () => {
     fakeBridge();
@@ -396,18 +431,37 @@ describe('project folder menu bar (#50)', () => {
     expect(top.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1]);
 
     fireEvent.click(within(bar).getByRole('menuitem', { name: 'File' }));
-    expect(names(within(win).getByRole('menu', { name: 'File' }))).toEqual([
-      'New chat with coder',
-      'New chat with writer',
-      'Show in Finder',
-      'Close',
-    ]);
+    const file = within(win).getByRole('menu', { name: 'File' });
+    expect(names(file)).toEqual(['New', 'Show in Finder', 'Close']);
+    expect(file.querySelectorAll('[role="separator"]')).toHaveLength(2);
     fireEvent.click(within(bar).getByRole('menuitem', { name: 'View' }));
-    // Top level: no Back/Up yet (nothing to go back to).
-    expect(names(within(win).getByRole('menu', { name: 'View' }))).toEqual([
-      '✓Show in Groups',
+    // XP's order: Views radio, Arrange Icons by ▸, Go To ▸, Refresh F5.
+    const view = within(win).getByRole('menu', { name: 'View' });
+    expect(names(view)).toEqual([
+      'Icons',
+      'List',
+      'Details',
+      'Arrange Icons by',
+      'Go To',
       'Refresh',
     ]);
+    expect(
+      within(view)
+        .getAllByRole('menuitemradio')
+        .map((m) => m.getAttribute('aria-checked')),
+    ).toEqual(['false', 'false', 'true']);
+    const refresh = within(view).getByRole('menuitem', { name: 'Refresh' });
+    expect(refresh.getAttribute('aria-keyshortcuts')).toBe('F5');
+    expect(refresh.querySelector('.desktop-menu__shortcut')?.textContent).toBe('F5');
+    // Top level: Go To has nothing to go to yet (greyed).
+    fireEvent.click(within(view).getByRole('menuitem', { name: 'Go To' }));
+    const goTo = within(win).getByRole('menu', { name: 'Go To' });
+    expect(names(goTo)).toEqual(['Back', 'Forward', 'Up One Level']);
+    expect(
+      within(goTo)
+        .getAllByRole('menuitem')
+        .map((m) => m.getAttribute('aria-disabled')),
+    ).toEqual(['true', 'true', 'true']);
   });
 
   it('keyboard: ←/→ between names, ↓ opens, ←/→ switch the open menu, Esc goes back', async () => {
@@ -428,9 +482,18 @@ describe('project folder menu bar (#50)', () => {
 
     fireEvent.keyDown(menu, { key: 'ArrowRight' });
     menu = within(win).getByRole('menu', { name: 'View' });
-    expect(document.activeElement?.textContent).toBe('✓Show in Groups');
-    fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(document.activeElement?.textContent).toBe('Refresh');
+    expect(label(document.activeElement)).toBe('Icons');
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(label(document.activeElement)).toBe('Refresh');
+    // → on a submenu entry opens it (first entry focused), ← closes it again.
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(label(document.activeElement)).toBe('Arrange Icons by');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
+    expect(label(document.activeElement)).toBe('Name');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowLeft' });
+    expect(within(win).queryByRole('menu', { name: 'Arrange Icons by' })).toBeNull();
+    expect(label(document.activeElement)).toBe('Arrange Icons by');
 
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(within(win).queryByRole('menu')).toBeNull();
@@ -500,14 +563,18 @@ describe('project folder menu bar (#50)', () => {
       fireEvent.click(within(win).getByRole('menuitem', { name: 'Copy folder path' }));
       expect(writeText.mock.calls).toEqual([['/w/bakery'], ['/w/bakery/src']]);
 
-      // Inside a folder View has Back and Up (and no groups to show).
+      // Inside a folder: View › Go To has Back and Up One Level; nothing to group.
       fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
-      expect(names(within(win).getByRole('menu', { name: 'View' }))).toEqual([
-        'Back',
-        'Up',
-        'Refresh',
-      ]);
-      fireEvent.click(within(win).getByRole('menuitem', { name: 'Up' }));
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
+      expect(within(win).queryByRole('menuitemcheckbox', { name: 'Show in Groups' })).toBeNull();
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Go To' }));
+      const goTo = within(win).getByRole('menu', { name: 'Go To' });
+      expect(
+        within(goTo)
+          .getAllByRole('menuitem')
+          .map((m) => `${label(m)}:${m.getAttribute('aria-disabled') ?? 'on'}`),
+      ).toEqual(['Back:on', 'Forward:true', 'Up One Level:on']);
+      fireEvent.click(within(goTo).getByRole('menuitem', { name: 'Up One Level' }));
       expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
@@ -532,5 +599,260 @@ describe('project folder menu bar (#50)', () => {
     fireEvent.doubleClick(row(win, 'photos'));
     const dialog = await screen.findByRole('alertdialog', { name: 'photos' });
     expect(dialog.textContent).toContain('Permission denied');
+  });
+});
+
+describe('project folder toolbar and Address band (#64)', () => {
+  it('Standard Buttons: Back, Forward, Up, Views; one Tab stop, ←/→ move, tooltips', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
+    const stops = [...bar.querySelectorAll<HTMLButtonElement>('[data-tb-stop]')];
+    expect(stops.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      'Back',
+      'Forward',
+      'Up',
+      'Views',
+    ]);
+    // Nothing to go back to at first: only Views is enabled, and it is the one Tab stop.
+    expect(stops.map((b) => b.disabled)).toEqual([true, true, true, false]);
+    expect(stops.map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0]);
+    expect(within(bar).getByRole('button', { name: 'Up' }).getAttribute('title')).toBe(
+      'Up one level',
+    );
+
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    expect(within(bar).getByRole('button', { name: 'Back' }).getAttribute('title')).toBe(
+      'Back to bakery-site',
+    );
+    const back = within(bar).getByRole('button', { name: 'Back' });
+    back.focus();
+    fireEvent.keyDown(back, { key: 'ArrowRight' });
+    // Forward is greyed, so → lands on Up.
+    expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Up' }));
+    expect(within(bar).getByRole('button', { name: 'Up' }).tabIndex).toBe(0);
+    expect(back.tabIndex).toBe(-1);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Views' }));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(back);
+  });
+
+  it('Back ▾ lists earlier places, the current one ticked; picking one jumps there', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    fireEvent.doubleClick(row(win, 'src'));
+    await within(win).findByText('index.html');
+    fireEvent.click(within(win).getByRole('button', { name: 'Back menu' }));
+    const menu = within(win).getByRole('menu', { name: 'Back' });
+    const items = within(menu).getAllByRole('menuitemradio');
+    expect(items.map((m) => `${label(m)}:${m.getAttribute('aria-checked')}`)).toEqual([
+      'src:true',
+      'bakery:false',
+      'bakery-site:false',
+    ]);
+    fireEvent.click(items[2] as HTMLElement);
+    expect(await within(win).findByText('Fix the checkout form')).toBeTruthy();
+    // Both places jumped over are on Forward now, nearest first.
+    fireEvent.click(within(win).getByRole('button', { name: 'Forward menu' }));
+    const fwd = within(win).getByRole('menu', { name: 'Forward' });
+    expect(within(fwd).getAllByRole('menuitemradio').map(label)).toEqual([
+      'bakery-site',
+      'bakery',
+      'src',
+    ]);
+  });
+
+  it('keys: Backspace = Up, Option+← = Back, Option+→ = Forward; never while typing', async () => {
+    const calls = fakeBridge();
+    const win = await renderFolder();
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    fireEvent.doubleClick(row(win, 'src'));
+    const file = await within(win).findByText('index.html');
+
+    // Typing in the address box: Backspace edits the text, nothing navigates.
+    fireEvent.keyDown(address(win), { key: 'Backspace' });
+    fireEvent.keyDown(address(win), { key: 'ArrowLeft', altKey: true });
+    expect(within(win).getByText('index.html')).toBe(file);
+
+    fireEvent.keyDown(file, { key: 'Backspace' });
+    expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+    fireEvent.keyDown(row(win, 'src'), { key: 'ArrowLeft', altKey: true });
+    expect(await within(win).findByText('index.html')).toBeTruthy();
+    fireEvent.keyDown(row(win, 'index.html'), { key: 'ArrowRight', altKey: true });
+    expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+
+    // F5 reads the folder and Hermes again.
+    const before = calls.filter((c) => c.cmd === 'project_files').length;
+    fireEvent.keyDown(row(win, 'src'), { key: 'F5' });
+    await tick();
+    expect(calls.filter((c) => c.cmd === 'project_files').length).toBe(before + 1);
+  });
+
+  it('focus stays in the window after each navigation, so Backspace keeps going Up (fix 1)', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const active = () => document.activeElement as HTMLElement;
+    // Double-click into a folder: the clicked row goes away with the old listing.
+    row(win, 'bakery').focus();
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    await tick();
+    expect(win.contains(active())).toBe(true);
+    expect(active()).toBe(row(win, 'src'));
+    fireEvent.doubleClick(row(win, 'src'));
+    await within(win).findByText('index.html');
+    await tick();
+    expect(active()).toBe(row(win, 'index.html'));
+
+    // Backspace twice climbs two levels; each time the folder we came from has the focus.
+    fireEvent.keyDown(active(), { key: 'Backspace' });
+    await within(win).findByText('menu winter $(x).pdf');
+    await tick();
+    expect(active()).toBe(row(win, 'src'));
+    fireEvent.keyDown(active(), { key: 'Backspace' });
+    await within(win).findByText('Fix the checkout form');
+    await tick();
+    expect(active()).toBe(row(win, 'bakery'));
+    // Option+← (Back) still works from there.
+    fireEvent.keyDown(active(), { key: 'ArrowLeft', altKey: true });
+    await within(win).findByText('menu winter $(x).pdf');
+    await tick();
+    expect(win.contains(active())).toBe(true);
+
+    // Address Go rebuilds the Address box: focus moves to the new listing.
+    fireEvent.change(address(win), { target: { value: '/w/bakery/src' } });
+    const go = within(win).getByRole('button', { name: 'Go' });
+    go.focus();
+    fireEvent.click(go);
+    await within(win).findByText('index.html');
+    await tick();
+    expect(active()).toBe(row(win, 'index.html'));
+    fireEvent.keyDown(active(), { key: 'Backspace' });
+    expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+  });
+
+  it('a typed path to a file opens the file like a double-click; never lists it (fix 3)', async () => {
+    const calls = fakeBridge();
+    const win = await renderFolder();
+    fireEvent.change(address(win), { target: { value: '/w/bakery/menu winter $(x).pdf' } });
+    fireEvent.keyDown(address(win), { key: 'Enter' });
+    await waitFor(() => expect(calls.some((c) => c.cmd === 'open_path')).toBe(true));
+    expect(calls.filter((c) => c.cmd === 'open_path').map((c) => c.args.path)).toEqual([
+      '/w/bakery/menu winter $(x).pdf',
+    ]);
+    // Only the parent folder was read; the window stays where it was.
+    expect(calls.filter((c) => c.cmd === 'project_files').map((c) => c.args.path)).toEqual([
+      '/w/bakery',
+    ]);
+    expect(within(win).getByText('Fix the checkout form')).toBeTruthy();
+    // The Address box shows the current place again, not the file's path.
+    await waitFor(() => expect(address(win).value).toBe('bakery-site'));
+
+    // A name that is not in its folder is not found.
+    fireEvent.change(address(win), { target: { value: '/w/bakery/missing' } });
+    fireEvent.keyDown(address(win), { key: 'Enter' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Engine XP' });
+    expect(dialog.textContent).toContain("Engine XP cannot find '/w/bakery/missing'.");
+  });
+
+  it('Views ▾: Icons / List / Details radio, also in a real-files listing', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    const views = within(win).getByRole('button', { name: 'Views' });
+    fireEvent.click(views);
+    const menu = within(win).getByRole('menu', { name: 'Views' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((m) => `${label(m)}:${m.getAttribute('aria-checked')}`),
+    ).toEqual(['Icons:false', 'List:false', 'Details:true']);
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Icons' }));
+    expect(win.querySelector('.explorer__details--icons')).not.toBeNull();
+    // Icons show no columns, only the names.
+    expect(win.querySelector('.explorer__cols')).toBeNull();
+
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    expect(views.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(views);
+    fireEvent.click(within(win).getByRole('menuitemradio', { name: 'List' }));
+    expect(win.querySelector('.explorer__details--list')).not.toBeNull();
+  });
+
+  it('Address: names our places, full paths for real folders; Go accepts a path inside the project', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    expect(address(win).value).toBe('bakery-site');
+    fireEvent.change(address(win), { target: { value: '/w/bakery/src/' } });
+    fireEvent.click(within(win).getByRole('button', { name: 'Go' }));
+    expect(await within(win).findByText('index.html')).toBeTruthy();
+    expect(address(win).value).toBe('/w/bakery/src');
+
+    // Enter with the project's own name goes back to the top level.
+    fireEvent.change(address(win), { target: { value: 'Bakery-Site' } });
+    fireEvent.keyDown(address(win), { key: 'Enter' });
+    expect(await within(win).findByText('Fix the checkout form')).toBeTruthy();
+  });
+
+  it.each([['/etc'], ['/w/bakery/../secrets'], ['/w/bakery-old'], ['nonsense']])(
+    'Address: %s is not found (nothing outside the project is opened)',
+    async (typed) => {
+      const calls = fakeBridge();
+      const win = await renderFolder();
+      fireEvent.change(address(win), { target: { value: typed } });
+      fireEvent.keyDown(address(win), { key: 'Enter' });
+      const dialog = await screen.findByRole('alertdialog', { name: 'Engine XP' });
+      expect(dialog.textContent).toContain(
+        `Engine XP cannot find '${typed}'. Check the spelling and try again.`,
+      );
+      expect(calls.some((c) => c.cmd === 'project_files' || c.cmd === 'open_path')).toBe(false);
+    },
+  );
+
+  it('Address drop-down: a tree of Desktop, My Computer, the projects and the folders down to here', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.doubleClick(row(win, 'bakery'));
+    await within(win).findByText('src');
+    fireEvent.doubleClick(row(win, 'src'));
+    await within(win).findByText('index.html');
+    fireEvent.click(within(win).getByRole('button', { name: 'Show the address list' }));
+    const list = within(win).getByRole('listbox', { name: 'Address' });
+    const options = within(list).getAllByRole('option');
+    expect(options.map((o) => `${o.textContent}@${o.style.paddingLeft}`)).toEqual([
+      'Desktop@3px',
+      'My Computer@13px',
+      'bakery-site@13px',
+      'bakery@23px',
+      'src@33px',
+    ]);
+    // Folder names in the tree; the full path only in the field (and the tooltip).
+    expect(options[4]?.getAttribute('title')).toBe('/w/bakery/src');
+    expect(address(win).value).toBe('/w/bakery/src');
+    expect(options[4]?.getAttribute('aria-selected')).toBe('true');
+    // Keyboard: ↑ then Enter picks the folder above.
+    fireEvent.keyDown(address(win), { key: 'ArrowUp' });
+    fireEvent.keyDown(address(win), { key: 'Enter' });
+    expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
+    expect(within(win).queryByRole('listbox')).toBeNull();
+  });
+
+  it('right-click on the empty list area: View, Arrange Icons by, Refresh, New', async () => {
+    fakeBridge();
+    const win = await renderFolder();
+    fireEvent.contextMenu(win.querySelector('.explorer__body') as HTMLElement, {
+      clientX: 400,
+      clientY: 300,
+    });
+    const menu = within(win).getByRole('menu', { name: 'Folder' });
+    const own = [...menu.querySelectorAll('[role^="menuitem"]')].filter(
+      (el) => el.closest('[role="menu"]') === menu,
+    );
+    expect(own.map(label)).toEqual(['View', 'Arrange Icons by', 'Refresh', 'New']);
   });
 });

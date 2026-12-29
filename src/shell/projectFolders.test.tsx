@@ -116,7 +116,9 @@ describe('desktop project folders', () => {
       key: 'Enter',
     });
     const siteWindow = windows('Site')[0] as HTMLElement;
-    within(siteWindow).getByText('Desktop ▸ Site (~/Sites/other)');
+    expect(
+      within(siteWindow).getByRole<HTMLInputElement>('combobox', { name: 'Address' }).value,
+    ).toBe('Site (~/Sites/other)');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 

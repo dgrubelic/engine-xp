@@ -17,3 +17,11 @@ export function useNewProject(): (() => void) | null {
 export function newProjectItems(open: (() => void) | null, label = 'Project'): ContextMenuItem[] {
   return open ? [{ label, onSelect: open }] : [];
 }
+
+/** `items` with a separator above the first one when `separate` (File › New ▸: Project, then
+ * the agents, #64). */
+export function withSeparator(items: ContextMenuItem[], separate: boolean): ContextMenuItem[] {
+  const [first, ...rest] = items;
+  if (!separate || !first) return items;
+  return [{ ...first, separatorBefore: true }, ...rest];
+}

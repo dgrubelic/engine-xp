@@ -1,103 +1,171 @@
 /**
  * The Explorer-style window shared by the project folder (#29) and My Computer (#30):
- * menu bar (optional), toolbar, address bar, task pane, a details view with XP "Show in
- * Groups" headers and the status bar with the connection's Hermes version. Every drop-down
- * (menu bar, ▾ buttons) is the shared `ContextMenu` (#42).
+ * menu bar band, Standard Buttons toolbar and Address band (#64), task pane, a list view
+ * (Icons / List / Details, with XP "Show in Groups" headers) and the status bar with the
+ * connection's Hermes version. Every drop-down is the shared `ContextMenu` (#42).
  */
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { iconUrl, type IconName } from '../../icons';
-import type { ContextMenuItem } from '../../shell/ContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 import { useDropMenu, useToggleGuard } from './dropMenu';
+import { navKey, type NavKey } from './navigation';
+import { Grip } from './Toolbar';
 import type { VersionState } from './useHermesVersion';
 
 interface ExplorerProps {
   /** XP menu bar (File / Edit / View / Help), above the toolbar. */
   menuBar?: ReactNode;
+  /** The `<Toolbar>` band. */
   toolbar: ReactNode;
-  /** Address bar text, e.g. "Desktop ▸ bakery-site". */
-  address: string;
+  /** The `<AddressBar>` band. */
+  address: ReactNode;
   /** Left task pane (`<TaskBox>`es). */
   tasks: ReactNode;
   children: ReactNode;
   status: ReactNode;
+  /** Option+←/→, Backspace, F5 anywhere in the window (never while typing in a field). */
+  onNavKey?: (key: NavKey) => void;
+  /** Right-click on the empty list area. */
+  bodyMenu?: ContextMenuItem[];
+  /** Where the window is (any string that changes with each navigation). */
+  place?: string;
+  /** After a navigation, the row (`DetailsRow.key`) to focus: the folder we came from. */
+  focusRow?: string | null;
 }
 
-export function Explorer({ menuBar, toolbar, address, tasks, children, status }: ExplorerProps) {
+export function Explorer({
+  menuBar,
+  toolbar,
+  address,
+  tasks,
+  children,
+  status,
+  onNavKey,
+  bodyMenu,
+  place,
+  focusRow,
+}: ExplorerProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+  const shownPlace = useRef(place);
+  const focusPending = useRef(false);
+
+  // A navigation removes the focused row (double-click, Enter, Backspace) or the Address box
+  // (it is rebuilt per place), and focus would fall to the page, where Backspace, Option+←/→
+  // and F5 reach nothing. XP keeps focus in the list: hold it on the list box now, then on the
+  // folder we came from (or the first row) once the new rows are there. Focus that is still
+  // on a toolbar button stays there.
+  useEffect(() => {
+    if (shownPlace.current === place) return;
+    shownPlace.current = place;
+    const root = ref.current;
+    const body = bodyRef.current;
+    if (!root || !body) return;
+    const active = document.activeElement;
+    const lost =
+      !active ||
+      active === document.body ||
+      !root.contains(active) ||
+      active.closest('.explorer__address') !== null;
+    if (!lost) return;
+    body.focus();
+    focusPending.current = true;
+  });
+
+  // Runs after every render: the new place's rows may come later (a folder being read).
+  useEffect(() => {
+    if (!focusPending.current) return;
+    const body = bodyRef.current;
+    if (!body || document.activeElement !== body) {
+      focusPending.current = false;
+      return;
+    }
+    const rows = [...body.querySelectorAll<HTMLElement>('.explorer__row')];
+    const target = rows.find((r) => r.dataset.rowKey === focusRow) ?? rows[0];
+    if (!target) return;
+    focusPending.current = false;
+    target.focus();
+  });
+
+  // Native listeners: jsx-a11y does not allow key/menu handlers on a plain container.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || !onNavKey) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const key = navKey(e);
+      if (!key || e.defaultPrevented) return;
+      e.preventDefault();
+      onNavKey(key);
+    };
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  }, [onNavKey]);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    const root = ref.current;
+    if (!body || !root || !bodyMenu) return;
+    const onMenu = (e: MouseEvent) => {
+      if ((e.target as Element).closest('.explorer__row')) return;
+      e.preventDefault();
+      const box = root.getBoundingClientRect();
+      setMenuAt({ x: e.clientX - box.left, y: e.clientY - box.top });
+    };
+    body.addEventListener('contextmenu', onMenu);
+    return () => body.removeEventListener('contextmenu', onMenu);
+  }, [bodyMenu]);
+
   return (
-    <div className="explorer">
+    <div className="explorer" ref={ref}>
       {menuBar}
-      <div className="explorer__toolbar">{toolbar}</div>
-      <p className="explorer__address">
-        <span className="explorer__address-label">Address</span>
-        <span className="explorer__address-text">{address}</span>
-      </p>
+      {toolbar}
+      {address}
       <div className="explorer__main">
         <div className="explorer__tasks">{tasks}</div>
-        <div className="explorer__body">{children}</div>
+        {/* tabIndex -1: holds the focus between two places (see above), never a Tab stop. */}
+        <div className="explorer__body" ref={bodyRef} tabIndex={-1}>
+          {children}
+        </div>
       </div>
       {status}
+      {menuAt && bodyMenu && (
+        <ContextMenu
+          label="Folder"
+          at={menuAt}
+          items={closingFirst(bodyMenu, closeMenu)}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }
 
-interface DropButtonProps {
-  /** Button text, e.g. "Views: Details ▾". */
-  children: ReactNode;
-  /** Accessible name of the menu. */
-  menuLabel: string;
-  /** The entries; or `load` when they come from Hermes on open (null = do not open). */
-  items?: ContextMenuItem[];
-  load?: () => Promise<ContextMenuItem[] | null>;
-  disabled?: boolean;
-}
-
-/** Toolbar "… ▾" button: click, Enter, Space or ↓ opens its menu under it. */
-export function DropButton({ children, menuLabel, items, load, disabled }: DropButtonProps) {
-  const menu = useDropMenu(menuLabel);
-  const guard = useToggleGuard(menu.anchor);
-  const isOpen = menu.anchor !== null;
-  // One `load` at a time: a double click while Hermes answers must not ask twice.
-  const loading = useRef(false);
-
-  async function show(button: HTMLElement) {
-    if (!load) {
-      if (items && items.length > 0) menu.open(button, items);
-      return;
-    }
-    if (loading.current) return;
-    loading.current = true;
-    try {
-      const list = await load();
-      if (list && list.length > 0) menu.open(button, list);
-    } finally {
-      loading.current = false;
-    }
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        disabled={disabled}
-        onPointerDown={guard.onPointerDown}
-        onClick={(e) => {
-          if (guard.consume()) return;
-          if (isOpen) menu.close();
-          else void show(e.currentTarget);
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowDown') return;
-          e.preventDefault();
-          void show(e.currentTarget);
-        }}
-      >
-        {children}
-      </button>
-      {menu.render()}
-    </>
-  );
+function closingFirst(items: ContextMenuItem[], close: () => void): ContextMenuItem[] {
+  return items.map((item) => ({
+    ...item,
+    submenu: item.submenu && closingFirst(item.submenu, close),
+    loadSubmenu:
+      item.loadSubmenu &&
+      (async () => {
+        const list = await item.loadSubmenu?.();
+        return list ? closingFirst(list, close) : null;
+      }),
+    onSelect:
+      item.onSelect &&
+      (() => {
+        close();
+        item.onSelect?.();
+      }),
+  }));
 }
 
 export interface MenuSpec {
@@ -106,9 +174,9 @@ export interface MenuSpec {
 }
 
 /**
- * XP menu bar. Keyboard: one Tab stop; ←/→ move between menus (and switch the open one),
- * Enter, Space or ↓ open, ↑/↓ inside, Esc closes back to the menu's name. Menus without
- * entries are left out.
+ * XP menu bar, drawn as a band with a grip. Keyboard: one Tab stop; ←/→ move between menus
+ * (and switch the open one), Enter, Space or ↓ open, ↑/↓ inside, Esc closes back to the
+ * menu's name. Menus without entries are left out.
  */
 export function MenuBar({ menus }: { menus: MenuSpec[] }) {
   const shown = menus.filter((m) => m.items.length > 0);
@@ -153,7 +221,8 @@ export function MenuBar({ menus }: { menus: MenuSpec[] }) {
   const open = menu.anchor === null ? null : openIndex;
 
   return (
-    <div className="explorer__menubar" role="menubar" aria-label="Menu bar">
+    <div className="explorer__menubar xp-band xp-band--menu" role="menubar" aria-label="Menu bar">
+      <Grip />
       {shown.map((m, i) => (
         <button
           key={m.label}
@@ -192,6 +261,33 @@ export function TaskBox({ title, children }: { title: string; children: ReactNod
       <h2 className="explorer__task-title">{title}</h2>
       <div className="explorer__task-body">{children}</div>
     </section>
+  );
+}
+
+interface TaskLinkProps {
+  icon: IconName;
+  children: ReactNode;
+  onClick: (button: HTMLButtonElement) => void;
+  disabled?: boolean;
+  title?: string;
+  /** Opens a menu (Start a new chat here). */
+  menu?: boolean;
+}
+
+/** A task pane item: 16 px icon and a plain verb phrase (spec "Where our own actions go"). */
+export function TaskLink({ icon, children, onClick, disabled, title, menu }: TaskLinkProps) {
+  return (
+    <button
+      type="button"
+      className="xp-plain explorer__task"
+      aria-haspopup={menu ? 'menu' : undefined}
+      disabled={disabled}
+      title={title}
+      onClick={(e) => onClick(e.currentTarget)}
+    >
+      <img src={iconUrl(icon, 16)} alt="" width={16} height={16} draggable={false} />
+      <span>{children}</span>
+    </button>
   );
 }
 
@@ -247,6 +343,9 @@ export interface DetailsGroup {
   rows: DetailsRow[];
 }
 
+/** XP's Views (#64): Thumbnails and Tiles are left out (spec part 1). */
+export type ViewMode = 'icons' | 'list' | 'details';
+
 interface DetailsProps {
   /** Unique per window (header ids). */
   id: string;
@@ -257,19 +356,33 @@ interface DetailsProps {
   empty?: string;
   /** The selected row (reported on click or focus). */
   onSelect?: (row: DetailsRow) => void;
+  /** Default Details. */
+  view?: ViewMode;
 }
 
-/** XP details view with "Show in Groups": click or focus selects, double-click or Enter opens. */
-export function DetailsView({ id, columns, groups, empty, onSelect }: DetailsProps) {
+/** XP list view with "Show in Groups": click or focus selects, double-click or Enter opens.
+ * Icons = 32 px icons with the name under them; List = 16 px icon + name in columns that flow
+ * top to bottom; Details = one row per item with columns. */
+export function DetailsView({
+  id,
+  columns,
+  groups,
+  empty,
+  onSelect,
+  view = 'details',
+}: DetailsProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const rows = groups.reduce((n, g) => n + g.rows.length, 0);
+  const details = view === 'details';
   return (
-    <div className="explorer__details">
-      <div className="explorer__cols" aria-hidden="true">
-        {columns.map((c) => (
-          <span key={c}>{c}</span>
-        ))}
-      </div>
+    <div className={`explorer__details explorer__details--${view}`}>
+      {details && (
+        <div className="explorer__cols" aria-hidden="true">
+          {columns.map((c) => (
+            <span key={c}>{c}</span>
+          ))}
+        </div>
+      )}
       {rows === 0 && empty && <p className="explorer__empty">{empty}</p>}
       {groups.map((g) => {
         const headId = `${id}-g-${g.key}`;
@@ -290,11 +403,13 @@ export function DetailsView({ id, columns, groups, empty, onSelect }: DetailsPro
                 selected === key ? 'explorer__row--selected' : '',
                 row.dim ? 'explorer__row--dim' : '',
               ].join(' ');
+              const size = view === 'icons' ? 32 : 16;
               return (
                 <li key={row.key}>
                   <button
                     type="button"
                     className={cls.trim()}
+                    data-row-key={row.key}
                     title={row.title ?? row.name}
                     onClick={select}
                     onFocus={select}
@@ -307,13 +422,20 @@ export function DetailsView({ id, columns, groups, empty, onSelect }: DetailsPro
                     }}
                   >
                     <span className="explorer__name">
-                      <img src={iconUrl(row.icon, 16)} alt="" width={16} height={16} />
+                      <img
+                        src={iconUrl(row.icon, size)}
+                        alt=""
+                        width={size}
+                        height={size}
+                        draggable={false}
+                      />
                       <span className="explorer__name-text">{row.name}</span>
                     </span>
-                    {row.cells.map((c, i) => (
-                      // Positional cells; the leading space keeps the button's name readable.
-                      <span key={i}> {c}</span>
-                    ))}
+                    {details &&
+                      row.cells.map((c, i) => (
+                        // Positional cells; the leading space keeps the button's name readable.
+                        <span key={i}> {c}</span>
+                      ))}
                   </button>
                 </li>
               );

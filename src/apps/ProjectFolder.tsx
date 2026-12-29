@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { acpAgent } from '../hermes/acp';
 import { THIS_MAC } from '../hermes/bridge';
 import { useShowError } from '../hermes/errorContext';
+import { NoticeError } from '../hermes/errorText';
 import { listFiles, openPath, type FileEntry } from '../hermes/files';
 import type { Chat, ProjectFolder as Folder } from '../hermes/projects';
 import { useProjects } from '../hermes/projectsContext';
@@ -9,18 +10,39 @@ import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { lastActiveText } from './agent/agentChats';
 import { openChatWindow } from './chat/openChatWindow';
+import { AddressBar, type AddressEntry } from './explorer/AddressBar';
 import {
   DetailsView,
-  DropButton,
   Explorer,
   ExplorerStatusBar,
   MenuBar,
   TaskBox,
+  TaskLink,
   type DetailsGroup,
+  type ViewMode,
 } from './explorer/Explorer';
 import { useDropMenu } from './explorer/dropMenu';
+import {
+  emptyHistory,
+  notFoundText,
+  resolveAddress,
+  step,
+  visit,
+  type History,
+  type NavKey,
+} from './explorer/navigation';
 import { OtherPlaces } from './explorer/OtherPlaces';
+import { usePlaces } from './explorer/places';
+import { Toolbar, ToolbarButton, ToolbarSeparator } from './explorer/Toolbar';
 import { useHermesVersion } from './explorer/useHermesVersion';
+import {
+  arrangeItems,
+  arrangeRows,
+  viewItems,
+  viewMenu,
+  type ArrangeBy,
+  type ViewMenuOptions,
+} from './explorer/viewMenu';
 import {
   agentChatGroups,
   alsoCalledText,
@@ -32,16 +54,20 @@ import {
   newChatAgents,
   parentWithin,
   partsBelow,
+  pathKey,
   withoutGroups,
   type NewChatAgent,
 } from './projectFolderView';
-import { newProjectItems, useNewProject } from './newProject/newProjectContext';
+import { newProjectItems, useNewProject, withSeparator } from './newProject/newProjectContext';
 import type { AppProps } from './types';
 
 const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
 
 /** Title of a file error dialog when there is no file name (#50 item 3). */
 const NEUTRAL_TITLE = 'Chats';
+
+/** The most places a Back/Forward menu lists (XP: 9). */
+const HISTORY_MENU = 9;
 
 /** Where the window is: the top level (chats + the project's folders) or one real folder. */
 type Place = null | { root: string; path: string };
@@ -55,18 +81,26 @@ function baseName(path: string): string {
  * One project folder (#29, wireframe 02), `params.folder` = `ProjectFolder.key`: an Explorer
  * window with the project's chats grouped by agent (every agent with chats there) and the
  * project's real folders. Double-click a chat = its chat window; a folder = browse into it
- * here; a file = macOS `open` (no viewers of ours). Menu bar (#50): only entries that work.
+ * here; a file = macOS `open` (no viewers of ours). Toolbar, Address band and menus as XP's
+ * (#64): our own actions sit in the File/View menus and the task pane.
  */
 export function ProjectFolder({ windowId, params }: AppProps) {
   const { snapshot, status, refresh } = useProjects();
   const showError = useShowError();
   const { openApp, dispatch } = useWindowManager();
+  const places = usePlaces();
   const version = useHermesVersion(THIS_MAC);
   const [place, setPlace] = useState<Place>(null);
-  const [back, setBack] = useState<Place[]>([]);
+  const [history, setHistory] = useState<History<Place>>(emptyHistory);
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  // The place left by the last navigation: its row gets the focus in the new place (Up, Back).
+  const [cameFrom, setCameFrom] = useState<string | null>(null);
+  // Bumped after a typed file path opened the file: the Address box shows this place again.
+  const [addressReset, setAddressReset] = useState(0);
   const [grouped, setGrouped] = useState(true);
-  const taskMenu = useDropMenu('New chat here');
+  const [view, setView] = useState<ViewMode>('details');
+  const [arrange, setArrange] = useState<ArrangeBy>('active');
+  const taskMenu = useDropMenu('Start a new chat here');
   const newProject = useNewProject();
   const folder = snapshot?.folders.find((f) => f.key === params.folder);
 
@@ -76,8 +110,9 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   }, [refresh]);
 
   // The listing of the folder the window is in. Its errors are macOS text, not Hermes's.
+  // `entries` is cleared by each navigation, so a null listing is read (again).
   useEffect(() => {
-    if (!place) return;
+    if (!place || entries !== null) return;
     let live = true;
     listFiles(THIS_MAC, params.folder ?? '', place.path).then(
       (list) => {
@@ -90,7 +125,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     return () => {
       live = false;
     };
-  }, [place, params.folder, showError]);
+  }, [place, entries, params.folder, showError]);
 
   if (!folder) {
     return (
@@ -99,19 +134,25 @@ export function ProjectFolder({ windowId, params }: AppProps) {
       </p>
     );
   }
+  const here: Folder = folder;
 
-  function go(next: Place) {
-    setBack((b) => [...b, place]);
+  function show(next: Place) {
     setEntries(null);
+    setCameFrom(place?.path ?? null);
     setPlace(next);
   }
 
-  function goBack() {
-    const prev = back[back.length - 1];
-    if (prev === undefined) return;
-    setBack((b) => b.slice(0, -1));
-    setEntries(null);
-    setPlace(prev);
+  function go(next: Place) {
+    setHistory((h) => visit(h, place));
+    show(next);
+  }
+
+  /** Back (negative) or Forward (positive) by `steps`. */
+  function jump(steps: number) {
+    const done = step(history, place, steps);
+    if (!done) return;
+    setHistory(done.history);
+    show(done.place);
   }
 
   function goUp() {
@@ -120,8 +161,13 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     go(parent === null ? null : { root: place.root, path: parent });
   }
 
+  function reload() {
+    if (place) setEntries(null);
+    void refresh();
+  }
+
   function open(path: string) {
-    openPath(THIS_MAC, folder?.key ?? '', path).catch((error: unknown) =>
+    openPath(THIS_MAC, here.key, path).catch((error: unknown) =>
       showError(error, { title: baseName(path) || NEUTRAL_TITLE }),
     );
   }
@@ -132,19 +178,19 @@ export function ProjectFolder({ windowId, params }: AppProps) {
       .catch((error: unknown) => showError(error, { title: NEUTRAL_TITLE }));
   }
 
-  function openChat(chat: Chat, f: Folder) {
+  function openChat(chat: Chat) {
     openChatWindow(openApp, {
       profile: chat.profile,
       sessionId: chat.id,
       title: chat.title ?? 'Untitled chat',
       cwd: chat.cwd,
-      place: f.name,
+      place: here.name,
       source: chat.source,
     });
   }
 
   /** ACP `session/new` in the agent's project folder, then the new chat's window. */
-  async function newChat(agent: NewChatAgent, f: Folder) {
+  async function newChat(agent: NewChatAgent) {
     try {
       const id = await acpAgent(THIS_MAC, agent.profile).newSession(agent.cwd);
       openChatWindow(openApp, {
@@ -152,7 +198,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
         sessionId: id,
         title: 'New chat',
         cwd: agent.cwd,
-        place: f.name,
+        place: here.name,
         fresh: true,
       });
     } catch (e) {
@@ -160,26 +206,151 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     }
   }
 
-  const roots = folderRoots(folder);
-  const groups = snapshot ? chatGroups(snapshot, folder.key) : [];
+  const roots = folderRoots(here);
+  const groups = snapshot ? chatGroups(snapshot, here.key) : [];
   const chatCount = groups.reduce((n, g) => n + g.chats.length, 0);
-  const agents = newChatAgents(folder);
-  const name = folder.sameName && folder.path ? `${folder.name} (${folder.path})` : folder.name;
-  const address = ['Desktop', name, ...(place ? [baseName(place.root)] : [])]
-    .concat(place ? partsBelow(place.root, place.path) : [])
-    .join(' ▸ ');
-  const here = place?.path ?? roots[0]?.path ?? null;
+  const agents = newChatAgents(here);
+  const name = here.sameName && here.path ? `${here.name} (${here.path})` : here.name;
+  const finderPath = place?.path ?? roots[0]?.path ?? null;
+  const placeName = (p: Place) => (p ? baseName(p.path) : name);
 
-  const newChatItems: ContextMenuItem[] = agents.map((a) => ({
-    label: `New chat with ${a.profile}`,
-    onSelect: () => void newChat(a, folder),
+  const back = history.back.length > 0 ? () => jump(-1) : null;
+  const forward = history.forward.length > 0 ? () => jump(1) : null;
+  const up = place ? goUp : null;
+
+  /** Back/Forward ▾: the current place (ticked), then up to 9 places, nearest first. */
+  function historyMenu(list: Place[], sign: -1 | 1): ContextMenuItem[] {
+    const near = [...list].reverse().slice(0, HISTORY_MENU);
+    return [
+      { id: 'here', label: placeName(place), radio: true, checked: true, onSelect: () => {} },
+      ...near.map((p, i) => ({
+        id: String(i + 1),
+        label: placeName(p),
+        radio: true,
+        checked: false,
+        onSelect: () => jump(sign * (i + 1)),
+      })),
+    ];
+  }
+
+  const chatWith: ContextMenuItem[] = agents.map((a) => ({
+    label: `Chat with ${a.profile}`,
+    onSelect: () => void newChat(a),
   }));
-  const viewItems: ContextMenuItem[] = [
-    { label: 'Show in Groups', checked: grouped, onSelect: () => setGrouped((g) => !g) },
+  const menuOptions: ViewMenuOptions = {
+    view,
+    setView,
+    arrange,
+    setArrange,
+    grouped: place ? null : grouped,
+    setGrouped,
+    back,
+    forward,
+    up,
+    refresh: reload,
+  };
+  // File › New ▸: Project (#61, as on the desktop), then the agents.
+  const project = newProjectItems(newProject);
+  const newItems = [...project, ...withSeparator(chatWith, project.length > 0)];
+  const newMenu: ContextMenuItem[] =
+    newItems.length > 0 ? [{ label: 'New', submenu: newItems }] : [];
+
+  function onNavKey(key: NavKey) {
+    if (key === 'back') back?.();
+    else if (key === 'forward') forward?.();
+    else if (key === 'up') up?.();
+    else reload();
+  }
+
+  /** Enter or Go in the Address band: a path inside this project's folders, or a desktop
+   * project by name; anything else is not found. */
+  function goTo(typed: string) {
+    const target = resolveAddress(
+      typed,
+      snapshot?.folders ?? [],
+      roots.map((r) => r.path),
+    );
+    if (!target) {
+      showError(new NoticeError(notFoundText(typed)), { title: 'Engine XP' });
+    } else if (target.kind === 'path') {
+      if (pathKey(target.path) === pathKey(target.root))
+        go({ root: target.root, path: target.root });
+      else void goToPath(typed, target.root, target.path);
+    } else if (target.kind === 'project') {
+      if (target.key === here.key) go(null);
+      else {
+        const other = snapshot?.folders.find((f) => f.key === target.key);
+        if (other) places.openProject(other);
+      }
+    } else if (target.kind === 'my-computer') places.openMyComputer();
+    else places.showDesktop();
+  }
+
+  /** A typed path below a root: read its parent folder (the same listing call a
+   * double-click makes) to learn what it is. A folder is browsed into, a file is opened as a
+   * double-click on it would, and a name that is not there is not found. Never lists a file. */
+  async function goToPath(typed: string, root: string, path: string) {
+    const parent = parentWithin(root, path) ?? root;
+    let list: FileEntry[];
+    try {
+      list = await listFiles(THIS_MAC, params.folder ?? '', parent);
+    } catch (error) {
+      showError(error, { title: baseName(parent) || NEUTRAL_TITLE });
+      return;
+    }
+    const entry = list.find((e) => pathKey(e.path) === pathKey(path));
+    if (!entry) showError(new NoticeError(notFoundText(typed)), { title: 'Engine XP' });
+    else if (entry.isDir) go({ root, path: entry.path });
+    else {
+      open(entry.path);
+      setAddressReset((n) => n + 1);
+    }
+  }
+
+  const tree: AddressEntry[] = [
+    { key: 'desktop', label: 'Desktop', icon: 'desktop', depth: 0, pick: places.showDesktop },
+    {
+      key: 'my-computer',
+      label: 'My Computer',
+      icon: 'my-computer',
+      depth: 1,
+      pick: places.openMyComputer,
+    },
+    ...(snapshot?.folders ?? []).flatMap((f): AddressEntry[] => {
+      const mine = f.key === here.key;
+      const entry: AddressEntry = {
+        key: `p/${f.key}`,
+        label: f.sameName && f.path ? `${f.name} (${f.path})` : f.name,
+        icon: 'folder',
+        depth: 1,
+        current: mine && !place,
+        pick: () => (mine ? place && go(null) : places.openProject(f)),
+      };
+      if (!mine || !place) return [entry];
+      const below = partsBelow(place.root, place.path);
+      const chain = [
+        place.root,
+        ...below.map((_, i) => `${place.root}/${below.slice(0, i + 1).join('/')}`),
+      ];
+      return [
+        entry,
+        ...chain.map((path, i) => ({
+          key: `f/${path}`,
+          label: baseName(path),
+          title: path,
+          icon: 'folder' as const,
+          depth: 2 + i,
+          current: i === chain.length - 1,
+          pick: () => {
+            if (i !== chain.length - 1) go({ root: place.root, path });
+          },
+        })),
+      ];
+    }),
   ];
 
   const top: DetailsGroup[] = [
-    ...agentChatGroups(groups, (chat) => openChat(chat, folder)),
+    ...agentChatGroups(groups, openChat),
     {
       key: 'files',
       title: 'Files in this project',
@@ -209,7 +380,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     },
   ];
 
-  const alsoCalled = alsoCalledText(folder);
+  const alsoCalled = alsoCalledText(here);
   const counts = place
     ? entries && countText(entries.length, 'item', 'items')
     : `${countText(chatCount, 'chat', 'chats')}, ${countText(roots.length, 'folder', 'folders')}`;
@@ -220,26 +391,30 @@ export function ProjectFolder({ windowId, params }: AppProps) {
         {
           label: 'File',
           items: [
-            ...newChatItems,
-            // File > New Project (#61); #64's File › New ▸ takes it as "Project".
-            ...newProjectItems(newProject, 'New Project...'),
-            ...(here ? [{ label: 'Show in Finder', onSelect: () => open(here) }] : []),
-            { label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) },
+            ...newMenu,
+            ...(finderPath
+              ? [
+                  {
+                    label: 'Show in Finder',
+                    separatorBefore: newMenu.length > 0,
+                    onSelect: () => open(finderPath),
+                  },
+                ]
+              : []),
+            {
+              label: 'Close',
+              separatorBefore: true,
+              onSelect: () => dispatch({ type: 'close', id: windowId }),
+            },
           ],
         },
         {
           label: 'Edit',
-          items: here ? [{ label: 'Copy folder path', onSelect: () => copyPath(here) }] : [],
+          items: finderPath
+            ? [{ label: 'Copy folder path', onSelect: () => copyPath(finderPath) }]
+            : [],
         },
-        {
-          label: 'View',
-          items: [
-            ...(place ? [] : viewItems),
-            ...(back.length > 0 ? [{ label: 'Back', onSelect: goBack }] : []),
-            ...(place ? [{ label: 'Up', onSelect: goUp }] : []),
-            { label: 'Refresh', onSelect: () => void refresh() },
-          ],
-        },
+        { label: 'View', items: viewMenu(menuOptions) },
         {
           label: 'Help',
           items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
@@ -248,75 +423,112 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     />
   );
 
+  const bodyMenu: ContextMenuItem[] = [
+    { label: 'View', submenu: viewItems(view, setView) },
+    { label: 'Arrange Icons by', submenu: arrangeItems(menuOptions) },
+    { label: 'Refresh', separatorBefore: true, onSelect: reload },
+    ...newMenu.map((m) => ({ ...m, separatorBefore: true })),
+  ];
+
+  const prevName =
+    history.back.length > 0 ? placeName(history.back[history.back.length - 1] ?? null) : null;
+  const nextName =
+    history.forward.length > 0
+      ? placeName(history.forward[history.forward.length - 1] ?? null)
+      : null;
+
+  const toolbar = (
+    <Toolbar label="Standard Buttons">
+      <ToolbarButton
+        icon="nav-back"
+        label="Back"
+        showLabel
+        tooltip={prevName ? `Back to ${prevName}` : 'Back'}
+        disabled={!back}
+        onClick={() => back?.()}
+        split={historyMenu(history.back, -1)}
+      />
+      <ToolbarButton
+        icon="nav-forward"
+        label="Forward"
+        tooltip={nextName ? `Forward to ${nextName}` : 'Forward'}
+        disabled={!forward}
+        onClick={() => forward?.()}
+        split={historyMenu(history.forward, 1)}
+      />
+      <ToolbarButton
+        icon="nav-up"
+        label="Up"
+        tooltip="Up one level"
+        disabled={!up}
+        onClick={goUp}
+      />
+      <ToolbarSeparator />
+      <ToolbarButton icon="views" label="Views" tooltip="Views" menu={viewItems(view, setView)} />
+    </Toolbar>
+  );
+
+  const shownGroups = place ? listing : grouped ? top : withoutGroups(top);
+
   return (
     <Explorer
       menuBar={menuBar}
-      toolbar={
-        <>
-          <button type="button" disabled={back.length === 0} onClick={goBack}>
-            ◀ Back
-          </button>
-          <button type="button" disabled={!place} onClick={goUp}>
-            ▲ Up
-          </button>
-          <DropButton menuLabel="Views" items={viewItems} disabled={place !== null}>
-            Views: Details ▾
-          </DropButton>
-          <DropButton menuLabel="New chat here" items={newChatItems} disabled={agents.length === 0}>
-            + New chat here ▾
-          </DropButton>
-          <button type="button" disabled={status === 'loading'} onClick={() => void refresh()}>
-            Refresh
-          </button>
-        </>
+      toolbar={toolbar}
+      address={
+        <AddressBar
+          key={`${place?.path ?? ''}#${addressReset}`}
+          icon="folder"
+          text={place ? place.path : name}
+          entries={tree}
+          onGo={goTo}
+        />
       }
-      address={address}
+      onNavKey={onNavKey}
+      bodyMenu={bodyMenu}
+      place={place?.path ?? ''}
+      focusRow={cameFrom}
       tasks={
         <>
           <TaskBox title="Project tasks">
-            <button
-              type="button"
-              className="xp-plain explorer__task"
-              aria-haspopup="menu"
+            <TaskLink
+              icon="new-chat"
+              menu
               disabled={agents.length === 0}
-              onClick={(e) => taskMenu.open(e.currentTarget, newChatItems)}
+              onClick={(button) => taskMenu.open(button, chatWith)}
             >
-              + New chat here… <span className="explorer__task-hint">(pick an agent)</span>
-            </button>
-            <button
-              type="button"
-              className="xp-plain explorer__task"
-              disabled={here === null}
-              onClick={() => here && open(here)}
+              Start a new chat here
+            </TaskLink>
+            <TaskLink
+              icon="show-in-finder"
+              disabled={finderPath === null}
+              onClick={() => finderPath && open(finderPath)}
             >
               Show in Finder
-            </button>
+            </TaskLink>
           </TaskBox>
-          <OtherPlaces />
+          <OtherPlaces from="project" />
           <TaskBox title="Details">
-            <p className="explorer__detail-name">{folder.name}</p>
+            <p className="explorer__detail-name">{here.name}</p>
             {roots.map((r) => (
               <p key={r.path} className="explorer__detail-path">
                 {r.path}
               </p>
             ))}
-            <p className="explorer__detail-held">Held by: {heldBy(folder).join(', ')}</p>
+            <p className="explorer__detail-held">Held by: {heldBy(here).join(', ')}</p>
           </TaskBox>
           {taskMenu.render()}
         </>
       }
       status={<ExplorerStatusBar version={version} parts={[counts, alsoCalled]} />}
     >
-      {place ? (
-        <DetailsView
-          id={`${windowId}-files`}
-          columns={COLUMNS}
-          groups={listing}
-          empty={entries ? 'This folder is empty.' : 'Reading the folder…'}
-        />
-      ) : (
-        <DetailsView id={windowId} columns={COLUMNS} groups={grouped ? top : withoutGroups(top)} />
-      )}
+      <DetailsView
+        key={place ? 'files' : 'top'}
+        id={place ? `${windowId}-files` : windowId}
+        columns={COLUMNS}
+        view={view}
+        groups={arrangeRows(shownGroups, arrange)}
+        empty={place ? (entries ? 'This folder is empty.' : 'Reading the folder…') : undefined}
+      />
     </Explorer>
   );
 }

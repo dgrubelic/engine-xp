@@ -137,10 +137,12 @@ async function openFromDesktopNew(container: HTMLElement) {
   return screen.findByRole('dialog', { name: 'New Project' });
 }
 
-/** File > New Project... in an Explorer window's menu bar. */
+/** File › New ▸ Project in an Explorer window's menu bar (#64's XP menu bar). */
 async function openFromFileMenu(win: HTMLElement) {
   fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'New Project...' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'New' }), { detail: 1 });
+  const newMenu = await screen.findByRole('menu', { name: 'New' });
+  fireEvent.click(await within(newMenu).findByRole('menuitem', { name: 'Project' }));
   return screen.findByRole('dialog', { name: 'New Project' });
 }
 

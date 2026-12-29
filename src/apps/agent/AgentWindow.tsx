@@ -1,22 +1,16 @@
 import { homeDir } from '@tauri-apps/api/path';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { acpAgent } from '../../hermes/acp';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { pinChat, renameChat, type Chat } from '../../hermes/projects';
 import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
-import { ContextMenu } from '../../shell/ContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { openChatWindow } from '../chat/openChatWindow';
 import { MenuBar } from '../explorer/Explorer';
+import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import type { AppProps } from '../types';
 import { ChangeModelDialog } from './ChangeModelDialog';
 import {
@@ -51,7 +45,6 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const busy = status === 'idle' || status === 'loading';
   const [filter, setFilter] = useState<ProjectFilter>(ALL);
   const [selected, setSelected] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const [renaming, setRenaming] = useState<Chat | null>(null);
   const [changingModel, setChangingModel] = useState(false);
@@ -73,35 +66,19 @@ export function AgentWindow({ windowId, params }: AppProps) {
     setRowMenu({ chat, at: { x, y }, row });
   }
 
-  const newRef = useRef<HTMLDivElement>(null);
-  const newButtonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLUListElement>(null);
-
-  // The New chat menu: first item focused on open, closed by a mousedown outside it.
+  // F5 = Refresh (#64, XP's View › Refresh), never while typing (Rename, the Show list).
   useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    function outside(e: MouseEvent) {
-      if (!newRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    }
-    document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
-  }, [menuOpen]);
-
-  function menuKeyDown(e: KeyboardEvent<HTMLUListElement>) {
-    if (e.key === 'Escape') {
+    const root = windowRef.current;
+    if (!root) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'F5' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if ((e.target as Element).closest('input, textarea, select, [role="menu"]')) return;
       e.preventDefault();
-      setMenuOpen(false);
-      newButtonRef.current?.focus();
-      return;
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const step = e.key === 'ArrowDown' ? 1 : -1;
-    items[(at + step + items.length) % items.length]?.focus();
-  }
+      void refresh();
+    };
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  }, [refresh]);
 
   /** An existing chat: its window replays it with `session/load`. */
   function openChat(chat: Chat) {
@@ -118,7 +95,6 @@ export function AgentWindow({ windowId, params }: AppProps) {
 
   /** ACP `session/new` in a project's primary folder, or the home folder for No project. */
   async function newChat(target: { cwd: string; label: string } | null) {
-    setMenuOpen(false);
     try {
       const folder = target?.cwd ?? (await homeDir());
       const id = await acpAgent(THIS_MAC, profile).newSession(folder);
@@ -161,6 +137,10 @@ export function AgentWindow({ windowId, params }: AppProps) {
         notice ??
         `${shown} ${shown === 1 ? 'chat' : 'chats'} · double-click a chat to open it in its own window`);
   const filterId = `${windowId}-filter`;
+  const newChatItems: ContextMenuItem[] = [
+    { label: 'New chat (no project)', onSelect: () => void newChat(null) },
+    ...targets.map((t) => ({ label: `New chat in ${t.label}`, onSelect: () => void newChat(t) })),
+  ];
 
   return (
     <div className="agent-window" ref={windowRef}>
@@ -169,6 +149,12 @@ export function AgentWindow({ windowId, params }: AppProps) {
           {
             label: 'File',
             items: [{ label: 'Change model…', onSelect: () => setChangingModel(true) }],
+          },
+          {
+            label: 'View',
+            items: [
+              { label: 'Refresh', shortcut: 'F5', disabled: busy, onSelect: () => void refresh() },
+            ],
           },
         ]}
       />
@@ -197,79 +183,33 @@ export function AgentWindow({ windowId, params }: AppProps) {
       )}
 
       <div className="agent-window__bar">
-        <div className="agent-window__new" ref={newRef}>
-          <button
-            type="button"
-            ref={newButtonRef}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
+        <Toolbar label="Standard Buttons">
+          <ToolbarButton
+            icon="new-chat"
+            label="New chat"
+            showLabel
+            tooltip="New chat (no project)"
             disabled={!snapshot}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            + New chat ▾
-          </button>
-          {menuOpen && (
-            <ul
-              className="agent-window__menu"
-              role="menu"
-              aria-label="New chat"
-              ref={menuRef}
-              onKeyDown={menuKeyDown}
-              // WebKit does not focus a clicked button: keep focus in the menu, or the blur
-              // below would close it before the click lands.
-              onMouseDown={(e) => e.preventDefault()}
-              onBlur={(e) => {
-                if (!newRef.current?.contains(e.relatedTarget)) setMenuOpen(false);
-              }}
+            onClick={() => void newChat(null)}
+            split={newChatItems}
+          />
+          {/* Inside the band, at its right end (spec: every band is one full-width strip). */}
+          <span className="agent-window__filter">
+            <label htmlFor={filterId}>Show</label>
+            <select
+              id={filterId}
+              value={options.findIndex((o) => sameFilter(o.filter, filter))}
+              onChange={(e) => setFilter(options[Number(e.target.value)]?.filter ?? ALL)}
+              disabled={!snapshot}
             >
-              <li role="none">
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  className="xp-plain"
-                  title="Starts in your home folder"
-                  onClick={() => void newChat(null)}
-                >
-                  New chat (no project)
-                </button>
-              </li>
-              {targets.map((t) => (
-                <li role="none" key={t.cwd}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="xp-plain"
-                    title={t.cwd}
-                    onClick={() => void newChat(t)}
-                  >
-                    New chat in {t.label}
-                  </button>
-                </li>
+              {options.map((o, i) => (
+                <option key={o.label} value={i}>
+                  {i === 0 ? o.label : `${o.label} (${o.count})`}
+                </option>
               ))}
-            </ul>
-          )}
-        </div>
-        <button type="button" disabled={busy} onClick={() => void refresh()}>
-          Refresh
-        </button>
-        {/* Label and list wrap as one pair, never apart. */}
-        <span className="agent-window__filter">
-          <label htmlFor={filterId}>Show</label>
-          <select
-            id={filterId}
-            value={options.findIndex((o) => sameFilter(o.filter, filter))}
-            onChange={(e) => setFilter(options[Number(e.target.value)]?.filter ?? ALL)}
-            disabled={!snapshot}
-          >
-            {options.map((o, i) => (
-              <option key={o.label} value={i}>
-                {i === 0 ? o.label : `${o.label} (${o.count})`}
-              </option>
-            ))}
-          </select>
-        </span>
+            </select>
+          </span>
+        </Toolbar>
       </div>
 
       {renaming && (

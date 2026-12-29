@@ -48,6 +48,10 @@ export function errorText(failure: HermesFailure): ErrorText {
   }
 }
 
+/** A message of ours for the XP error dialog that is not a failure of Hermes or a bug, e.g.
+ * "Engine XP cannot find 'x'" for a typed address (#64). Shown as is. */
+export class NoticeError extends Error {}
+
 /** A report that is already dialog text, e.g. New Project's per-agent result (#61): Hermes's
  * words in `text.hermes`, our one line in `text.summary`. Shown as is. */
 export class ReportError extends Error {
@@ -64,6 +68,7 @@ export class ReportError extends Error {
  * shown too, never swallowed. */
 export function toErrorText(error: unknown): ErrorText {
   if (error instanceof HermesError) return errorText(error.failure);
+  if (error instanceof NoticeError) return { summary: error.message, hermes: '' };
   if (error instanceof ReportError) return error.text;
   return { summary: 'Something went wrong in Chats.', hermes: String(error) };
 }

@@ -150,11 +150,3 @@ export function withoutGroups(groups: DetailsGroup[]): DetailsGroup[] {
     .sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
   return [{ key: 'all', rows: [...ordered, ...rows.filter((r) => r.order == null)] }];
 }
-
-/** My Computer's address (wireframe 06): "My Computer · Hermes 1.1.0 on this Mac". The number
- * comes from Hermes's own `--version` line; a line without one is shown whole. */
-export function myComputerAddress(version: string | null): string {
-  if (version === null) return 'My Computer';
-  const number = /\bv?(\d+\.\d+(?:\.\d+)?)\b/.exec(version)?.[1];
-  return `My Computer · ${number ? `Hermes ${number}` : version} on this Mac`;
-}

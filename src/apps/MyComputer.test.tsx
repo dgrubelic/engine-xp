@@ -139,6 +139,12 @@ async function renderMyComputer() {
   return win;
 }
 
+/** File › Properties (#64: off the toolbar, as in XP). */
+function openProperties(win: HTMLElement) {
+  fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
+  fireEvent.click(within(win).getByRole('menuitem', { name: 'Properties' }));
+}
+
 const groupTitles = (win: HTMLElement) =>
   [...win.querySelectorAll('.explorer__group-title')].map((h) => h.textContent);
 
@@ -174,7 +180,7 @@ describe('My Computer', () => {
   it('Properties shows the Hermes version exactly as Hermes printed it, the path and This Mac', async () => {
     fakeBridge();
     const win = await renderMyComputer();
-    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    openProperties(win);
     const dialog = within(win).getByRole('dialog', { name: 'System Properties' });
     expect(await within(dialog).findByText('This Mac')).toBeTruthy();
     expect(dialog.querySelector('.system-props__version')?.textContent).toBe(VERSION);
@@ -213,7 +219,7 @@ describe('My Computer', () => {
     );
 
     // Properties after a failure asks again: ONE read, so ONE error dialog (#50 item 6).
-    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    openProperties(win);
     const again = await screen.findByRole('alertdialog');
     expect(again.textContent).toContain('made-up failure');
     fireEvent.click(within(again).getByRole('button', { name: 'OK' }));
@@ -241,7 +247,7 @@ describe('My Computer', () => {
     await tick();
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
-    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    openProperties(win);
     const once = await screen.findByRole('alertdialog');
     fireEvent.click(within(once).getByRole('button', { name: 'OK' }));
     await tick();
@@ -255,20 +261,52 @@ describe('My Computer', () => {
   it('a known version is not asked again when Properties opens', async () => {
     const calls = fakeBridge();
     const win = await renderMyComputer();
-    await within(win).findByText('My Computer · Hermes 1.1.0 on this Mac');
-    fireEvent.click(within(win).getByRole('button', { name: 'Properties' }));
+    await within(win).findByText(VERSION, { normalizer: (t) => t });
+    openProperties(win);
     const dialog = within(win).getByRole('dialog', { name: 'System Properties' });
     expect(dialog.querySelector('.system-props__version')?.textContent).toBe(VERSION);
     expect(calls.filter((c) => c === 'connections')).toHaveLength(1);
   });
 
-  it('address: “My Computer · Hermes <version> on this Mac” (wireframe 06)', async () => {
+  it('address: just “My Computer” (the version is in the status bar, #64)', async () => {
     fakeBridge();
     const win = await renderMyComputer();
-    expect(await within(win).findByText('My Computer · Hermes 1.1.0 on this Mac')).toBeTruthy();
+    await within(win).findByText(VERSION, { normalizer: (t) => t });
+    const address = within(win).getByRole<HTMLInputElement>('combobox', { name: 'Address' });
+    expect(address.value).toBe('My Computer');
+    // No path of a project is reachable from here: any path is not found.
+    fireEvent.change(address, { target: { value: '/Users/someone' } });
+    fireEvent.keyDown(address, { key: 'Enter' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Engine XP' });
+    expect(dialog.textContent).toContain("Engine XP cannot find '/Users/someone'.");
   });
 
-  it('+ New chat: pick any agent; the chat starts in the home folder', async () => {
+  it('same toolbar as a folder: Back, Forward and Up greyed at the top; Other places', async () => {
+    fakeBridge();
+    const win = await renderMyComputer();
+    const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
+    expect(
+      [...bar.querySelectorAll<HTMLButtonElement>('[data-tb-stop]')].map(
+        (b) => `${b.getAttribute('aria-label') ?? b.textContent}:${b.disabled}`,
+      ),
+    ).toEqual(['Back:true', 'Forward:true', 'Up:true', 'Views:false']);
+    // The ▾ parts stay, greyed: the toolbar is as wide as a folder's (fix 8).
+    for (const name of ['Back menu', 'Forward menu']) {
+      expect(within(bar).getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
+    }
+    // No icon can be dragged away as an image (fix 2): toolbar, Address band, task pane.
+    const imgs = [...win.querySelectorAll('.xp-band img, .explorer__task img')];
+    expect(imgs.length).toBeGreaterThan(5);
+    expect(imgs.filter((i) => i.getAttribute('draggable') !== 'false')).toEqual([]);
+    const places = within(win).getByRole('region', { name: 'Other places' });
+    expect(
+      within(places)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Desktop', 'Control Panel']);
+  });
+
+  it('File › New ▸ Chat with …: any agent; the chat starts in the home folder', async () => {
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
     const seen = fakeBridge();
     mockIPC((cmd, args) => {
@@ -293,17 +331,18 @@ describe('My Computer', () => {
       }
     });
     const win = await renderMyComputer();
-    // Nothing asked before the menu opens.
+    // Nothing asked before the submenu opens.
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
     expect(seen).not.toContain('profile_list');
-    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
-    const menu = await within(win).findByRole('menu', { name: 'New chat' });
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'New' }));
+    const menu = await within(win).findByRole('menu', { name: 'New' });
     // Every agent, also one without chats.
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
-    ).toEqual(['New chat with default', 'New chat with newbie']);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'New chat with newbie' }));
+    ).toEqual(['Chat with default', 'Chat with newbie']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Chat with newbie' }));
     expect(await screen.findAllByRole('region', { name: 'New chat · newbie' })).toHaveLength(1);
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
       connectionId: 'this-mac',
@@ -312,7 +351,7 @@ describe('My Computer', () => {
     });
   });
 
-  it('+ New chat: a double click while the agents load asks Hermes once', async () => {
+  it('File › New ▸: pointing twice while the agents load asks Hermes once', async () => {
     const seen = fakeBridge();
     let answer: (v: unknown) => void = () => {};
     mockIPC((cmd) => {
@@ -331,19 +370,21 @@ describe('My Computer', () => {
       }
     });
     const win = await renderMyComputer();
-    const button = within(win).getByRole('button', { name: '+ New chat ▾' });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'File' }));
+    const entry = within(win).getByRole('menuitem', { name: 'New' });
+    fireEvent.pointerEnter(entry);
+    fireEvent.click(entry);
     await act(async () => {});
     expect(seen.filter((c) => c === 'profile_list')).toHaveLength(1);
     act(() => answer([{ name: 'default', model: '—', gateway: 'stopped', active: true }]));
-    expect(await within(win).findByRole('menu', { name: 'New chat' })).toBeTruthy();
+    expect(await within(win).findByRole('menu', { name: 'New' })).toBeTruthy();
   });
 
-  it('Views ▾ › Show in Groups off: one list, newest first', async () => {
+  it('View › Arrange Icons by › Show in Groups off: one list, newest first', async () => {
     fakeBridge();
     const win = await renderMyComputer();
-    fireEvent.click(within(win).getByRole('button', { name: 'Views: Details ▾' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
     fireEvent.click(within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' }));
     expect(groupTitles(win)).toEqual([]);
     expect([...win.querySelectorAll('.explorer__name-text')].map((n) => n.textContent)).toEqual([

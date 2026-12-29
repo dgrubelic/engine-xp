@@ -928,58 +928,39 @@ body {
 .agent-window__bar {
   flex: none;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  margin: -6px -8px 0;
+}
+
+/* One full-width band (#64 fix 1): New chat at the left, the Show filter at the right. */
+.agent-window__bar .explorer__toolbar {
+  flex: 1;
+  min-width: 0;
+  padding-right: 8px;
+}
+
+/* The menu bar band sits at the window's edges like an Explorer window's. */
+.agent-window > .explorer__menubar {
+  margin: 0 -8px;
 }
 
 .agent-window__filter {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   margin-left: auto;
+  padding-left: 6px;
 }
 
 .agent-window select {
+  min-width: 0;
   max-width: 220px;
 }
 
-.agent-window__new {
-  position: relative;
-}
-
-.agent-window__menu {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 2;
-  min-width: 200px;
-  margin: 2px 0 0;
-  padding: 2px;
-  list-style: none;
-  background: #fff;
-  border: 1px solid #808080;
-  box-shadow: 2px 2px 3px rgb(0 0 0 / 30%);
-}
-
-.agent-window__menu .xp-plain {
-  display: block;
-  width: 100%;
-  padding: 4px 18px;
-  text-align: left;
+/* Menus (a chat's right-click, New chat ▾, View): above the sticky column header. */
+.agent-window .desktop-menu {
+  z-index: 3;
   white-space: nowrap;
-  --btn-bg: transparent;
-}
-
-.agent-window__menu .xp-plain:hover,
-.agent-window__menu .xp-plain:focus {
-  --btn-bg: #316ac5;
-  color: #fff;
-}
-
-/* A chat's right-click menu: above the sticky column header. */
-.agent-window > .desktop-menu {
-  z-index: 2;
 }
 
 .agent-window__rename {
@@ -1125,61 +1106,326 @@ body {
   left: 6px;
 }
 
-/* XP menu bar (#50): File / Edit / View / Help. */
-.explorer__menubar {
+/* ---- Bands (#64, designer spec part 1): menu bar 22, Standard Buttons 38, Address 28 ---- */
+
+.xp-band {
   flex: none;
   display: flex;
-  padding: 1px 2px;
-  border-bottom: 1px solid #aca899;
+  align-items: center;
+  box-sizing: border-box;
+  padding-left: 2px;
+  font:
+    11px Tahoma,
+    Verdana,
+    sans-serif;
+  color: #000;
+  background: #ece9d8;
+  border-top: 1px solid #fff;
+  border-bottom: 1px solid #d8d2bd;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.explorer .explorer__menubar-item {
-  --btn-focus: transparent;
-  padding: 2px 7px;
+.xp-band--menu {
+  height: 22px;
+  align-items: stretch;
 }
 
-.explorer .explorer__menubar-item:hover,
-.explorer .explorer__menubar-item:focus-visible,
-.explorer .explorer__menubar-item--open {
+.xp-band--std {
+  height: 38px;
+}
+
+.xp-band--addr {
+  height: 28px;
+  padding-right: 2px;
+}
+
+/* Drawn only: a column of 2x2 dots with a white highlight; no drag, normal cursor. */
+.xp-grip {
+  flex: none;
+  align-self: stretch;
+  width: 5px;
+  margin: 4px 3px 4px 0;
+  background:
+    radial-gradient(circle at 1px 1px, #c1bdac 1px, transparent 1.2px) 0 0 / 4px 4px,
+    radial-gradient(circle at 2px 2px, #fff 1px, transparent 1.2px) 0 0 / 4px 4px;
+}
+
+.xp-band--menu .xp-grip {
+  margin: 3px 3px 3px 0;
+}
+
+.explorer__menubar .explorer__menubar-item {
+  --btn-focus: transparent;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+}
+
+.explorer__menubar .explorer__menubar-item:hover,
+.explorer__menubar .explorer__menubar-item:focus-visible,
+.explorer__menubar .explorer__menubar-item--open {
   --btn-bg: #316ac5;
   color: #fff;
 }
 
-.explorer__toolbar {
+/* Flat toolbar buttons: XP.css's push-button look (75 px min width, bevel, pixel font) off. */
+.explorer__toolbar .tb,
+.explorer__address .tb {
+  display: inline-flex;
   flex: none;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 6px;
-  border-bottom: 1px solid #aca899;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 36px;
+  margin-right: 1px;
+  border: 1px solid transparent;
+  border-radius: 3px;
 }
 
-.explorer__address {
-  flex: none;
-  display: flex;
+.tb .tb__part {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 3px 6px;
-  border-bottom: 1px solid #aca899;
+  justify-content: center;
+  height: 100%;
+  padding: 0;
+  color: #000;
+  font:
+    11px Tahoma,
+    Verdana,
+    sans-serif;
+  --btn-focus: #000;
 }
 
+.tb .tb__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 5px;
+}
+
+.tb--labelled .tb__main {
+  padding: 0 4px;
+}
+
+.tb .tb__main img {
+  flex: none;
+}
+
+/* Split arrow part (13 wide, 5x3 triangle); a whole-menu button draws it inside. */
+.tb .tb__arrow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 100%;
+  border-left: 1px solid transparent;
+}
+
+.tb .tb__arrow::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border: 3px solid transparent;
+  border-top-color: #000;
+  border-bottom: 0;
+}
+
+.tb--whole .tb__part {
+  padding-right: 0;
+}
+
+.tb--whole .tb__arrow {
+  border-left: 0;
+}
+
+/* Keyboard focus only: 1 px dotted ring inside the button border. */
+.tb button.tb__part:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -3px;
+}
+
+/* Hover (raised); split buttons show the divider. */
+.tb:not(.tb--disabled):hover {
+  border-color: #cecec3;
+  background: linear-gradient(#fefefd, #f4f2ea 60%, #e8e5d8);
+}
+
+.tb--split:not(.tb--disabled):hover .tb__arrow {
+  border-left-color: #cecec3;
+}
+
+/* Pressed (sunken) while the pointer is down: icon and label move 1 px right and down. */
+.tb:not(.tb--disabled):has(.tb__part:active) {
+  border-color: #9d9d92;
+  background: linear-gradient(#e1dfd2, #ebe9dd 40%, #f2f1ea);
+}
+
+.tb .tb__part:not(:disabled):active .tb__main {
+  transform: translate(1px, 1px);
+}
+
+/* Menu open: the pressed look stays, on a lighter face. */
+.tb.tb--open,
+.tb.tb--open:hover {
+  border-color: #9d9d92;
+  background: #f9f8f3;
+}
+
+.tb--split.tb--open .tb__arrow {
+  border-left-color: #9d9d92;
+}
+
+/* Disabled: no hover or press, grey icon at 45%, label and arrow #aca899. */
+.tb--disabled .tb__part {
+  color: #aca899;
+}
+
+.tb--disabled .tb__main img {
+  filter: grayscale(1) opacity(0.45);
+}
+
+.tb--disabled .tb__arrow::before {
+  border-top-color: #aca899;
+}
+
+/* Etched separator 2x28. */
+.tb-sep {
+  flex: none;
+  width: 2px;
+  height: 28px;
+  margin: 0 3px;
+  background: linear-gradient(90deg, #c5c2b2 1px, #fff 1px);
+}
+
+/* XP.css gives every label its pixel font: band labels (Address, Show)
+   and the agent window's select use the band's. */
+.xp-band label,
+.xp-band select {
+  font: inherit;
+}
+
+/* Address band: label, combo (22 high, icon, text, Luna drop button), Go. */
 .explorer__address-label {
-  color: #555;
+  flex: none;
+  padding: 0 5px 0 2px;
+  color: #7f7c73;
 }
 
-.explorer__address-text {
+.address-combo {
+  position: relative;
   flex: 1;
   min-width: 0;
-  padding: 2px 4px;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  background: #fff;
+  border: 1px solid #7f9db9;
+}
+
+.address-combo > img {
+  flex: none;
+  margin: 0 4px 0 3px;
+}
+
+/* (0,2,1): beats XP.css's input rules (border, padding, pixel font). */
+.explorer__address .address-combo input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #000;
+  font:
+    11px Tahoma,
+    Verdana,
+    sans-serif;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.explorer__address .address-combo__drop {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 17px;
+  height: 20px;
+  margin-left: 2px;
+  border: 1px solid #b9cbf3;
+  border-radius: 2px;
+  --btn-bg: linear-gradient(#c3d3fd, #b1c8fc 50%, #98b2f7);
+}
+
+.explorer__address .address-combo__drop::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+  border-top-color: #4d6185;
+  border-bottom: 0;
+}
+
+.explorer__address .address-combo__drop:hover {
+  --btn-bg: linear-gradient(#d4e0fe, #c1d4fd 50%, #a9c0f9);
+}
+
+.address-combo__list {
+  position: absolute;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  z-index: 4;
+  max-height: 260px;
+  margin: 0;
+  padding: 1px 0;
+  overflow: auto;
+  list-style: none;
   background: #fff;
-  border: 1px solid #7f9db9;
+  border: 1px solid #000;
+}
+
+.address-combo__list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+.address-combo__list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address-combo__list li img {
+  flex: none;
+}
+
+.address-combo__list .address-combo__option--active {
+  color: #fff;
+  background: #316ac5;
+}
+
+.explorer__address .tb--go {
+  height: 22px;
+  margin: 0 0 0 3px;
+}
+
+.tb--go .tb__main {
+  gap: 3px;
+  padding: 0 5px 0 3px;
 }
 
 .explorer__main {
@@ -1223,7 +1469,9 @@ body {
 }
 
 .explorer .explorer__task {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   padding: 2px 0;
   color: #215dc6;
@@ -1240,8 +1488,8 @@ body {
   color: #6f6f6f;
 }
 
-.explorer__task-hint {
-  color: #555;
+.explorer__task img {
+  flex: none;
 }
 
 .explorer__detail-name {
@@ -1258,6 +1506,11 @@ body {
   min-width: 0;
   overflow: auto;
   background: #fff;
+}
+
+/* Holds the focus only for a moment between two places: no ring. */
+.explorer__body:focus {
+  outline: none;
 }
 
 .explorer__cols,
@@ -1345,6 +1598,74 @@ body {
 /* Not seen to resume over ACP (#17): greyed (5.0:1 on white), reason in the tooltip. */
 .explorer__row--dim:not(.explorer__row--selected) {
   color: #6f6f6f;
+}
+
+/* Views › Icons: 32 px icons with the name under them, in a grid. */
+.explorer__details--icons,
+.explorer__details--list {
+  min-width: 0;
+}
+
+.explorer__details--icons ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 76px);
+  gap: 6px 4px;
+  padding: 6px;
+}
+
+.explorer .explorer__details--icons .explorer__row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px;
+  text-align: center;
+  --btn-bg: transparent;
+}
+
+.explorer__details--icons .explorer__name {
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.explorer__details--icons .explorer__name-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-width: 100%;
+  padding: 0 2px;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.explorer .explorer__details--icons .explorer__row--selected {
+  color: #000;
+}
+
+.explorer__details--icons .explorer__row--selected .explorer__name-text {
+  color: #fff;
+  background: #316ac5;
+}
+
+/* Views › List: 16 px icon and name in 180 px columns; each group is as tall as its items
+   (a column flow needs a fixed height, which made every group as tall as the pane). */
+.explorer__details--list ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 180px);
+  grid-auto-rows: 18px;
+  padding: 4px 6px;
+}
+
+.explorer__details--list > div,
+.explorer__details--list > section {
+  height: auto;
+}
+
+.explorer .explorer__details--list .explorer__row {
+  display: flex;
+  padding: 1px 4px;
 }
 
 .explorer__empty {

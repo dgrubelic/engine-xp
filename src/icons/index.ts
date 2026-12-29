@@ -39,13 +39,30 @@ export const LINE_ICONS = [
   'notepad',
   'error',
   'clippy',
+  // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
+  // new-chat.png, show-in-finder.png, system-info.png (closest XP: shell32 ICON16_1.ico),
+  // desktop.png (XP: shell32 ICON35_1.ico).
+  'new-chat',
+  'show-in-finder',
+  'system-info',
+  'desktop',
 ] as const;
+
+/**
+ * Explorer toolbar and Address bar icons (#64), drawn in 24 px (toolbar) and 16 px (menus,
+ * small places). XP's own images were toolbar bitmap strips in browseui.dll, not icons, so
+ * #68's own folder takes them by slot name only: nav-back.png / nav-back-16.png,
+ * nav-forward.png, nav-up.png, views.png, go.png (each also as `-16`).
+ */
+export const TOOLBAR_ICONS = ['nav-back', 'nav-forward', 'nav-up', 'views', 'go'] as const;
 
 /** One-size shell glyphs (`clippy-figure`: our own paper-clip look-alike, #31). */
 export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture', 'clippy-figure'] as const;
 
-export type IconName = (typeof LINE_ICONS)[number] | (typeof SHELL_ICONS)[number];
-export type IconSize = 16 | 32;
+export type IconName =
+  (typeof LINE_ICONS)[number] | (typeof TOOLBAR_ICONS)[number] | (typeof SHELL_ICONS)[number];
+/** 16 and 32 for line icons, 16 and 24 for toolbar icons. */
+export type IconSize = 16 | 24 | 32;
 
 export const FALLBACK_ICON: IconName = 'file';
 
