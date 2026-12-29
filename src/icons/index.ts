@@ -37,6 +37,7 @@ export const LINE_ICONS = [
   'agent-needs-you',
   'about',
   'notepad',
+  'error',
 ] as const;
 
 /** One-size shell glyphs. */

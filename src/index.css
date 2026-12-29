@@ -276,3 +276,121 @@ body {
 .about__credits li + li {
   margin-top: 4px;
 }
+
+/* ---------- Hermes error dialog (#18) ---------- */
+
+/* Modal: covers the whole desktop, taskbar and Start menu included. */
+.error-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+}
+
+.error-dialog {
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+}
+
+.error-dialog__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px;
+}
+
+.error-dialog__message {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+}
+
+.error-dialog__icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.error-dialog__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.error-dialog__summary {
+  margin: 6px 0 8px;
+}
+
+/* Hermes's text exactly as written: whitespace kept, long lines wrap, scrolls if long.
+   `.window-body` in the selector beats XP.css's `.window-body pre` (margin -8px, silver text). */
+.window-body .error-dialog__hermes {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 6px;
+  color: #000;
+  background: #fff;
+  box-shadow:
+    inset 1px 1px #7f9db9,
+    inset -1px -1px #7f9db9;
+  font:
+    11px/1.4 Menlo,
+    Monaco,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.error-dialog__copied {
+  min-height: 1.4em;
+  margin: 6px 0 0;
+}
+
+.error-dialog__buttons {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* ---------- Hermes not found (#18) ---------- */
+
+.hermes-gate,
+.hermes-gate__checking {
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.hermes-gate__title {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.hermes-gate__message {
+  white-space: pre-wrap;
+}
+
+.hermes-gate__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.hermes-gate__form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.hermes-gate__error {
+  margin: 0;
+  color: #b00000;
+}
