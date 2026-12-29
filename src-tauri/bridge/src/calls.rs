@@ -16,6 +16,8 @@ const QUICK: Duration = Duration::from_secs(30);
 const BOARD: Duration = Duration::from_secs(30);
 /// `sessions export`: every chat with its whole transcript; size unknown on real profiles.
 const EXPORT: Duration = Duration::from_secs(120);
+/// `profile create`: copies a profile or seeds Hermes's bundled skills.
+const CREATE: Duration = Duration::from_secs(120);
 
 /// `hermes --version`: the first line, e.g. `Hermes Agent v1.1.0 (2026.9.24) · stable · local
 /// 064c0c9df2d1`. The later lines (install directory, Python, ...) are not kept: they hold the
@@ -106,6 +108,50 @@ fn checked<'a>(profile: &str, args: &[&'a str]) -> Result<Vec<&'a str>, HermesEr
             message: format!("not a profile name Hermes accepts: {profile:?}"),
         })
     }
+}
+
+/// `hermes profile create`: only from the user's click in Add agent. Returns what Hermes printed.
+pub fn profile_create(
+    hermes: &Path,
+    name: &str,
+    description: &str,
+    clone_from: Option<&str>,
+) -> Result<String, HermesError> {
+    let args = create_args(name, description, clone_from)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    Ok(spawn_hermes(hermes, &args, CREATE)?.stdout)
+}
+
+/// The argv of `profile create`, one element per value (a description stays one arg whatever
+/// it holds). `clone_from` = `--clone-from <profile>` (config, keys, SOUL.md, skills; no
+/// messaging channels); none = `--no-credentials`, so the agent really starts with no model
+/// or keys of its own, as the dialog says. Names Hermes would refuse never reach an argv.
+fn create_args(
+    name: &str,
+    description: &str,
+    clone_from: Option<&str>,
+) -> Result<Vec<String>, HermesError> {
+    if let Some(bad) = std::iter::once(name)
+        .chain(clone_from)
+        .find(|n| !valid_profile_name(n))
+    {
+        return Err(HermesError::Spawn {
+            command: "hermes profile create".into(),
+            message: format!("not a profile name Hermes accepts: {bad:?}"),
+        });
+    }
+    let mut args = vec!["profile".to_string(), "create".to_string()];
+    match clone_from {
+        Some(source) => args.push(format!("--clone-from={source}")),
+        None => args.push("--no-credentials".into()),
+    }
+    if !description.trim().is_empty() {
+        // `--opt=value`: a description that starts with `-` is still the value.
+        args.push(format!("--description={description}"));
+    }
+    args.push("--".into());
+    args.push(name.into());
+    Ok(args)
 }
 
 /// `hermes pause`: Hermes's global stop for NEW work (running turns finish). Only ever called
@@ -216,6 +262,69 @@ esac"#,
              -p xptest sessions pin -- 20261229_1\n\
              -p xptest sessions unpin -- 20261229_1\n"
         );
+    }
+
+    /// A fake Hermes that writes each arg on its own line, ending each call with `--end--`.
+    fn one_arg_per_line(name: &str) -> std::path::PathBuf {
+        fake_hermes(
+            &tmp(name),
+            r#"printf '%s\n' "$@" --end-- >> "$0.argv"
+printf "Profile '%s' created\n" "$1""#,
+        )
+    }
+
+    #[test]
+    fn profile_create_passes_every_input_as_one_arg() {
+        let h = one_arg_per_line("create");
+        let tricky = "Writes \"docs\"; $(rm -rf ~) `id` & more";
+        profile_create(&h, "docs-bot", tricky, Some("coder")).unwrap();
+        profile_create(&h, "bare_1", "-starts with a dash", None).unwrap();
+        profile_create(&h, "nodesc", "  ", None).unwrap();
+        assert_eq!(
+            argv(&h),
+            format!(
+                "profile\ncreate\n--clone-from=coder\n--description={tricky}\n--\ndocs-bot\n--end--\n\
+                 profile\ncreate\n--no-credentials\n--description=-starts with a dash\n--\nbare_1\n--end--\n\
+                 profile\ncreate\n--no-credentials\n--\nnodesc\n--end--\n"
+            )
+        );
+    }
+
+    #[test]
+    fn profile_create_refuses_names_hermes_would_refuse() {
+        let h = one_arg_per_line("createbad");
+        for (name, source) in [
+            ("Docs", None),
+            ("-x", None),
+            ("a b", None),
+            ("a;b", None),
+            ("ok", Some("$(id)")),
+            ("", None),
+        ] {
+            assert!(
+                matches!(
+                    profile_create(&h, name, "", source),
+                    Err(HermesError::Spawn { .. })
+                ),
+                "{name:?} / {source:?}"
+            );
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn profile_create_returns_hermes_errors_unchanged() {
+        let h = fake_hermes(
+            &tmp("createfail"),
+            "echo \"Error: A profile named 'coder' already exists.\"; exit 1",
+        );
+        match profile_create(&h, "coder", "", None) {
+            Err(HermesError::Exit { stdout, code, .. }) => {
+                assert_eq!(stdout, "Error: A profile named 'coder' already exists.\n");
+                assert_eq!(code, Some(1));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

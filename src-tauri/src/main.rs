@@ -137,6 +137,22 @@ async fn session_pin(
     .await
 }
 
+/// `profile create` (Add agent, #27); only from the user's click. `clone_from` null = a bare
+/// agent. Returns what Hermes printed.
+#[tauri::command]
+async fn profile_create(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    name: String,
+    description: String,
+    clone_from: Option<String>,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::profile_create(&h, &name, &description, clone_from.as_deref())
+    })
+    .await
+}
+
 /// Hermes's global pause (new work only). The UI calls this only on the user's click.
 #[tauri::command]
 async fn hermes_pause(
@@ -390,6 +406,7 @@ fn main() {
             projects,
             session_rename,
             session_pin,
+            profile_create,
             hermes_pause,
             hermes_resume,
             acp_open,

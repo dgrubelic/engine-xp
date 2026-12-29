@@ -83,6 +83,12 @@ export const hermes = {
   profileList: (connectionId: string) => call<Profile[]>('profile_list', { connectionId }),
   /** Hermes's own JSON from `hermes kanban list --json`, unchanged. */
   kanbanList: (connectionId: string) => call<unknown>('kanban_list', { connectionId }),
+  /** Only ever on the user's click (Add agent): `hermes profile create`. `cloneFrom` null = a
+   * bare agent (`--no-credentials`). Resolves with what Hermes printed. */
+  profileCreate: (
+    connectionId: string,
+    agent: { name: string; description: string; cloneFrom: string | null },
+  ) => call<string>('profile_create', { connectionId, ...agent }),
   /** Only ever on the user's click: Hermes's global pause for new work. */
   pause: (connectionId: string) => call<string>('hermes_pause', { connectionId }),
   resume: (connectionId: string) => call<string>('hermes_resume', { connectionId }),

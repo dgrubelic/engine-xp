@@ -451,6 +451,60 @@ body {
   padding: 6px 4px 4px;
 }
 
+/* Add agent (#27): a dialog owned by the Chats window, centred over it. */
+.chats {
+  position: relative;
+}
+
+.add-agent__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 8%);
+}
+
+.add-agent {
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.add-agent__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+}
+
+.add-agent__body label {
+  margin-top: 4px;
+}
+
+.add-agent__body textarea {
+  resize: vertical;
+}
+
+.add-agent__error {
+  margin: 0;
+  color: #c00;
+}
+
+.add-agent__note,
+.add-agent__status {
+  margin: 0;
+  color: #555;
+}
+
+.add-agent__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 /* Help line: what the status reads and how often. */
 .chats__source {
   flex: 1 0 100%;

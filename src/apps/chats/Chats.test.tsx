@@ -125,7 +125,7 @@ describe('Chats contact list', () => {
     expect(toggles).toEqual(['▼ Needs you (0)', '▼ Working (0)', '▼ Online (3)']);
     expect(screen.getByText('Nothing is waiting for you.')).toBeTruthy();
     expect(screen.getByRole('button', { name: '+ Add an agent' }).hasAttribute('disabled')).toBe(
-      true,
+      false,
     );
     expect(calls).toContain('profile_list');
   });

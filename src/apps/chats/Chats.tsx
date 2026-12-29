@@ -5,6 +5,7 @@ import { HermesGate } from '../../hermes/HermesGate';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
+import { AddAgentDialog } from './AddAgentDialog';
 import {
   blockedItems,
   boardStatus,
@@ -60,6 +61,7 @@ function ContactList({ windowId }: { windowId: string }) {
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<ContactStatus>>(new Set());
+  const [adding, setAdding] = useState(false);
   const board = useBoard(THIS_MAC, showError);
 
   const apply = useCallback(
@@ -180,10 +182,22 @@ function ContactList({ windowId }: { windowId: string }) {
 
       <div className="chats__foot">
         <p className="chats__source">{BOARD_SOURCE_TEXT}</p>
-        <button type="button" disabled title="Not available yet">
+        <button type="button" disabled={!snapshot} onClick={() => setAdding(true)}>
           + Add an agent
         </button>
       </div>
+      {adding && snapshot && (
+        <AddAgentDialog
+          connectionId={THIS_MAC}
+          profiles={snapshot.profiles}
+          onClose={() => setAdding(false)}
+          onCreated={(name) => {
+            setAdding(false);
+            setSelected(name);
+            void refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
