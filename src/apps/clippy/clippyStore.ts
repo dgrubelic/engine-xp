@@ -129,28 +129,35 @@ export class ClippyStore {
 
   /**
    * The current Needs-you list: items not announced before get a balloon and a log line
-   * (returned, e.g. for a notification). Balloons of items that stopped waiting go.
+   * (returned, e.g. for a notification). Balloons of items that stopped waiting go. A `quiet`
+   * item (its chat is in front, #58) gets the log line and counts as announced, but no balloon.
    */
-  announce(items: readonly NeedsYouItem[], now: number = Date.now()): Balloon[] {
+  announce(
+    items: readonly NeedsYouItem[],
+    now: number = Date.now(),
+    quiet: (item: NeedsYouItem) => boolean = () => false,
+  ): Balloon[] {
     const unseen = items.filter((i) => !this.announced.has(i.id));
     for (const item of unseen) this.announced.add(item.id);
     const fresh = unseen.filter((i) => i.once === undefined || !this.wasAnnounced(i.once));
     this.remember(fresh.flatMap((i) => (i.once !== undefined ? [i.once] : [])));
     const waiting = new Set(items.map((i) => i.id));
     const kept = this.state.balloons.filter((b) => b.kind !== 'needs' || waiting.has(b.id));
-    const added = fresh.map((item): Balloon => ({
-      id: item.id,
-      kind: 'needs',
-      headline: needsHeadline(item),
-      text: needsText(item),
-      ...(item.chatKey !== undefined ? { chatKey: item.chatKey } : {}),
-      ...(item.chat !== undefined ? { chat: item.chat } : {}),
-    }));
+    const added = fresh
+      .filter((item) => !quiet(item))
+      .map((item): Balloon => ({
+        id: item.id,
+        kind: 'needs',
+        headline: needsHeadline(item),
+        text: needsText(item),
+        ...(item.chatKey !== undefined ? { chatKey: item.chatKey } : {}),
+        ...(item.chat !== undefined ? { chat: item.chat } : {}),
+      }));
     for (const item of fresh) {
       const line = needEntry(item, now);
       if (line) this.local.push(line);
     }
-    if (added.length > 0 || kept.length !== this.state.balloons.length) {
+    if (fresh.length > 0 || kept.length !== this.state.balloons.length) {
       this.set({ balloons: [...kept, ...added], log: this.buildLog() });
     }
     return added;
@@ -164,11 +171,13 @@ export class ClippyStore {
 
   /** "Agent finished": a balloon without buttons, plus a log line when it is not a board
    * run (those come from `setRuns`). With a `once` key (a board task's run): only the first
-   * time ever; null when it was said before. */
+   * time ever; null when it was said before. `quiet` (its chat is in front, #58): the log
+   * line only, no balloon; null. */
   finished(
     balloon: Omit<Balloon, 'kind' | 'id'>,
     line?: Omit<LogEntry, 'id'>,
     once?: string,
+    quiet = false,
   ): string | null {
     if (once !== undefined) {
       if (this.wasAnnounced(once)) return null;
@@ -177,6 +186,10 @@ export class ClippyStore {
     this.seq += 1;
     const id = `finished:${this.seq}`;
     if (line) this.local.push({ ...line, id: `chat:${this.seq}` });
+    if (quiet) {
+      if (line) this.set({ log: this.buildLog() });
+      return null;
+    }
     this.set({
       balloons: [...this.state.balloons, { ...balloon, id, kind: 'finished' }],
       log: line ? this.buildLog() : this.state.log,

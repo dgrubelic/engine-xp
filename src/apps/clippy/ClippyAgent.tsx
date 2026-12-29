@@ -24,6 +24,7 @@ import { subscribeChatTurns, type ChatTurn } from '../chat/openChats';
 import { CHAT_APP } from '../chat/openChatWindow';
 import type { BoardTask } from '../chats/contacts';
 import { useNeedsYou } from '../chats/useNeedsYou';
+import { chatInFront } from './chatInFront';
 import { firstLine, logTasks } from './clippyLog';
 import { clippy, type Balloon } from './clippyStore';
 
@@ -146,8 +147,8 @@ function announceOutside(balloons: readonly Pick<Balloon, 'headline' | 'text'>[]
  * Needs-you item once in a balloon (Go to chat leads to that chat's window, Later only hides
  * the balloon), says when an agent finished (board tasks via `hermes kanban watch`, chats
  * opened here via the ACP turn end), keeps the log, and sends a macOS notification for the
- * same when the app is not in front. Clicking him opens the Waiting / Log window. He never
- * answers anything.
+ * same when the app is not in front. About the chat the user is looking at he keeps quiet
+ * (#58): log line only. Clicking him opens the Waiting / Log window. He never answers anything.
  */
 export function ClippyAgent() {
   const showError = useShowError();
@@ -156,9 +157,9 @@ export function ClippyAgent() {
   const { board, items, goToChat } = useNeedsYou(state.profiles, showError);
 
   // Latest values for the event handlers below.
-  const latest = useRef({ board, windows: wm.windows, showError });
+  const latest = useRef({ board, wm, showError });
   useEffect(() => {
-    latest.current = { board, windows: wm.windows, showError };
+    latest.current = { board, wm, showError };
   });
 
   // The profiles (Waiting lists blocked tasks of known agents only), and macOS's permission.
@@ -178,7 +179,12 @@ export function ClippyAgent() {
   // Each new Needs-you item: one balloon (and a notification when the app is not in front).
   const ids = items.map((i) => i.id).join('\n');
   useEffect(() => {
-    announceOutside(clippy.announce(items));
+    // Not about a chat the user is looking at (#58): that one only goes in the log.
+    const { wm } = latest.current;
+    const appInFront = !appInBackground();
+    announceOutside(
+      clippy.announce(items, Date.now(), (i) => chatInFront(i.chatKey, wm, appInFront)),
+    );
     // `ids` stands for `items` (a new array every render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids]);
@@ -254,15 +260,15 @@ export function ClippyAgent() {
       subscribeChatTurns(({ target, stopReason }: ChatTurn) => {
         if (target.connectionId !== THIS_MAC) return;
         const chatKey = `${THIS_MAC}/${target.profile}/${target.sessionId}`;
+        const { wm } = latest.current;
         const chat =
-          latest.current.windows.find((w) => w.appId === CHAT_APP && w.key === chatKey)?.title ??
-          'a chat';
+          wm.windows.find((w) => w.appId === CHAT_APP && w.key === chatKey)?.title ?? 'a chat';
         const how = stopReason && stopReason !== 'end_turn' ? ` (${stopReason})` : '';
         const balloon = {
           headline: `${target.profile} finished a reply.`,
           text: `In “${chat}”${how}`,
         };
-        clippy.finished(
+        const said = clippy.finished(
           { ...balloon, chatKey, chat },
           {
             at: Date.now(),
@@ -271,8 +277,10 @@ export function ClippyAgent() {
             chatKey,
             chat,
           },
+          undefined,
+          chatInFront(chatKey, wm, !appInBackground()),
         );
-        announceOutside([balloon]);
+        if (said !== null) announceOutside([balloon]);
       }),
     [],
   );

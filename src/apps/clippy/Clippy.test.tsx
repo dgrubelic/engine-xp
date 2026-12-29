@@ -221,6 +221,77 @@ describe('Clippy', () => {
     expect(notifier.sent).toHaveLength(3);
   });
 
+  it('keeps quiet about an approval in the chat the user is looking at (#58)', async () => {
+    const state = hermesState();
+    fakeHermes(state);
+    // "Menu" opened last is active; open "Fix it" again to bring it to the front.
+    render(
+      <Desktop
+        chats={[
+          { sessionId: 's2', title: 'Menu' },
+          { sessionId: 's1', title: 'Fix it' },
+        ]}
+      />,
+    );
+    await tick();
+    const fixIt = windowNamed('Fix it · coder');
+    expect(fixIt.className).not.toContain('wm-window--inactive');
+
+    await askApproval('tc-1', 'Approve edit: note.txt');
+    await screen.findByRole('button', { name: /^Clippy: 1 waiting/ });
+    await tick();
+    expect(balloon()).toBeNull();
+    expect(notifier.sent).toEqual([]);
+    // It waits in the Waiting tab and is in the log.
+    fireEvent.click(screen.getByRole('button', { name: /^Clippy: 1 waiting/ }));
+    const clippyWindow = windowNamed('Clippy');
+    expect(within(clippyWindow).getByRole('tab', { name: 'Waiting (1)' })).toBeTruthy();
+    fireEvent.click(within(clippyWindow).getByRole('tab', { name: 'Log' }));
+    expect(
+      within(clippyWindow).getByText('asks for approval in “Fix it”', { exact: false }),
+    ).toBeTruthy();
+
+    // Switching away (Clippy's window is active now): no late balloon for it. A new approval
+    // in "Fix it", now in the background, is announced, and only that one.
+    expect(fixIt.className).toContain('wm-window--inactive');
+    await askApproval('tc-2', 'Approve edit: menu.txt');
+    expect(await screen.findByText('coder asks for your approval.')).toBeTruthy();
+    expect(within(balloon() as HTMLElement).getByText('Approve edit: menu.txt')).toBeTruthy();
+    expect(screen.queryByText('+1 more')).toBeNull();
+    expect(screen.queryByText('Approve edit: note.txt', { selector: 'p' })).toBeNull();
+  });
+
+  it('a quiet item counts as announced and keeps its log line', () => {
+    const store = new ClippyStore();
+    const item = {
+      id: 'approval:a1',
+      once: 'approval:this-mac/coder/s1/tc-1',
+      kind: 'approval' as const,
+      profile: 'coder',
+      title: 'asks: Approve edit: note.txt',
+      detail: '',
+      chatKey: 'this-mac/coder/s1',
+      chat: 'Fix it',
+    };
+    expect(store.announce([item], 1, () => true)).toEqual([]);
+    expect(store.get().balloons).toEqual([]);
+    expect(store.get().log).toHaveLength(1);
+    // Later (the chat no longer in front): not announced again, also not after a restart.
+    expect(store.announce([item], 2)).toEqual([]);
+    expect(new ClippyStore().announce([item], 3)).toEqual([]);
+    // A quiet "finished": the log line, no balloon.
+    expect(
+      store.finished(
+        { headline: 'h', text: 't' },
+        { at: 4, profile: 'coder', text: 'x' },
+        undefined,
+        true,
+      ),
+    ).toBeNull();
+    expect(store.get().balloons).toEqual([]);
+    expect(store.get().log).toHaveLength(2);
+  });
+
   it('keeps the newest announced keys only', () => {
     const store = new ClippyStore();
     const item = (n: number) => ({
@@ -284,6 +355,8 @@ describe('Clippy', () => {
     expect(document.activeElement).toBe(figure);
 
     // Typing in a chat: the "finished" balloon goes after 10 s and focus stays in the chat.
+    // (The app is in the background, so the chat is not "in front" and Clippy speaks, #58.)
+    notifier.background = true;
     const chat = windowNamed('Fix it · coder');
     const box = within(chat).getByRole('textbox');
     act(() => box.focus());
@@ -476,11 +549,23 @@ describe('Clippy', () => {
     expect(notifier.sent[0]?.[0]).toBe('ops: board task completed.');
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
 
-    // A chat opened here: its turn ends.
+    // A chat opened here: its turn ends while the user looks at it (#58): log line only.
     notifier.background = false;
     const chat = windowNamed('Fix it · coder');
-    fireEvent.change(within(chat).getByRole('textbox'), { target: { value: 'hi' } });
-    fireEvent.submit(within(chat).getByRole('textbox').closest('form') as HTMLFormElement);
+    const send = async (text: string) => {
+      fireEvent.change(within(chat).getByRole('textbox'), { target: { value: text } });
+      fireEvent.submit(within(chat).getByRole('textbox').closest('form') as HTMLFormElement);
+      await tick();
+      await tick();
+    };
+    await send('hi');
+    expect(balloon()).toBeNull();
+    expect(notifier.sent).toHaveLength(1);
+
+    // Another window active (Clippy's): the balloon as before (app in front: no notification).
+    fireEvent.click(screen.getByRole('button', { name: /^Clippy: / }));
+    expect(chat.className).toContain('wm-window--inactive');
+    await send('again');
     expect(await screen.findByText('coder finished a reply.')).toBeTruthy();
     expect(within(balloon() as HTMLElement).getByText('In “Fix it”')).toBeTruthy();
     expect(notifier.sent).toHaveLength(1);
@@ -489,9 +574,10 @@ describe('Clippy', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Clippy: / }));
     const win = windowNamed('Clippy');
     fireEvent.click(within(win).getByRole('tab', { name: 'Log' }));
+    // Both chat turns, the quiet one too.
     expect(
-      within(win).getByText('finished a reply in “Fix it” (this app)', { exact: false }),
-    ).toBeTruthy();
+      within(win).getAllByText('finished a reply in “Fix it” (this app)', { exact: false }),
+    ).toHaveLength(2);
     expect(within(win).getByText('Hermes summary: “Rotated 4 logs.”')).toBeTruthy();
   });
 
