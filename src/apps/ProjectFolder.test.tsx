@@ -787,6 +787,65 @@ describe('project folder toolbar and Address band (#64)', () => {
     expect(win.querySelector('.explorer__details--list')).not.toBeNull();
   });
 
+  it('the view picked in one window is used by windows opened later; open ones keep theirs (#109)', async () => {
+    fakeBridge();
+    let openApp: ReturnType<typeof useWindowManager>['openApp'] | null = null;
+    function Grab() {
+      const wm = useWindowManager();
+      useEffect(() => {
+        openApp = wm.openApp;
+      }, [wm.openApp]);
+      return null;
+    }
+    const openCopy = async (key: string) => {
+      act(() => {
+        openApp?.(PROJECT_FOLDER_APP, {
+          title: key,
+          key,
+          params: { folder: '/w/bakery' },
+        });
+      });
+      const win = screen.getByRole('region', { name: key });
+      await within(win).findByText('Fix the checkout form');
+      return win;
+    };
+    render(
+      <ErrorDialogProvider>
+        <ProjectsProvider>
+          <WindowManager apps={apps}>
+            <OpenFolder />
+            <Grab />
+          </WindowManager>
+        </ProjectsProvider>
+      </ErrorDialogProvider>,
+    );
+    const first = screen.getAllByRole('region', { name: 'bakery-site' })[0] as HTMLElement;
+    await within(first).findByText('Fix the checkout form');
+    const second = await openCopy('second');
+    expect(second.querySelector('.explorer__details--details')).not.toBeNull();
+
+    // Icons in the first window, from its View menu.
+    fireEvent.click(within(first).getByRole('menuitem', { name: 'View' }));
+    fireEvent.click(within(first).getByRole('menuitemradio', { name: 'Icons' }));
+    expect(first.querySelector('.explorer__details--icons')).not.toBeNull();
+    // The already-open window is not forced along.
+    expect(second.querySelector('.explorer__details--details')).not.toBeNull();
+    // A window opened now follows the choice.
+    const third = await openCopy('third');
+    expect(third.querySelector('.explorer__details--icons')).not.toBeNull();
+
+    // List in the second window (Views ▾): saved too, the first and third keep Icons.
+    fireEvent.click(within(second).getByRole('button', { name: 'Views' }));
+    fireEvent.click(within(second).getByRole('menuitemradio', { name: 'List' }));
+    expect(second.querySelector('.explorer__details--list')).not.toBeNull();
+    expect(first.querySelector('.explorer__details--icons')).not.toBeNull();
+    expect(third.querySelector('.explorer__details--icons')).not.toBeNull();
+    const fourth = await openCopy('fourth');
+    expect(fourth.querySelector('.explorer__details--list')).not.toBeNull();
+    // Show in Groups stays per window: the new window still groups.
+    expect(groupTitles(fourth).length).toBeGreaterThan(0);
+  });
+
   it('Address: names our places, full paths for real folders; Go accepts a path inside the project', async () => {
     fakeBridge();
     const win = await renderFolder();

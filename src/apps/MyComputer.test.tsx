@@ -9,6 +9,7 @@ import { ProjectsProvider } from '../hermes/ProjectsProvider';
 import { useWindowManager } from '../wm/context';
 import { WindowManager } from '../wm/WindowManager';
 import { lastActiveText } from './agent/agentChats';
+import { EXPLORER_VIEW_KEY } from './explorer/explorerView';
 import { MY_COMPUTER_APP } from './MyComputer';
 import { apps } from './registry';
 
@@ -151,6 +152,27 @@ const groupTitles = (win: HTMLElement) =>
   [...win.querySelectorAll('.explorer__group-title')].map((h) => h.textContent);
 
 describe('My Computer', () => {
+  it('opens in the saved view after a restart; a bad saved value gives Details (#109)', async () => {
+    fakeBridge();
+    localStorage.setItem(EXPLORER_VIEW_KEY, JSON.stringify({ v: 1, view: 'list' }));
+    let win = await renderMyComputer();
+    expect(win.querySelector('.explorer__details--list')).not.toBeNull();
+    // Picking a view here saves it for the next start.
+    fireEvent.click(within(win).getByRole('button', { name: 'Views' }));
+    fireEvent.click(within(win).getByRole('menuitemradio', { name: 'Icons' }));
+    expect(win.querySelector('.explorer__details--icons')).not.toBeNull();
+    cleanup();
+    await tick();
+    win = await renderMyComputer();
+    expect(win.querySelector('.explorer__details--icons')).not.toBeNull();
+
+    cleanup();
+    await tick();
+    localStorage.setItem(EXPLORER_VIEW_KEY, '{"v":1,"view":"thumbnails"}');
+    win = await renderMyComputer();
+    expect(win.querySelector('.explorer__details--details')).not.toBeNull();
+  });
+
   it('lists the projects first, then only Hermes’s “No project” chats, grouped by agent', async () => {
     fakeBridge();
     const win = await renderMyComputer();

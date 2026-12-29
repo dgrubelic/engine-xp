@@ -10,6 +10,7 @@ import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { lastActiveText } from './agent/agentChats';
 import { openChatWindow } from './chat/openChatWindow';
+import { useExplorerView } from './explorer/explorerView';
 import { AddressBar, type AddressEntry } from './explorer/AddressBar';
 import {
   DetailsView,
@@ -19,7 +20,6 @@ import {
   TaskBox,
   TaskLink,
   type DetailsGroup,
-  type ViewMode,
 } from './explorer/Explorer';
 import { useDropMenu } from './explorer/dropMenu';
 import {
@@ -98,7 +98,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   // Bumped after a typed file path opened the file: the Address box shows this place again.
   const [addressReset, setAddressReset] = useState(0);
   const [grouped, setGrouped] = useState(true);
-  const [view, setView] = useState<ViewMode>('details');
+  const [view, setView] = useExplorerView();
   const [arrange, setArrange] = useState<ArrangeBy>('active');
   const taskMenu = useDropMenu('Start a new chat here');
   const newProject = useNewProject();

@@ -9,6 +9,7 @@ import { useProjects } from '../hermes/projectsContext';
 import type { ContextMenuItem } from '../shell/ContextMenu';
 import { useWindowManager } from '../wm/context';
 import { openChatWindow } from './chat/openChatWindow';
+import { useExplorerView } from './explorer/explorerView';
 import { AddressBar, type AddressEntry } from './explorer/AddressBar';
 import {
   DetailsView,
@@ -17,7 +18,6 @@ import {
   MenuBar,
   TaskBox,
   TaskLink,
-  type ViewMode,
 } from './explorer/Explorer';
 import { notFoundText, resolveAddress, type NavKey } from './explorer/navigation';
 import { OtherPlaces } from './explorer/OtherPlaces';
@@ -66,7 +66,7 @@ export function MyComputer({ windowId }: AppProps) {
   const connection = useConnectionInfo(THIS_MAC);
   const [properties, setProperties] = useState(false);
   const [grouped, setGrouped] = useState(true);
-  const [view, setView] = useState<ViewMode>('details');
+  const [view, setView] = useExplorerView();
   const [arrange, setArrange] = useState<ArrangeBy>('active');
   const newProject = useNewProject();
 
