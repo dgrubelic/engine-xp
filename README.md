@@ -114,6 +114,12 @@ There are no environment variables. The app title lives in one constant, `APP_TI
 
 No original Microsoft assets (wallpaper, icons, logos, sounds, font files) belong in this repo. Use own or openly licensed look-alikes and credit them.
 
+### Default wallpaper
+
+Default wallpaper: 'Rolling green hills under a bright blue sky' by Shibin Joseph on Unsplash (https://unsplash.com/@shibinjoseph), Unsplash License. Resized, compressed and colour-adjusted.
+
+**This one image (`src/shell/wallpaper.jpg`) is under the [Unsplash License](https://unsplash.com/license), not the repository's licence.** See [NOTICE](NOTICE) and the licence copy in [docs/licenses/unsplash-license.md](docs/licenses/unsplash-license.md).
+
 ### Own icon folder (Control Panel)
 
 Control Panel › Appearance and Themes › Icons lets a user point Engine XP at a folder of XP icon files on their own Mac. Nothing from that folder is copied into the app or this repo; only the folder's path is saved.

@@ -63,7 +63,7 @@ describe('one icon lookup', () => {
     const offenders: string[] = [];
     for (const [path, text] of Object.entries(styles)) {
       for (const url of text.match(/url\([^)]*\)/g) ?? []) {
-        if (url !== "url('./wallpaper.svg')") offenders.push(`${path}: ${url}`);
+        if (url !== "url('./wallpaper.jpg')") offenders.push(`${path}: ${url}`);
       }
     }
     expect(offenders).toEqual([]);

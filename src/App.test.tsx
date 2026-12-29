@@ -366,6 +366,15 @@ describe('windows', () => {
     expect(within(about).getByRole('link', { name: 'XP.css' })).toBeTruthy();
     expect(about.textContent).toMatch(/MIT licence/);
     expect(about.textContent).toMatch(/Icons: our own line set/);
+    // #97: the wallpaper is a credited Unsplash photo, no longer "drawn for" us.
+    expect(about.textContent).toContain(
+      'Default wallpaper: ‘Rolling green hills under a bright blue sky’ by Shibin Joseph on Unsplash (https://unsplash.com/@shibinjoseph), Unsplash License. Resized, compressed and colour-adjusted.',
+    );
+    expect(about.textContent).toMatch(/not the repository’s licence/);
+    expect(about.textContent).not.toMatch(/Wallpaper[^.]*drawn for/);
+    expect(
+      within(about).getByRole('link', { name: 'https://unsplash.com/@shibinjoseph' }),
+    ).toBeTruthy();
   });
 
   test('About shows the app icon: 32 px in its header, 16 px in its title bar and taskbar button', () => {

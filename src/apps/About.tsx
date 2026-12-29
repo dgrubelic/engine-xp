@@ -46,10 +46,19 @@ export function About({ windowId }: AppProps) {
         </li>
         <li>
           Icons: our own line set, drawn for {APP_TITLE} after the generic system icons of the XP
-          era (no Microsoft files). Wallpaper, shell icons, boot and welcome screens: also drawn for{' '}
+          era (no Microsoft files). Shell icons, boot and welcome screens: also drawn for{' '}
           {APP_TITLE} (our own SVG and CSS). Clippy is our own paper-clip look-alike, not
           Microsoft&rsquo;s Office Assistant art. The app icon, a wing after the messenger god
           Hermes, is drawn for {APP_TITLE} too.
+        </li>
+        <li>
+          Default wallpaper: &lsquo;Rolling green hills under a bright blue sky&rsquo; by Shibin
+          Joseph on Unsplash (
+          <a href="https://unsplash.com/@shibinjoseph" target="_blank" rel="noreferrer">
+            https://unsplash.com/@shibinjoseph
+          </a>
+          ), Unsplash License. Resized, compressed and colour-adjusted. This one image is under the
+          Unsplash License, not the repository&rsquo;s licence.
         </li>
         <li>
           If you choose your own icon folder in Control Panel, icons from that folder on your Mac

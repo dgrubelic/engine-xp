@@ -318,7 +318,9 @@ button.xp-plain:focus-visible {
 .desktop-screen {
   position: absolute;
   inset: 0;
-  background: #3a7bd5 url('./wallpaper.svg') center / cover no-repeat;
+  /* Default wallpaper (#97, credited in About, README and NOTICE) over XP's own plain desktop
+     blue, which shows while the picture loads. */
+  background: #004e98 url('./wallpaper.jpg') center / cover no-repeat;
 }
 
 .desktop-area {
