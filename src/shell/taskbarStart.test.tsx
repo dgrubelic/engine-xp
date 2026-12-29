@@ -232,12 +232,12 @@ describe('desktop right-click (#66)', () => {
     ];
     renderDesktop();
     const icon = await screen.findByRole('button', { name: 'site /Users/ann/b/site' });
-    expect(icon.getAttribute('title')).toBe('/Users/ann/b/site');
+    expect(icon.getAttribute('data-tip')).toBe('/Users/ann/b/site');
     expect(icon.querySelector('.desktop-icon__name')?.textContent).toBe('site');
     expect(icon.querySelector('.desktop-icon__detail')?.textContent).toBe('/Users/ann/b/site');
     expect(icon.querySelector('.desktop-icon__label--detail')).not.toBeNull();
     const plain = screen.getByRole('button', { name: 'bakery-site' });
-    expect(plain.getAttribute('title')).toBe('/w/bakery-site');
+    expect(plain.getAttribute('data-tip')).toBe('/w/bakery-site');
     expect(plain.querySelector('.desktop-icon__detail')).toBeNull();
   });
 
@@ -298,7 +298,7 @@ describe('taskbar (#66)', () => {
     renderDesktop();
     const tray = await screen.findByRole('button', { name: 'Hermes 1.1.0 on this Mac' });
     expect(tray.classList.contains('tray-icon--found')).toBe(true);
-    expect(tray.getAttribute('title')).toBe('Hermes 1.1.0 on this Mac');
+    expect(tray.getAttribute('data-tip')).toBe('Hermes 1.1.0 on this Mac');
     await act(async () => {
       fireEvent.click(tray);
       await Promise.resolve();
@@ -327,7 +327,7 @@ describe('taskbar (#66)', () => {
       month: 'long',
       day: 'numeric',
     });
-    expect(clock.getAttribute('title')).toBe(expected);
+    expect(clock.getAttribute('data-tip')).toBe(expected);
   });
 });
 

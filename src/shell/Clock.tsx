@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { described } from './described';
 import { msToNextMinute } from './time';
 
 /**
@@ -20,16 +21,18 @@ export function Clock() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  const date = now.toLocaleDateString([], {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
   return (
     <time
       className="taskbar__clock"
       dateTime={now.toISOString()}
-      title={now.toLocaleDateString([], {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      })}
+      data-tip={date}
+      {...described(date)}
     >
       {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
     </time>

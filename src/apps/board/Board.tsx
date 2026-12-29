@@ -29,11 +29,12 @@ import type { ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { MenuBar } from '../explorer/Explorer';
 import { navKey } from '../explorer/navigation';
-import { Grip, Toolbar, ToolbarButton } from '../explorer/Toolbar';
+import { Grip, Toolbar, ToolbarButton, ToolbarSeparator } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
 import type { AppProps } from '../types';
 import { ReadingPane } from './ReadingPane';
 import { showTaskRequests, type ShowTaskRequest } from './showTask';
+import { described } from '../../shell/described';
 import {
   ALL_PROJECTS,
   dateGroups,
@@ -476,7 +477,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
   return (
     <div className="explorer board" ref={rootRef}>
       <MenuBar menus={menus} />
-      <div className="xp-band board__bar">
+      {/* Explorer's bands (#140): the Standard Buttons band, then our fields in a second band
+          on the same row (as XP's Address bar when it shares the row), each with its grip. */}
+      <div className="board__bands">
         <Toolbar label="Advanced">
           <ToolbarButton
             icon="nav-back"
@@ -492,39 +495,40 @@ function BoardWindow({ windowId }: { windowId: string }) {
           />
           <ToolbarButton icon="nav-refresh" label="Refresh" tooltip="Refresh" onClick={refresh} />
         </Toolbar>
-        <span className="board__bar-sep" aria-hidden="true" />
-        <label className="board__field">
-          <span>Project:</span>
-          <select
-            className="board__project"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            {projectOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="board__bar-sep" aria-hidden="true" />
-        <label className="board__field">
-          <span>Look for:</span>
-          <input
-            type="search"
-            className="board__find"
-            placeholder="title or t_ id"
-            value={find}
-            onChange={(e) => setFind(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && find !== '') {
-                e.preventDefault();
-                setFind('');
-              }
-            }}
-          />
-        </label>
-        <Grip />
+        <div className="xp-band xp-band--std board__fields">
+          <Grip />
+          <label className="board__field">
+            <span>Project:</span>
+            <select
+              className="board__project"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              {projectOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ToolbarSeparator />
+          <label className="board__field">
+            <span>Look for:</span>
+            <input
+              type="search"
+              className="board__find"
+              placeholder="title or t_ id"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && find !== '') {
+                  e.preventDefault();
+                  setFind('');
+                }
+              }}
+            />
+          </label>
+        </div>
       </div>
       <div className={`board__main${readingPane ? '' : ' board__main--wide'}`}>
         <nav className="board__nav" aria-label="Folder list">
@@ -767,7 +771,8 @@ function TaskRow({
       data-task={t.id}
       aria-current={selected ? 'true' : undefined}
       tabIndex={tabStop ? 0 : -1}
-      title={`${t.title} (${t.id})`}
+      data-tip={`${t.title} (${t.id})`}
+      {...described(`${t.title} (${t.id})`)}
       onClick={onSelect}
       onFocus={onSelect}
       onDoubleClick={onOpen}

@@ -310,7 +310,7 @@ export function ClippyAgent() {
         type="button"
         className="xp-plain clippy__figure"
         aria-label={`Clippy: ${waiting} waiting. Open Waiting and Log`}
-        title="Clippy: Waiting and Log"
+        data-tip="Clippy: Waiting and Log"
         onClick={() => openApp(CLIPPY_APP)}
       >
         <img src={iconUrl('clippy-figure')} alt="" width={48} height={72} />

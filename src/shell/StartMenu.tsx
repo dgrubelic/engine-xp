@@ -20,6 +20,7 @@ import { allProgramsApps, START_PROJECTS_MAX } from './allPrograms';
 import { MenuList, SUBMENU_DELAY_MS, type ContextMenuItem } from './ContextMenu';
 import { START_MENU_ID } from './Taskbar';
 import { USER_NAME } from './Welcome';
+import { described } from './described';
 
 interface Props {
   startButtonRef: RefObject<HTMLButtonElement | null>;
@@ -251,7 +252,8 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
                       type="button"
                       role="menuitem"
                       className="xp-plain start-menu__project"
-                      title={folder.path || undefined}
+                      data-tip={folder.path || undefined}
+                      {...described(folder.path || undefined)}
                       onClick={() =>
                         choose(() => openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder)))
                       }

@@ -11,6 +11,7 @@ import {
 } from '../../icons/ownIcons';
 import type { OwnFolderInfo, OwnSource } from '../../hermes/ownFolder';
 import { labelOf, type WallpaperState } from '../../shell/wallpaper';
+import { described } from '../../shell/described';
 
 interface Props {
   id: string;
@@ -176,12 +177,27 @@ export function IconsSetting({
               <span className="cpanel__slot-name">{slot}</span>
               <span className="cpanel__slot-state">
                 {used ? (
-                  <span title={usedFiles.filter(Boolean).join('\n')}>Found: {used}</span>
+                  <span
+                    data-tip={usedFiles.filter(Boolean).join('\n')}
+                    {...described(usedFiles.filter(Boolean).join(', '))}
+                  >
+                    Found: {used}
+                  </span>
                 ) : (
-                  <span title={`Looks for ${looksFor(slot)}`}>Using ours</span>
+                  <span
+                    data-tip={`Looks for ${looksFor(slot)}`}
+                    {...described(`Looks for ${looksFor(slot)}`)}
+                  >
+                    Using ours
+                  </span>
                 )}
                 {problems.map((p) => (
-                  <span key={`${p.source}\n${p.name}`} className="cpanel__problem" title={p.name}>
+                  <span
+                    key={`${p.source}\n${p.name}`}
+                    className="cpanel__problem"
+                    data-tip={p.name}
+                    {...described(p.name)}
+                  >
                     {short(p.name)} {PROBLEM_TEXT[p.problem]}
                   </span>
                 ))}
@@ -277,14 +293,15 @@ function FolderList({
               role="option"
               aria-selected={f.source === picked}
               className="cpanel__folder-row"
-              title={f.path}
+              data-tip={f.path}
               onClick={() => {
                 setPicked(f.source);
                 listRef.current?.focus();
               }}
             >
               <span className="cpanel__folder-kind">{SOURCE_LABEL[f.source]}</span>
-              {/* The path's tail stays visible (`…/Icon Pack`); the whole path is the title. */}
+              {/* The path's tail stays visible (`…/Icon Pack`); the whole path is the tip,
+                  with no described(): the full path is already this row's text. */}
               <span className="cpanel__path">
                 <bdi dir="ltr">{f.path}</bdi>
               </span>
@@ -329,11 +346,13 @@ function WallpaperRow({
       </span>
       <span className="cpanel__slot-name">wallpaper</span>
       <span className="cpanel__slot-state">
-        <span title={title}>{text}</span>
+        <span data-tip={title} {...described(title)}>
+          {text}
+        </span>
         {problems
           .filter((p) => p.problem !== null)
           .map((p) => (
-            <span key={p.name} className="cpanel__problem" title={p.name}>
+            <span key={p.name} className="cpanel__problem" data-tip={p.name} {...described(p.name)}>
               {short(p.name)} {PROBLEM_TEXT[p.problem!]}
             </span>
           ))}

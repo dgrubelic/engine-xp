@@ -53,7 +53,7 @@ export function HermesTray() {
     <button
       type="button"
       className={`xp-plain tray-icon tray-icon--${state.status}`}
-      title={text}
+      data-tip={text}
       aria-label={text}
       onPointerEnter={again}
       onFocus={again}

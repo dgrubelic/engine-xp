@@ -253,6 +253,25 @@ describe('Board window', () => {
     expect(fake.calls.filter((c) => c.cmd === 'kanban_show')).toHaveLength(0);
   });
 
+  it("menu bar and bands are Explorer's, names unchanged, no native tooltips (#140)", async () => {
+    fakeBridge();
+    await renderBoard();
+    const root = document.querySelector('.board') as HTMLElement;
+    const bar = screen.getByRole('toolbar', { name: 'Advanced' });
+    // The shared Standard Buttons band, and our fields in a second band of the same height.
+    expect(bar.className).toBe('explorer__toolbar xp-band xp-band--std');
+    const fields = root.querySelector('.board__fields') as HTMLElement;
+    expect(fields.classList.contains('xp-band--std')).toBe(true);
+    expect(fields.querySelector('.xp-grip')).not.toBeNull();
+    expect(root.querySelector('.board__bar, .board__bar-sep')).toBeNull();
+    expect(within(fields).getByRole('combobox', { name: 'Project:' })).toBeTruthy();
+    expect(within(fields).getByRole('searchbox', { name: 'Look for:' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    expect(screen.getByRole('menubar', { name: 'Menu bar' })).toBeTruthy();
+    expect(root.querySelectorAll('[title]')).toHaveLength(0);
+  });
+
   it('Refresh after Back on the band, never greyed; it and F5 read the board now (#122)', async () => {
     const fake = fakeBridge();
     await renderBoard();
@@ -262,7 +281,7 @@ describe('Board window', () => {
       buttons.map((b) => `${b.getAttribute('aria-label') ?? b.textContent}:${b.disabled}`),
     ).toEqual(['Back:true', 'Refresh:false']);
     const refresh = within(bar).getByRole('button', { name: 'Refresh' });
-    expect(refresh.getAttribute('title')).toBe('Refresh');
+    expect(refresh.getAttribute('data-tip')).toBe('Refresh');
     const before = reads(fake).length;
     fireEvent.click(refresh);
     for (let i = 0; i < 4; i += 1) await tick();

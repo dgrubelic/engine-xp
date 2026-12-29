@@ -19,6 +19,7 @@ import { useDropMenu, useToggleGuard } from './dropMenu';
 import { navKey, type NavKey } from './navigation';
 import { Grip } from './Toolbar';
 import type { VersionState } from './useHermesVersion';
+import { described } from '../../shell/described';
 
 interface ExplorerProps {
   /** XP menu bar (File / Edit / View / Help), above the toolbar. */
@@ -273,7 +274,7 @@ export function TaskBox({ title, children }: { title: string; children: ReactNod
           aria-expanded={open}
           aria-controls={bodyId}
           aria-label={open ? `Hide ${title}` : `Show ${title}`}
-          title={open ? 'Hide' : 'Show'}
+          data-tip={open ? 'Hide' : 'Show'}
           onClick={() => setOpen((o) => !o)}
         />
       </h2>
@@ -308,7 +309,8 @@ export function TaskLink({ icon, children, onClick, disabled, title, menu }: Tas
       className="xp-plain explorer__task"
       aria-haspopup={menu ? 'menu' : undefined}
       disabled={disabled}
-      title={title}
+      data-tip={title}
+      {...described(title)}
       onClick={(e) => onClick(e.currentTarget)}
     >
       <img src={iconUrl(icon, 16)} alt="" width={16} height={16} draggable={false} />
@@ -337,7 +339,11 @@ export function ExplorerStatusBar({ parts, version }: StatusBarProps) {
       <p className="explorer__status-main" role="status">
         {parts.filter(Boolean).join(' · ')}
       </p>
-      <p className="explorer__status-version" title="hermes --version">
+      <p
+        className="explorer__status-version"
+        data-tip="hermes --version"
+        {...described('hermes --version')}
+      >
         {text}
       </p>
       <SizeGrip />
@@ -441,7 +447,8 @@ export function DetailsView({
                     type="button"
                     className={cls.trim()}
                     data-row-key={row.key}
-                    title={row.title ?? row.name}
+                    data-tip={row.title ?? row.name}
+                    {...described(row.title)}
                     onClick={select}
                     onFocus={select}
                     onDoubleClick={row.open}
@@ -478,7 +485,12 @@ export function DetailsView({
           <section key={g.key} className="explorer__group" aria-labelledby={headId}>
             {/* XP group header (A-5, #65): the name only (the status bar counts), over a
                 fading line. `note` stays as the tooltip. */}
-            <h2 className="explorer__group-title" id={headId} title={g.note}>
+            <h2
+              className="explorer__group-title"
+              id={headId}
+              data-tip={g.note}
+              {...described(g.note)}
+            >
               {g.title}
             </h2>
             {list}

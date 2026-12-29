@@ -5,6 +5,7 @@ import { Boot } from './shell/Boot';
 import { Desktop } from './shell/Desktop';
 import { Goodbye } from './shell/Goodbye';
 import { initialShell, shellReducer } from './shell/shellStore';
+import { TooltipLayer } from './shell/TooltipLayer';
 import { wallpaper } from './shell/wallpaper';
 import { Welcome } from './shell/Welcome';
 
@@ -43,6 +44,8 @@ export function App() {
         />
       )}
       {shell.phase === 'goodbye' && <Goodbye onStartAgain={startAgain} />}
+      {/* The one XP tooltip for every screen (#140). */}
+      <TooltipLayer />
     </main>
   );
 }

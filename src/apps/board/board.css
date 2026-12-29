@@ -1,46 +1,34 @@
 /*
- * Board (#92), held against Outlook 2003 Tasks in its blue scheme: blue command bars, a blue
- * frame with 4 px splitters between the panes, pane headers in a darker blue gradient with
- * white bold text, "Arranged By" header, group headers with a +/− box, two-line rows. Colour
- * values are our own picks matched by eye; no Microsoft file is used.
+ * Board (#92), held against Outlook 2003 Tasks in its blue scheme: a blue frame with 4 px
+ * splitters between the panes, pane headers in a darker blue gradient with white bold text,
+ * "Arranged By" header, group headers with a +/− box, two-line rows. The menu bar and toolbars
+ * are Explorer's (#140). Colour values are our own picks matched by eye; no Microsoft file is
+ * used.
  */
 .board {
   --ol-frame: #c3daf9;
   --ol-edge: #6593cf;
   --ol-head-top: #7ba2e7;
   --ol-head-bottom: #3d6bc9;
-  --ol-bar-top: #e3effe;
-  --ol-bar-bottom: #9ebef5;
   --ol-group: #15428b;
+  /* The frame between the panes; the bands above it keep Explorer's beige. */
   background: var(--ol-frame);
 }
 
-/* Office 2003 command bars: light-to-mid blue gradient instead of Explorer's beige band. */
-.board .xp-band {
-  background: linear-gradient(180deg, var(--ol-bar-top), var(--ol-bar-bottom));
-  border-top-color: #fff;
-  border-bottom-color: var(--ol-edge);
-}
-
-.board__bar {
-  height: 32px;
-  gap: 6px;
-  padding-right: 4px;
-}
-
-.board__bar .explorer__toolbar {
-  height: 30px;
-  background: none;
-  border: 0;
-}
-
-.board__bar-sep {
+/* Menu bar and toolbars are Explorer's own bands (#140, founder: "use style that other windows
+ * have for toolbars"): no overrides here. One row: Standard Buttons band + fields band. */
+.board__bands {
   flex: none;
-  align-self: stretch;
-  width: 0;
-  margin: 6px 2px;
-  border-left: 1px solid #6a8ccb;
-  border-right: 1px solid #fff;
+  display: flex;
+  min-width: 0;
+}
+
+.board__fields {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  padding-right: 4px;
+  overflow: hidden;
 }
 
 .board__field {
@@ -53,6 +41,7 @@
 
 .board__project {
   width: 150px;
+  height: 21px; /* same as the Look for box next to it */
 }
 
 /* Look for: an XP text box like the Project box next to it (square, 1px #7f9db9, Tahoma), not
@@ -74,11 +63,6 @@
 .board input.board__find::-webkit-search-decoration {
   -webkit-appearance: none;
   display: none;
-}
-
-.board__bar > .xp-grip {
-  margin-left: auto;
-  visibility: hidden;
 }
 
 .board__main {

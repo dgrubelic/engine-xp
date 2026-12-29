@@ -229,7 +229,7 @@ describe('New Project', () => {
     await tick();
     const folder = within(dialog).getByRole('textbox', { name: 'Folder:' });
     expect(folder.textContent).toBe(GARDEN);
-    expect(folder.getAttribute('title')).toBe(GARDEN);
+    expect(folder.getAttribute('data-tip')).toBe(GARDEN);
     const name = within(dialog).getByRole('textbox', { name: 'Project name:' });
     expect((name as HTMLInputElement).value).toBe('garden-journal');
     expect(create).toHaveProperty('disabled', false);
@@ -327,7 +327,7 @@ describe('New Project', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Browse...' }));
       await tick();
       const folderBox = within(dialog).getByRole('textbox', { name: 'Folder:' });
-      expect(folderBox.getAttribute('title')).toBe(GARDEN);
+      expect(folderBox.getAttribute('data-tip')).toBe(GARDEN);
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
@@ -359,7 +359,7 @@ describe('New Project', () => {
 
       expect(dialogs()).toEqual([dialog]);
       expect(nameBox.value).toBe('Garden journal');
-      expect(folderBox.getAttribute('title')).toBe(GARDEN);
+      expect(folderBox.getAttribute('data-tip')).toBe(GARDEN);
       expect(submits).toEqual([]);
       expect(creates()).toEqual([]);
     } finally {

@@ -203,7 +203,7 @@ describe('Control Panel', () => {
       'High-resolution icon pack/Users/someone/Windows XP High Resolution Icon Pack',
       'XP icon collection/Users/someone/windows-ui-assets',
     ]);
-    expect(options()[0]!.getAttribute('title')).toBe(PACK_FOLDER.path);
+    expect(options()[0]!.getAttribute('data-tip')).toBe(PACK_FOLDER.path);
     // Greyed until a folder is selected (XP's Delete on the Web tab).
     expect(options().every((o) => o.getAttribute('aria-selected') === 'false')).toBe(true);
     expect(remove).toHaveProperty('disabled', true);

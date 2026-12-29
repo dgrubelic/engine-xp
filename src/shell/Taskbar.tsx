@@ -80,7 +80,7 @@ export function Taskbar({ startOpen, startButtonRef, onToggleStart }: Props) {
                   type="button"
                   className={`xp-plain taskbar__window${pressed ? ' taskbar__window--active' : ''}`}
                   aria-pressed={pressed}
-                  title={win.label}
+                  data-tip={win.label}
                   onClick={() => dispatch({ type: 'taskbarClick', id: win.id })}
                   onContextMenu={(e) => {
                     e.preventDefault();

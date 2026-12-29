@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'rea
 import { iconUrl, TOOLBAR_ICONS, type IconName } from '../../icons';
 import type { ContextMenuItem } from '../../shell/ContextMenu';
 import { useDropMenu, useToggleGuard } from './dropMenu';
+import { described } from '../../shell/described';
 
 /** The roving buttons of a toolbar (split ▾ parts are not Tab/arrow stops: ↓ opens them). */
 const STOP = 'button[data-tb-stop]:not(:disabled)';
@@ -100,6 +101,9 @@ export function ToolbarButton({
   const menu = useDropMenu(menuLabel ?? label);
   const guard = useToggleGuard(menu.anchor);
   const isOpen = menu.anchor !== null;
+  // The XP tooltip (#140) is drawn for the mouse only; screen readers get it as a description
+  // when it says more than the name ("Back to bakery-site", "Up one level").
+  const description = tooltip && tooltip !== label ? tooltip : undefined;
   // One `load` at a time: a double click while Hermes answers must not ask twice.
   const loading = useRef(false);
 
@@ -152,7 +156,8 @@ export function ToolbarButton({
           aria-label={showLabel ? undefined : label}
           aria-haspopup="menu"
           aria-expanded={isOpen}
-          title={tooltip}
+          data-tip={tooltip}
+          {...described(description)}
           disabled={disabled}
           onPointerDown={guard.onPointerDown}
           onClick={(e) => {
@@ -181,7 +186,8 @@ export function ToolbarButton({
         className="xp-plain tb__part"
         data-tb-stop=""
         aria-label={showLabel ? undefined : label}
-        title={tooltip}
+        data-tip={tooltip}
+        {...described(description)}
         disabled={disabled}
         onClick={onClick}
         onKeyDown={(e) => {
@@ -201,7 +207,7 @@ export function ToolbarButton({
           aria-label={`${label} menu`}
           aria-haspopup="menu"
           aria-expanded={isOpen}
-          title={tooltip}
+          data-tip={tooltip}
           disabled={disabled}
           onPointerDown={guard.onPointerDown}
           onClick={(e) => {

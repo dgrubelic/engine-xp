@@ -1112,3 +1112,30 @@ button.xp-plain:focus-visible {
 .start-menu__off:focus-visible {
   --btn-bg: rgb(255 255 255 / 0.18);
 }
+
+/*
+ * XP tooltip (#140), drawn by the one TooltipLayer: pale yellow #ffffe1, 1 px black border,
+ * black 8 pt Tahoma, square corners, XP's soft drop shadow (as under our menus). Line breaks in
+ * the text are kept.
+ */
+.xp-tooltip {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  /* Its own text width wherever it starts: at the right edge a shrink-to-fit box would squeeze
+   * into the space left of the pointer and break mid-word. Very long texts wrap at max-width. */
+  width: max-content;
+  max-width: min(420px, 100vw);
+  padding: 2px 4px 3px;
+  font: 11px/13px var(--shell-font, Tahoma, sans-serif);
+  color: #000;
+  background: #ffffe1;
+  border: 1px solid #000;
+  border-radius: 0;
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 0.4);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

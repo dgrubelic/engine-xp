@@ -23,6 +23,7 @@ import {
   sameFilter,
   type ProjectFilter,
 } from './agentChats';
+import { described } from '../../shell/described';
 
 /** Where a chat row's right-click menu opens, inside `.agent-window`. */
 interface RowMenu {
@@ -257,7 +258,8 @@ export function AgentWindow({ windowId, params }: AppProps) {
               <h2
                 className="agent-window__group-title"
                 id={headId}
-                title={`${g.chats.length} ${g.chats.length === 1 ? 'chat' : 'chats'}`}
+                data-tip={`${g.chats.length} ${g.chats.length === 1 ? 'chat' : 'chats'}`}
+                {...described(`${g.chats.length} ${g.chats.length === 1 ? 'chat' : 'chats'}`)}
               >
                 {g.title}
                 {g.path && <span className="agent-window__path"> {g.path}</span>}
@@ -306,7 +308,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
 
       {/* Full-width status bar with the size grip (H-1 part 2 / A-8, #65). */}
       <div className="agent-window__statusbar xp-statusbar">
-        <p className="agent-window__status" role="status" title={statusText}>
+        <p className="agent-window__status" role="status" data-tip={statusText}>
           {statusText}
         </p>
         <SizeGrip />
@@ -341,7 +343,8 @@ function ChatRow({ chat, selected, onSelect, onOpen, onMenu }: RowProps) {
       <button
         type="button"
         className={cls.trim()}
-        title={note ? `${title}\n${note}` : title}
+        data-tip={note ? `${title}\n${note}` : title}
+        {...described(note)}
         onClick={onSelect}
         onFocus={onSelect}
         onDoubleClick={onOpen}

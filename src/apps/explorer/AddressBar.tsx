@@ -5,6 +5,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { iconUrl, type IconName } from '../../icons';
 import { Grip } from './Toolbar';
+import { described } from '../../shell/described';
 
 export interface AddressEntry {
   key: string;
@@ -117,7 +118,7 @@ export function AddressBar({ icon, text, entries, onGo, resetKey = 0 }: Props) {
           spellCheck={false}
           autoComplete="off"
           value={value}
-          title={value}
+          data-tip={value}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={keyDown}
         />
@@ -145,7 +146,8 @@ export function AddressBar({ icon, text, entries, onGo, resetKey = 0 }: Props) {
                 aria-selected={i === active}
                 className={i === active ? 'address-combo__option--active' : undefined}
                 style={{ paddingLeft: 3 + entry.depth * 10 }}
-                title={entry.title ?? entry.label}
+                data-tip={entry.title ?? entry.label}
+                {...described(entry.title)}
                 onMouseDown={(e) => e.preventDefault()}
                 onPointerEnter={() => setActive(i)}
                 onClick={() => pick(entry)}
@@ -164,7 +166,13 @@ export function AddressBar({ icon, text, entries, onGo, resetKey = 0 }: Props) {
         )}
       </div>
       <span className="tb tb--go">
-        <button type="button" className="xp-plain tb__part" title={`Go to '${value}'`} onClick={go}>
+        <button
+          type="button"
+          className="xp-plain tb__part"
+          data-tip={`Go to '${value}'`}
+          {...described(`Go to '${value}'`)}
+          onClick={go}
+        >
           <span className="tb__main">
             <img src={iconUrl('go', 24)} alt="" width={18} height={18} draggable={false} />
             <span className="tb__label">Go</span>

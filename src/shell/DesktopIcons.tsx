@@ -14,6 +14,7 @@ import { DISPLAY_PROPERTIES_APP } from '../apps/displayProperties/displayPropert
 import { useWindowManager } from '../wm/context';
 import { ContextMenu } from './ContextMenu';
 import { byName, desktopMenuItems, newMenuItems, type NewAgents } from './desktopMenu';
+import { described } from './described';
 
 interface Icon {
   id: string;
@@ -153,7 +154,8 @@ export function DesktopIcons() {
             <button
               type="button"
               className={`xp-plain desktop-icon${selected === item.id ? ' desktop-icon--selected' : ''}`}
-              title={item.path}
+              data-tip={item.path}
+              {...described(item.path)}
               onClick={() => setSelected(item.id)}
               onFocus={() => setSelected(item.id)}
               onDoubleClick={item.open}

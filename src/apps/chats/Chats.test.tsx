@@ -151,7 +151,7 @@ describe('Chats contact list', () => {
     // Messenger header (F-3, #65): the connection and its state; the version in the tooltip
     // and the status bar.
     const header = screen.getByText('This Mac (Connected)');
-    expect(header.getAttribute('title')).toBe('This Mac · Hermes Agent v1.1.0');
+    expect(header.getAttribute('data-tip')).toBe('This Mac · Hermes Agent v1.1.0');
     expect(screen.getByText('3 agents')).toBeTruthy();
     expect(document.querySelector('.chats__status-version')?.textContent).toBe(
       'Hermes Agent v1.1.0',

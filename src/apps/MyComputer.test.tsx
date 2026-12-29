@@ -312,7 +312,7 @@ describe('My Computer', () => {
     const before = reads();
     const bar = within(win).getByRole('toolbar', { name: 'Standard Buttons' });
     const refresh = within(bar).getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
-    expect(refresh.getAttribute('title')).toBe('Refresh');
+    expect(refresh.getAttribute('data-tip')).toBe('Refresh');
     fireEvent.click(refresh);
     await tick();
     expect(reads()).toBe(before + 1);
@@ -468,7 +468,7 @@ describe('My Computer', () => {
       'site (/w/a/site) coder, writer  ',
       'site (/w/b/site) writer  ',
     ]);
-    expect(rows.map((b) => b.getAttribute('title'))).toEqual([
+    expect(rows.map((b) => b.getAttribute('data-tip'))).toEqual([
       'bakery-site\n/w/bakery',
       'site (/w/a/site)\n/w/a/site',
       'site (/w/b/site)\n/w/b/site',

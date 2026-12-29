@@ -153,7 +153,7 @@ export function NewProjectDialog({ connectionId, onClose }: Props) {
                 role="textbox"
                 aria-readonly="true"
                 aria-labelledby={folderLabelId}
-                title={folder ?? undefined}
+                data-tip={folder ?? undefined}
               >
                 {/* RTL box + LTR text: a long path is cut off with … at its start. */}
                 <bdi className="new-project__folder-text">{folder ?? ''}</bdi>

@@ -182,7 +182,7 @@ describe('project folder window', () => {
     const win = await renderFolder();
     // XP group headers carry the name only (A-5, #65); the count is the tooltip.
     expect(groupTitles(win)).toEqual(['coder', 'writer', 'Files in this project']);
-    expect(win.querySelector('.explorer__group-title')?.getAttribute('title')).toBe('2 chats');
+    expect(win.querySelector('.explorer__group-title')?.getAttribute('data-tip')).toBe('2 chats');
     const coder = within(win).getByRole('region', { name: /^coder/ });
     expect(
       within(coder)
@@ -297,7 +297,7 @@ describe('project folder window', () => {
     fireEvent.click(within(win).getByRole('button', { name: 'Back' }));
     expect(await within(win).findByText('menu winter $(x).pdf')).toBeTruthy();
     const forward = within(win).getByRole('button', { name: 'Forward' });
-    expect(forward.getAttribute('title')).toBe('Forward to bakery-site');
+    expect(forward.getAttribute('data-tip')).toBe('Forward to bakery-site');
     fireEvent.click(forward);
     expect(await within(win).findByText('Fix the checkout form')).toBeTruthy();
     // A new place clears Forward.
@@ -617,16 +617,16 @@ describe('project folder toolbar and Address band (#64)', () => {
     // enabled, and Refresh is the one Tab stop.
     expect(stops.map((b) => b.disabled)).toEqual([true, true, true, false, false]);
     expect(stops.map((b) => b.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
-    expect(within(bar).getByRole('button', { name: 'Refresh' }).getAttribute('title')).toBe(
+    expect(within(bar).getByRole('button', { name: 'Refresh' }).getAttribute('data-tip')).toBe(
       'Refresh',
     );
-    expect(within(bar).getByRole('button', { name: 'Up' }).getAttribute('title')).toBe(
+    expect(within(bar).getByRole('button', { name: 'Up' }).getAttribute('data-tip')).toBe(
       'Up one level',
     );
 
     fireEvent.doubleClick(row(win, 'bakery'));
     await within(win).findByText('src');
-    expect(within(bar).getByRole('button', { name: 'Back' }).getAttribute('title')).toBe(
+    expect(within(bar).getByRole('button', { name: 'Back' }).getAttribute('data-tip')).toBe(
       'Back to bakery-site',
     );
     const back = within(bar).getByRole('button', { name: 'Back' });
@@ -929,7 +929,7 @@ describe('project folder toolbar and Address band (#64)', () => {
       'src@33px',
     ]);
     // Folder names in the tree; the full path only in the field (and the tooltip).
-    expect(options[4]?.getAttribute('title')).toBe('/w/bakery/src');
+    expect(options[4]?.getAttribute('data-tip')).toBe('/w/bakery/src');
     expect(address(win).value).toBe('/w/bakery/src');
     expect(options[4]?.getAttribute('aria-selected')).toBe('true');
     // Keyboard: ↑ then Enter picks the folder above.

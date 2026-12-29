@@ -19,6 +19,7 @@ import {
 } from './contacts';
 import { BOARD_SOURCE_TEXT } from './useBoard';
 import { useNeedsYou } from './useNeedsYou';
+import { described } from '../../shell/described';
 
 /** The Chats app: the contact list of every Hermes profile, behind the Hermes check. */
 export function Chats({ windowId }: AppProps) {
@@ -211,7 +212,11 @@ function ContactList({ windowId }: { windowId: string }) {
         <div className="chats__where">
           {snapshot ? (
             <>
-              <p className="chats__version" title={`${snapshot.where} · ${snapshot.version}`}>
+              <p
+                className="chats__version"
+                data-tip={`${snapshot.where} · ${snapshot.version}`}
+                {...described(snapshot.version)}
+              >
                 {snapshot.where} (Connected)
               </p>
               <p className="chats__count">
@@ -325,11 +330,15 @@ function ContactList({ windowId }: { windowId: string }) {
         </button>
       </section>
       <div className="chats__statusbar xp-statusbar">
-        <p className="chats__source" title={BOARD_SOURCE_TEXT}>
+        <p className="chats__source" data-tip={BOARD_SOURCE_TEXT}>
           {BOARD_SOURCE_TEXT}
         </p>
         {snapshot && (
-          <p className="chats__status-version" title="hermes --version">
+          <p
+            className="chats__status-version"
+            data-tip="hermes --version"
+            {...described('hermes --version')}
+          >
             {snapshot.version}
           </p>
         )}

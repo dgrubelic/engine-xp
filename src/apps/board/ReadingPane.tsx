@@ -23,6 +23,9 @@ import {
   SHOW_DELAY_MS,
   type LinkedTask,
 } from './paneModel';
+import { described } from '../../shell/described';
+
+const NOT_READ = 'Not in the board read (archived tasks show with View ▸ Show archived tasks)';
 
 type Shown = { id: string; detail: TaskDetail } | { id: string; error: ErrorText };
 
@@ -322,7 +325,7 @@ function Links({ list, onOpenTask }: { list: LinkedTask[]; onOpenTask: (id: stri
               ({l.task.status})
             </>
           ) : (
-            <span title="Not in the board read (archived tasks show with View ▸ Show archived tasks)">
+            <span data-tip={NOT_READ} {...described(NOT_READ)}>
               {l.id}
             </span>
           )}

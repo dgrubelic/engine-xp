@@ -153,10 +153,10 @@ async function renderAgent() {
   return win;
 }
 
-/** Header text plus its tooltip (the count lives in `title`, as in the Explorer groups). */
+/** Header text plus its tooltip (the count lives in `data-tip`, as in the Explorer groups). */
 const groupTitles = (win: HTMLElement) =>
   [...win.querySelectorAll('.agent-window__group-title')].map(
-    (h) => `${h.textContent} · ${h.getAttribute('title')}`,
+    (h) => `${h.textContent} · ${h.getAttribute('data-tip')}`,
   );
 
 const row = (win: HTMLElement, title: string) =>
@@ -260,19 +260,19 @@ describe('agent window', () => {
     const win = await renderAgent();
     const telegram = row(win, 'Regex for postcodes');
     expect(telegram.classList.contains('agent-window__chat--unchecked')).toBe(true);
-    expect(telegram.getAttribute('title')).toMatch(
+    expect(telegram.getAttribute('data-tip')).toMatch(
       /^Regex for postcodes\nNot checked: Hermes may not resume telegram chats/,
     );
     const acp = row(win, 'What is ACP?');
     expect(acp.classList.contains('agent-window__chat--unchecked')).toBe(false);
     // The full title as tooltip (long titles are cut with an ellipsis).
-    expect(acp.getAttribute('title')).toBe('What is ACP?');
+    expect(acp.getAttribute('data-tip')).toBe('What is ACP?');
     // Selected, the reason shows in the status bar too (keyboard users never hover).
     const status = within(win).getByRole('status');
     fireEvent.focus(telegram);
     expect(status.textContent).toMatch(/^Not checked: Hermes may not resume telegram chats/);
     // One line, cut with an ellipsis (#48): the full note is the tooltip.
-    expect(status.getAttribute('title')).toBe(status.textContent);
+    expect(status.getAttribute('data-tip')).toBe(status.textContent);
     fireEvent.focus(acp);
     expect(status.textContent).toBe('5 chats · double-click a chat to open it in its own window');
   });
