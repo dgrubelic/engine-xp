@@ -42,6 +42,8 @@ export const LINE_ICONS = [
   'notepad',
   'error',
   'clippy',
+  // Board (#92): our own line clipboard; own-folder slot board.png (no XP file exists).
+  'board',
   // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
   // new-chat.png, show-in-finder.png, system-info.png (closest XP: shell32 ICON16_1.ico),
   // desktop.png (XP: shell32 ICON35_1.ico).

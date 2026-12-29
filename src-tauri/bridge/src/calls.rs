@@ -43,10 +43,17 @@ pub fn profile_list(hermes: &Path) -> Result<Vec<Profile>, HermesError> {
 }
 
 /// `hermes kanban list --json`, passed on as Hermes's JSON (no shape of our own on top).
-pub fn kanban_list(hermes: &Path) -> Result<Value, HermesError> {
-    let out = spawn_hermes(hermes, &["kanban", "list", "--json"], BOARD)?;
+/// `archived` adds `--archived` (Hermes then lists archived tasks too); the Board asks for it
+/// only while View ▸ Show archived tasks is ticked (#92).
+pub fn kanban_list(hermes: &Path, archived: bool) -> Result<Value, HermesError> {
+    let args: &[&str] = if archived {
+        &["kanban", "list", "--json", "--archived"]
+    } else {
+        &["kanban", "list", "--json"]
+    };
+    let out = spawn_hermes(hermes, args, BOARD)?;
     serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
-        command: "hermes kanban list --json".into(),
+        command: args.iter().fold("hermes".to_string(), |s, a| s + " " + a),
         message: format!("not JSON: {e}"),
         output: out.stdout,
     })
@@ -438,16 +445,28 @@ esac"#,
     #[test]
     fn kanban_list_passes_hermes_json_through() {
         let h = fake("kanban");
-        let v = kanban_list(&h).unwrap();
+        let v = kanban_list(&h, false).unwrap();
         assert_eq!(v[0]["id"], "t_1");
         assert_eq!(argv(&h), "kanban list --json\n");
     }
 
     #[test]
+    fn kanban_list_with_archived_adds_the_flag() {
+        let h = fake("kanbanarch");
+        kanban_list(&h, true).unwrap();
+        assert_eq!(argv(&h), "kanban list --json --archived\n");
+    }
+
+    #[test]
     fn kanban_list_that_is_not_json_fails_visibly() {
         let h = fake_hermes(&tmp("kanbanbad"), "echo 'Board not found'");
-        match kanban_list(&h) {
-            Err(HermesError::Parse { output, .. }) => assert_eq!(output, "Board not found\n"),
+        match kanban_list(&h, false) {
+            Err(HermesError::Parse {
+                output, command, ..
+            }) => {
+                assert_eq!(output, "Board not found\n");
+                assert_eq!(command, "hermes kanban list --json");
+            }
             other => panic!("{other:?}"),
         }
     }

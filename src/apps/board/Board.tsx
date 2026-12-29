@@ -1,0 +1,802 @@
+/**
+ * Board (#92): the Hermes board in the form of Outlook 2003 Tasks. Navigation Pane folder list
+ * on the left (Needs you, By status, By agent, By project), the task list in the middle (two
+ * lines per task, or the wide table with the reading pane off), the reading pane on the right
+ * (#93 fills it), the Advanced toolbar's Current View box as the Project: filter, and Outlook's
+ * "Filter Applied" in the folder banner and status bar.
+ *
+ * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
+ * (`useBoardRead`, the same one Chats and Clippy use): no second poll, no `kanban stats`.
+ */
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { placeTasks } from '../../hermes/board';
+import { THIS_MAC } from '../../hermes/bridge';
+import { useShowError } from '../../hermes/errorContext';
+import { HermesGate } from '../../hermes/HermesGate';
+import { useProjects } from '../../hermes/projectsContext';
+import { iconUrl } from '../../icons';
+import type { ContextMenuItem } from '../../shell/ContextMenu';
+import { useWindowManager } from '../../wm/context';
+import { MenuBar } from '../explorer/Explorer';
+import { navKey } from '../explorer/navigation';
+import { Grip, Toolbar, ToolbarButton } from '../explorer/Toolbar';
+import { useBoardRead } from '../chats/useBoard';
+import type { AppProps } from '../types';
+import {
+  ALL_PROJECTS,
+  dateGroups,
+  DONE_PAGE,
+  filterOfFolder,
+  folderLabel,
+  folderTree,
+  groupTasks,
+  inFolder,
+  matchesFind,
+  matchesProject,
+  NEEDS_YOU,
+  newestFirst,
+  NO_ASSIGNEE,
+  NO_PROJECT,
+  NO_PROJECT_NAME,
+  placeKey,
+  projectLabel,
+  rowTime,
+  statusFolder,
+  taskProject,
+  timeText,
+  folderName,
+  type BoardItem,
+  type FolderId,
+  type FolderNode,
+  type GroupBy,
+  type TaskGroup,
+} from './boardModel';
+import './board.css';
+
+export const BOARD_APP = 'board';
+
+export function Board({ windowId }: AppProps) {
+  return (
+    <HermesGate>
+      <BoardWindow windowId={windowId} />
+    </HermesGate>
+  );
+}
+
+const GROUP_LABEL: Record<GroupBy, string> = {
+  status: 'Status',
+  agent: 'Agent',
+  project: 'Project',
+  none: 'None',
+};
+
+function BoardWindow({ windowId }: { windowId: string }) {
+  const showError = useShowError();
+  const { dispatch } = useWindowManager();
+  const { snapshot } = useProjects();
+  const [folder, setFolder] = useState<FolderId>(NEEDS_YOU);
+  const [back, setBack] = useState<FolderId[]>([]);
+  const [filter, setFilter] = useState(ALL_PROJECTS);
+  const [find, setFind] = useState('');
+  const [showDone, setShowDone] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [groupBy, setGroupBy] = useState<GroupBy>('status');
+  const [readingPane, setReadingPane] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [groupOpen, setGroupOpen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [sectionsShut, setSectionsShut] = useState<ReadonlySet<string>>(new Set());
+  const [doneLimit, setDoneLimit] = useState(DONE_PAGE);
+  const [placed, setPlaced] = useState<{ key: string; places: Map<string, string | null> } | null>(
+    null,
+  );
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLUListElement>(null);
+  const paneRef = useRef<HTMLElement>(null);
+  const focusPane = useRef(false);
+
+  const { read, refresh } = useBoardRead(THIS_MAC, showError, showArchived);
+  const projects = useMemo(() => snapshot?.folders ?? [], [snapshot]);
+  const tasks = useMemo<BoardItem[]>(() => {
+    const all = (read?.tasks ?? []) as BoardItem[];
+    return showArchived ? all : all.filter((t) => t.status !== 'archived');
+  }, [read, showArchived]);
+  const now = read?.at ?? 0;
+
+  // Where each task shows (#91's `board_places`, the same rule that places chats), asked again
+  // only when a field it reads changes or the desktop's projects change.
+  const wantKey = snapshot
+    ? `${projects.map((p) => p.key).join('\n')}\n\n${placeKey(tasks)}`
+    : null;
+  useEffect(() => {
+    if (!snapshot || wantKey === null) return;
+    let live = true;
+    placeTasks(
+      snapshot,
+      tasks.map((t) => ({
+        id: t.id,
+        assignee: t.assignee,
+        created_by: t.created_by ?? null,
+        project_id: t.project_id ?? null,
+        workspace_kind: t.workspace_kind ?? 'scratch',
+        workspace_path: t.workspace_path ?? null,
+      })),
+    ).then(
+      (list) => {
+        if (live)
+          setPlaced({ key: wantKey, places: new Map(list.map((p) => [p.taskId, p.folder])) });
+      },
+      (e: unknown) => {
+        if (live) showError(e, { title: 'Board' });
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // `wantKey` stands for `tasks` and `snapshot` (a new read with the same fields asks nothing).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantKey]);
+  const places = useMemo(() => placed?.places ?? new Map<string, string | null>(), [placed]);
+  const isPlaced = placed !== null;
+
+  const tree = useMemo(
+    () =>
+      folderTree(tasks, places, {
+        showDone,
+        showArchived,
+        archivedKnown: read?.archived ?? false,
+        filter,
+        projects,
+        placed: isPlaced,
+      }),
+    [tasks, places, showDone, showArchived, read, filter, projects, isPlaced],
+  );
+  const allFolders = [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)];
+  // A folder that went away (Show done unticked, an agent without tasks) falls back to Needs you.
+  const current: FolderId = allFolders.some((f) => f.id === folder) ? folder : NEEDS_YOU;
+  const currentLabel = folderLabel(current, projects);
+  const dated = current === statusFolder('done') || current === statusFolder('archived');
+  const inCurrent = useMemo(
+    () => tasks.filter((t) => inFolder(current, t, places) && matchesFind(t, find)),
+    [tasks, current, places, find],
+  );
+  const shown = useMemo(
+    () => inCurrent.filter((t) => matchesProject(t, filter, places)),
+    [inCurrent, filter, places],
+  );
+  const groups: TaskGroup[] = useMemo(
+    () =>
+      dated
+        ? dateGroups(newestFirst(shown, doneLimit), now)
+        : groupTasks(shown, groupBy, places, projects),
+    [dated, shown, doneLimit, now, groupBy, places, projects],
+  );
+  const filtered = filter !== ALL_PROJECTS;
+  const isOpenGroup = (g: TaskGroup) => groupOpen.get(`${current}/${g.key}`) ?? !g.closed;
+  const visible = groups.flatMap((g) => (isOpenGroup(g) ? g.tasks : []));
+  // The list's one Tab stop (roving tabindex): the selected row if it is visible, else the first
+  // visible row, else (every group closed, e.g. Done or Archived) the first group header.
+  const tabStopId =
+    selected !== null && visible.some((v) => v.id === selected) ? selected : visible[0]?.id;
+  const headTabStop = tabStopId === undefined ? groups.find((g) => g.title !== '')?.key : undefined;
+  // Outlook's reading pane only shows an item of the current view: one that dropped out of the
+  // list (folder, Project: filter or Look for changed) leaves the placeholder.
+  const selectedTask = shown.find((t) => t.id === selected) ?? null;
+  const inProjectFolder = current.startsWith('project:');
+
+  useEffect(() => {
+    dispatch({ type: 'setTitle', id: windowId, title: `Board · ${currentLabel}` });
+  }, [dispatch, windowId, currentLabel]);
+
+  // Enter / double-click "opens" a task: the reading pane (turned on if it was off) gets focus.
+  useEffect(() => {
+    if (!focusPane.current) return;
+    focusPane.current = false;
+    paneRef.current?.focus();
+  });
+
+  function go(next: FolderId) {
+    if (next === current) return;
+    setBack((b) => [...b, current]);
+    setFolder(next);
+    const f = filterOfFolder(next);
+    if (f !== null) setFilter(f);
+  }
+
+  function goBack() {
+    const prev = back.at(-1);
+    if (!prev) return;
+    setBack((b) => b.slice(0, -1));
+    setFolder(prev);
+  }
+
+  function openTask(id: string) {
+    setSelected(id);
+    setReadingPane(true);
+    if (paneRef.current) paneRef.current.focus();
+    else focusPane.current = true;
+  }
+
+  function toggleGroup(g: TaskGroup) {
+    setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, !isOpenGroup(g)));
+  }
+
+  // F5 reads the board now; Backspace / Option+← go back (Explorer's keys).
+  const keys = useRef({ refresh, goBack });
+  useEffect(() => {
+    keys.current = { refresh, goBack };
+  });
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const key = navKey(e);
+      if (!key || e.defaultPrevented) return;
+      if (key === 'refresh') keys.current.refresh();
+      else if (key === 'back') keys.current.goBack();
+      else return;
+      e.preventDefault();
+    };
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  }, []);
+
+  const groupItems: ContextMenuItem[] = (['status', 'agent', 'project', 'none'] as const).map(
+    (g) => ({
+      id: `group-${g}`,
+      label: GROUP_LABEL[g],
+      radio: true,
+      checked: groupBy === g,
+      onSelect: () => setGroupBy(g),
+    }),
+  );
+  const menus = [
+    {
+      label: 'File',
+      items: [{ label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) }],
+    },
+    {
+      label: 'View',
+      items: [
+        {
+          label: 'Reading Pane',
+          submenu: [
+            {
+              id: 'pane-right',
+              label: 'Right',
+              radio: true,
+              checked: readingPane,
+              onSelect: () => setReadingPane(true),
+            },
+            {
+              id: 'pane-off',
+              label: 'Off',
+              radio: true,
+              checked: !readingPane,
+              onSelect: () => setReadingPane(false),
+            },
+          ],
+        },
+        {
+          label: 'Show done tasks',
+          checked: showDone,
+          separatorBefore: true,
+          onSelect: () => {
+            setShowDone(!showDone);
+            setDoneLimit(DONE_PAGE);
+          },
+        },
+        {
+          label: 'Show archived tasks',
+          checked: showArchived,
+          onSelect: () => setShowArchived(!showArchived),
+        },
+        { label: 'Group By', separatorBefore: true, submenu: groupItems },
+        { label: 'Refresh', shortcut: 'F5', separatorBefore: true, onSelect: refresh },
+      ],
+    },
+    {
+      label: 'Go',
+      items: [
+        { label: 'Back', disabled: back.length === 0, onSelect: goBack },
+        { label: 'Needs you', onSelect: () => go(NEEDS_YOU) },
+      ],
+    },
+  ];
+
+  const projectOptions = [
+    { value: ALL_PROJECTS, label: 'All projects' },
+    ...projects.map((p) => ({ value: p.key, label: folderName(p) })),
+    { value: NO_PROJECT, label: NO_PROJECT_NAME },
+  ];
+  // The filter keeps a project that left the desktop until All projects.
+  if (!projectOptions.some((o) => o.value === filter)) {
+    projectOptions.push({ value: filter, label: projectLabel(filter, projects) });
+  }
+
+  const statusText = (() => {
+    if (!read) return 'Reading the board…';
+    const parts: string[] = [];
+    const n = shown.length;
+    if (dated) {
+      const loaded = Math.min(n, doneLimit);
+      parts.push(n > loaded ? `${n} tasks · newest ${loaded} shown` : `${n} tasks`);
+    } else parts.push(`${n} ${n === 1 ? 'task' : 'tasks'}`);
+    if (find.trim() !== '') parts.push(`Look for "${find.trim()}": ${n} found`);
+    if (filtered) parts.push(`${n} of ${inCurrent.length} shown`);
+    return parts.join(' · ');
+  })();
+
+  return (
+    <div className="explorer board" ref={rootRef}>
+      <MenuBar menus={menus} />
+      <div className="xp-band board__bar">
+        <Toolbar label="Advanced">
+          <ToolbarButton
+            icon="nav-back"
+            label="Back"
+            showLabel
+            disabled={back.length === 0}
+            tooltip={
+              back.length > 0
+                ? `Back to ${folderLabel(back.at(-1) as FolderId, projects)}`
+                : undefined
+            }
+            onClick={goBack}
+          />
+        </Toolbar>
+        <span className="board__bar-sep" aria-hidden="true" />
+        <label className="board__field">
+          <span>Project:</span>
+          <select
+            className="board__project"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            {projectOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="board__bar-sep" aria-hidden="true" />
+        <label className="board__field">
+          <span>Look for:</span>
+          <input
+            type="search"
+            className="board__find"
+            placeholder="title or t_ id"
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && find !== '') {
+                e.preventDefault();
+                setFind('');
+              }
+            }}
+          />
+        </label>
+        <Grip />
+      </div>
+      <div className={`board__main${readingPane ? '' : ' board__main--wide'}`}>
+        <nav className="board__nav" aria-label="Folder list">
+          <h2 className="board__pane-title">Board</h2>
+          <FolderTreeView
+            treeRef={treeRef}
+            needsYou={tree.needsYou}
+            sections={tree.sections}
+            current={current}
+            shut={sectionsShut}
+            onToggle={(id) =>
+              setSectionsShut((s) => {
+                const next = new Set(s);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })
+            }
+            onPick={go}
+          />
+        </nav>
+        <section className="board__list" aria-label={`Tasks in ${currentLabel}`}>
+          <div className="board__banner">
+            <h2 className="board__banner-title">{currentLabel}</h2>
+            {filtered && (
+              <span className="board__banner-filter">
+                <span className="board__filter-applied">Filter Applied</span>
+                <button
+                  type="button"
+                  className="xp-plain board__link"
+                  onClick={() => setFilter(ALL_PROJECTS)}
+                >
+                  Show all projects
+                </button>
+              </span>
+            )}
+          </div>
+          <div className="board__arranged">
+            {dated
+              ? 'Arranged By: Completed · Newest on top'
+              : `Arranged By: ${GROUP_LABEL[groupBy]}`}
+          </div>
+          {!readingPane && (
+            <div className="board__cols" aria-hidden="true">
+              <span>Title</span>
+              <span>Agent</span>
+              <span>Status</span>
+              <span>Project</span>
+              <span>Created</span>
+              <span>Completed</span>
+            </div>
+          )}
+          <div className="board__rows" ref={listRef}>
+            {read && shown.length === 0 && (
+              <p className="board__empty">There are no items to show in this view.</p>
+            )}
+            {groups.map((g) => {
+              const open = isOpenGroup(g);
+              const headId = `${windowId}-bg-${g.key}`;
+              return (
+                <div key={g.key} className="board__group">
+                  {g.title !== '' && (
+                    <button
+                      type="button"
+                      id={headId}
+                      className="xp-plain board__group-head"
+                      aria-expanded={open}
+                      data-nav=""
+                      tabIndex={g.key === headTabStop ? 0 : -1}
+                      onClick={() => toggleGroup(g)}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'ArrowLeft' && open) || (e.key === 'ArrowRight' && !open)) {
+                          e.preventDefault();
+                          toggleGroup(g);
+                        } else listKey(e, listRef.current, setSelected);
+                      }}
+                    >
+                      <span className="board__box" aria-hidden="true">
+                        {open ? '−' : '+'}
+                      </span>
+                      <span className="board__group-name">{groupTitle(g, groupBy, dated)}</span>
+                      <span className="board__group-count">
+                        : {g.tasks.length} {g.tasks.length === 1 ? 'item' : 'items'}
+                      </span>
+                    </button>
+                  )}
+                  {open && (
+                    <ul
+                      className="board__group-rows"
+                      aria-labelledby={g.title !== '' ? headId : undefined}
+                      aria-label={g.title === '' ? 'Tasks' : undefined}
+                    >
+                      {g.tasks.map((t) => (
+                        <li key={t.id}>
+                          <TaskRow
+                            task={t}
+                            wide={!readingPane}
+                            now={now}
+                            project={taskProject(t, places, projects)}
+                            showProject={!inProjectFolder || !readingPane}
+                            selected={t.id === selected}
+                            tabStop={t.id === tabStopId}
+                            onSelect={() => setSelected(t.id)}
+                            onOpen={() => openTask(t.id)}
+                            onKey={(e) => listKey(e, listRef.current, setSelected)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+            {dated && shown.length > doneLimit && (
+              <p className="board__more">
+                Newest {doneLimit} loaded ·{' '}
+                <button
+                  type="button"
+                  className="xp-plain board__link"
+                  onClick={() => setDoneLimit((n) => n + DONE_PAGE)}
+                >
+                  Show older
+                </button>
+              </p>
+            )}
+          </div>
+        </section>
+        {readingPane && (
+          <ReadingPane
+            paneRef={paneRef}
+            task={selectedTask}
+            project={selectedTask ? taskProject(selectedTask, places, projects) : ''}
+            now={now}
+          />
+        )}
+      </div>
+      <div className="explorer__status board__status">
+        {filtered && <p className="board__status-filter">Filter Applied</p>}
+        <p className="explorer__status-main" role="status">
+          {statusText}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function groupTitle(g: TaskGroup, by: GroupBy, dated: boolean): string {
+  if (dated) return g.title;
+  return `${GROUP_LABEL[by]}: ${g.title}`;
+}
+
+/** ↑/↓/Home/End over the list's rows and group headers (Outlook moves over both). */
+function listKey(
+  e: KeyboardEvent<HTMLButtonElement>,
+  list: HTMLElement | null,
+  select: (id: string) => void,
+) {
+  if (!list || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const all = [...list.querySelectorAll<HTMLElement>('[data-nav]')];
+  const at = all.indexOf(e.currentTarget);
+  const to =
+    e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? all.length - 1
+        : Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+  const next = all[to];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  const id = next.dataset.task;
+  if (id) select(id);
+}
+
+interface RowProps {
+  task: BoardItem;
+  wide: boolean;
+  now: number;
+  project: string;
+  showProject: boolean;
+  selected: boolean;
+  tabStop: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+  onKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
+}
+
+/** One task: two lines (title + time; agent · status · project) or the wide table's columns. */
+function TaskRow({
+  task: t,
+  wide,
+  now,
+  project,
+  showProject,
+  selected,
+  tabStop,
+  onSelect,
+  onOpen,
+  onKey,
+}: RowProps) {
+  const agent = t.assignee ?? NO_ASSIGNEE;
+  const time = timeText(rowTime(t), now);
+  return (
+    <button
+      type="button"
+      className={`xp-plain board__row${wide ? ' board__row--wide' : ''}${selected ? ' board__row--selected' : ''}`}
+      data-nav=""
+      data-task={t.id}
+      aria-current={selected ? 'true' : undefined}
+      tabIndex={tabStop ? 0 : -1}
+      title={`${t.title} (${t.id})`}
+      onClick={onSelect}
+      onFocus={onSelect}
+      onDoubleClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onOpen();
+        } else onKey(e);
+      }}
+    >
+      <img
+        className="board__row-icon"
+        src={iconUrl('board', 16)}
+        alt=""
+        width={16}
+        height={16}
+        draggable={false}
+      />
+      {wide ? (
+        <>
+          <span className="board__cell board__cell--title">{t.title}</span>
+          <span className="board__cell"> {agent}</span>
+          <span className="board__cell"> {t.status}</span>
+          <span className="board__cell"> {project}</span>
+          <span className="board__cell"> {timeText(t.created_at, now)}</span>
+          <span className="board__cell"> {timeText(t.completed_at, now)}</span>
+        </>
+      ) : (
+        <span className="board__two">
+          <span className="board__line1">
+            <span className="board__title">{t.title}</span>{' '}
+            <span className="board__time">{time}</span>
+          </span>{' '}
+          <span className="board__line2">
+            {[agent, t.status, showProject && project].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** The reading pane: what the list already knows about the selected task. #93 fills it with
+ * `kanban show --json` (body, block reason, comments, runs, linked tasks). */
+function ReadingPane({
+  paneRef,
+  task,
+  project,
+  now,
+}: {
+  paneRef: RefObject<HTMLElement | null>;
+  task: BoardItem | null;
+  project: string;
+  now: number;
+}) {
+  return (
+    <section className="board__reading" aria-label="Reading pane" tabIndex={-1} ref={paneRef}>
+      {task ? (
+        <>
+          <h2 className="board__reading-title">{task.title}</h2>
+          <p className="board__reading-meta">
+            {task.id} · {task.assignee ?? NO_ASSIGNEE} · {task.status}
+            {task.created_at ? ` · created ${timeText(task.created_at, now)}` : ''}
+          </p>
+          {project !== '' && <p className="board__reading-meta">Project: {project}</p>}
+        </>
+      ) : (
+        <p className="board__reading-empty">Select a task to read it here.</p>
+      )}
+    </section>
+  );
+}
+
+interface TreeProps {
+  treeRef: RefObject<HTMLUListElement | null>;
+  needsYou: FolderNode;
+  sections: { id: string; label: string; folders: FolderNode[] }[];
+  current: FolderId;
+  shut: ReadonlySet<string>;
+  onToggle: (section: string) => void;
+  onPick: (folder: FolderId) => void;
+}
+
+type TreeEntry =
+  | { kind: 'folder'; node: FolderNode; level: 1 | 2 }
+  | { kind: 'section'; id: string; label: string; open: boolean };
+
+/**
+ * The Navigation Pane's folder list as an ARIA tree (flat, with levels). One Tab stop (the
+ * open folder); ↑/↓ move and open (Outlook opens the folder as the selection moves), → opens a
+ * group or goes into it, ← closes it or goes to its group, Home/End.
+ */
+function FolderTreeView({
+  treeRef,
+  needsYou,
+  sections,
+  current,
+  shut,
+  onToggle,
+  onPick,
+}: TreeProps) {
+  const entries: TreeEntry[] = [{ kind: 'folder', node: needsYou, level: 1 }];
+  for (const s of sections) {
+    const open = !shut.has(s.id);
+    entries.push({ kind: 'section', id: s.id, label: s.label, open });
+    if (open) for (const node of s.folders) entries.push({ kind: 'folder', node, level: 2 });
+  }
+  const anyCurrent = entries.some((e) => e.kind === 'folder' && e.node.id === current);
+
+  function keyDown(e: KeyboardEvent<HTMLDivElement>, i: number) {
+    const items = [...(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+    const entry = entries[i];
+    const move = (to: number) => {
+      const el = items[to];
+      const target = entries[to];
+      if (!el || !target) return;
+      e.preventDefault();
+      el.focus();
+      if (target.kind === 'folder') onPick(target.node.id);
+    };
+    switch (e.key) {
+      case 'ArrowDown':
+        return move(Math.min(items.length - 1, i + 1));
+      case 'ArrowUp':
+        return move(Math.max(0, i - 1));
+      case 'Home':
+        return move(0);
+      case 'End':
+        return move(items.length - 1);
+      case 'ArrowRight':
+        if (entry?.kind === 'section') {
+          e.preventDefault();
+          if (!entry.open) onToggle(entry.id);
+          else move(i + 1);
+        }
+        return;
+      case 'ArrowLeft':
+        if (entry?.kind === 'section' && entry.open) {
+          e.preventDefault();
+          onToggle(entry.id);
+        } else if (entry?.kind === 'folder' && entry.level === 2) {
+          for (let j = i - 1; j >= 0; j -= 1) {
+            if (entries[j]?.kind === 'section') {
+              e.preventDefault();
+              items[j]?.focus();
+              return;
+            }
+          }
+        }
+        return;
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        if (entry?.kind === 'section') onToggle(entry.id);
+        else if (entry) onPick(entry.node.id);
+        return;
+    }
+  }
+
+  return (
+    <ul className="board__tree" role="tree" aria-label="Folders" ref={treeRef}>
+      {entries.map((entry, i) => {
+        if (entry.kind === 'section') {
+          return (
+            <li key={`s-${entry.id}`} role="none">
+              <div
+                role="treeitem"
+                aria-level={1}
+                aria-expanded={entry.open}
+                aria-selected={false}
+                tabIndex={!anyCurrent && i === 0 ? 0 : -1}
+                className="board__tree-section"
+                onClick={() => onToggle(entry.id)}
+                onKeyDown={(e) => keyDown(e, i)}
+              >
+                <span className="board__tree-arrow" aria-hidden="true">
+                  {entry.open ? '▾' : '▸'}
+                </span>
+                {entry.label}
+              </div>
+            </li>
+          );
+        }
+        const { node, level } = entry;
+        const isCurrent = node.id === current;
+        return (
+          <li key={node.id} role="none">
+            <div
+              role="treeitem"
+              aria-level={level}
+              aria-selected={isCurrent}
+              tabIndex={isCurrent ? 0 : -1}
+              className={`board__tree-folder board__tree-folder--l${level}${isCurrent ? ' board__tree-folder--current' : ''}${node.dim ? ' board__tree-folder--dim' : ''}${node.id === NEEDS_YOU ? ' board__tree-folder--needs' : ''}`}
+              onClick={() => onPick(node.id)}
+              onKeyDown={(e) => keyDown(e, i)}
+            >
+              <img src={iconUrl('folder', 16)} alt="" width={16} height={16} draggable={false} />
+              <span className="board__tree-name">{node.label}</span>
+              {node.count !== null && node.count > 0 && (
+                <>
+                  {' '}
+                  <span className="board__tree-count">({node.count.toLocaleString('en-US')})</span>
+                </>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

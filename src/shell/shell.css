@@ -1022,6 +1022,22 @@ button.xp-plain:focus-visible {
   --btn-focus: #fff;
 }
 
+/* Board's second line (#92), like XP's grey line under a pinned item ("E-mail" / program). */
+.start-menu__app-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.start-menu__app-sub {
+  font-weight: 400;
+  color: #6d6d6d;
+}
+
+.start-menu__app:hover .start-menu__app-sub,
+.start-menu__app:focus-visible .start-menu__app-sub {
+  color: #fff;
+}
+
 .start-menu__foot {
   flex: none;
   display: flex;

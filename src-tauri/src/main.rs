@@ -87,9 +87,10 @@ async fn profile_list(
 async fn kanban_list(
     connections: State<'_, Shared>,
     connection_id: String,
+    archived: Option<bool>,
 ) -> Result<Value, HermesError> {
-    with_hermes(&connections, connection_id, |_, _, h| {
-        calls::kanban_list(&h)
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::kanban_list(&h, archived.unwrap_or(false))
     })
     .await
 }

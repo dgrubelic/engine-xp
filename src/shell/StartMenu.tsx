@@ -6,7 +6,10 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import { BOARD_APP } from '../apps/board/Board';
+import { useBoardPeek } from '../apps/chats/useBoard';
 import { useNewProject } from '../apps/newProject/newProjectContext';
+import { THIS_MAC } from '../hermes/bridge';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
 import type { ProjectFolder } from '../hermes/projects';
@@ -57,6 +60,10 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
   const { apps, openApp } = useWindowManager();
   const { snapshot } = useProjects();
   const newProject = useNewProject();
+  // Board's second line (#92): Hermes's blocked tasks from the shared read (never a read of
+  // its own); left out while nothing reads the board.
+  const board = useBoardPeek(THIS_MAC);
+  const needYou = board?.filter((t) => t.status === 'blocked').length ?? 0;
   const folders = snapshot?.folders ?? [];
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -213,7 +220,14 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
                     onClick={() => choose(() => openApp(app.id))}
                   >
                     <img src={iconUrl(app.icon, 32)} alt="" width={32} height={32} />
-                    <span>{app.name}</span>
+                    {app.id === BOARD_APP && needYou > 0 ? (
+                      <span className="start-menu__app-text">
+                        <span>{app.name}</span>{' '}
+                        <span className="start-menu__app-sub">{needYou} need you</span>
+                      </span>
+                    ) : (
+                      <span>{app.name}</span>
+                    )}
                   </button>
                 ))}
                 {newProject && (

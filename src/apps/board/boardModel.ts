@@ -1,0 +1,361 @@
+/**
+ * The Board (#92) as plain data: which folders the folder list shows, how many tasks each
+ * holds, which tasks a folder lists and how the list groups them. Everything comes from the
+ * shared `hermes kanban list --json` read (`useBoardRead`), word for word: Hermes's statuses,
+ * assignees and titles. Nothing of our own on top: "Needs you" is Hermes's `blocked`, the same
+ * rule as the contact list's box. Display grouping and hiding done/archived happen here.
+ */
+import type { BoardTask } from '../chats/contacts';
+import type { KanbanTask } from '../../hermes/board';
+import type { ProjectFolder } from '../../hermes/projects';
+
+/** One task of the read: the fields the Board shows (Hermes sends all 27; see KanbanTask). */
+export type BoardItem = BoardTask &
+  Partial<
+    Pick<
+      KanbanTask,
+      'created_at' | 'created_by' | 'project_id' | 'workspace_kind' | 'workspace_path'
+    >
+  >;
+
+/** Hermes's own status order (By status), without done and archived. */
+export const OPEN_STATUSES = [
+  'triage',
+  'todo',
+  'scheduled',
+  'ready',
+  'running',
+  'blocked',
+  'review',
+] as const;
+
+/** Done loads the newest this many (wireframe 04); "Show older" adds as many again. */
+export const DONE_PAGE = 200;
+
+/** Project filter (the toolbar's Project: box): every project, No project, or a folder key. */
+export const ALL_PROJECTS = '*';
+export const NO_PROJECT = '-';
+
+/** Where each task shows: `ProjectFolder.key`, null = No project. Missing = not known yet. */
+export type Places = ReadonlyMap<string, string | null>;
+
+export type FolderId = 'needs-you' | `status:${string}` | `agent:${string}` | `project:${string}`;
+
+export const NEEDS_YOU: FolderId = 'needs-you';
+export const statusFolder = (s: string): FolderId => `status:${s}`;
+export const agentFolder = (a: string | null): FolderId => `agent:${a ?? ''}`;
+export const projectFolder = (key: string): FolderId => `project:${key}`;
+
+export type GroupBy = 'status' | 'agent' | 'project' | 'none';
+
+export const NO_ASSIGNEE = '(no assignee)';
+export const NO_PROJECT_NAME = 'No project';
+
+export function isOpen(t: Pick<BoardTask, 'status'>): boolean {
+  return t.status !== 'done' && t.status !== 'archived';
+}
+
+export function matchesProject(t: BoardTask, filter: string, places: Places): boolean {
+  if (filter === ALL_PROJECTS) return true;
+  if (!places.has(t.id)) return false;
+  const place = places.get(t.id) ?? null;
+  return filter === NO_PROJECT ? place === null : place === filter;
+}
+
+/** Find: the open folder by title or id, case-insensitive. */
+export function matchesFind(t: BoardTask, find: string): boolean {
+  const q = find.trim().toLowerCase();
+  if (q === '') return true;
+  return t.title.toLowerCase().includes(q) || t.id.toLowerCase().includes(q);
+}
+
+/** The tasks a folder holds, before the project filter and Find. */
+export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolean {
+  if (folder === NEEDS_YOU) return t.status === 'blocked';
+  const [kind, ...rest] = folder.split(':');
+  const value = rest.join(':');
+  switch (kind) {
+    case 'status':
+      return t.status === value;
+    case 'agent':
+      return isOpen(t) && (t.assignee ?? '') === value;
+    case 'project':
+      return isOpen(t) && places.has(t.id) && (places.get(t.id) ?? NO_PROJECT) === value;
+    default:
+      return false;
+  }
+}
+
+/** The project filter a folder sets when picked (By project folders), else unchanged. */
+export function filterOfFolder(folder: FolderId): string | null {
+  return folder.startsWith('project:') ? folder.slice('project:'.length) : null;
+}
+
+export interface FolderNode {
+  id: FolderId;
+  label: string;
+  /** Tasks in it with the project filter applied; null = not known yet (no count shown). */
+  count: number | null;
+  /** Shown greyed (a project folder whose tasks are not placed yet). */
+  dim?: boolean;
+}
+
+export interface FolderSection {
+  /** Tree group id. */
+  id: 'status' | 'agent' | 'project';
+  label: string;
+  folders: FolderNode[];
+}
+
+export interface FolderTree {
+  needsYou: FolderNode;
+  sections: FolderSection[];
+}
+
+export interface TreeOptions {
+  showDone: boolean;
+  showArchived: boolean;
+  /** The read already holds archived tasks (it ran with `--archived`). */
+  archivedKnown: boolean;
+  filter: string;
+  /** The desktop's project folders (ProjectsProvider snapshot). */
+  projects: readonly ProjectFolder[];
+  /** Tasks placed yet (false until `board_places` answered once). */
+  placed: boolean;
+}
+
+/** The folder list: Needs you, By status (Hermes's order, then Done / Archived when ticked),
+ * By agent (assignees, A-Z, "(no assignee)" last), By project (desktop folders + No project).
+ * Counts follow the project filter, as Outlook's did with a filter on. Agent and project
+ * folders count open tasks only (done ones are in Done). */
+export function folderTree(
+  tasks: readonly BoardItem[],
+  places: Places,
+  o: TreeOptions,
+): FolderTree {
+  const byStatus = new Map<string, number>();
+  const byAgent = new Map<string, number>();
+  const agents = new Set<string>();
+  const byProject = new Map<string, number>();
+  for (const t of tasks) {
+    if (t.status === 'archived' && !o.showArchived) continue;
+    if (t.status === 'done' && !o.showDone) continue;
+    agents.add(t.assignee ?? '');
+    if (!matchesProject(t, o.filter, places)) continue;
+    byStatus.set(t.status, (byStatus.get(t.status) ?? 0) + 1);
+    if (!isOpen(t)) continue;
+    byAgent.set(t.assignee ?? '', (byAgent.get(t.assignee ?? '') ?? 0) + 1);
+    if (places.has(t.id)) {
+      const key = places.get(t.id) ?? NO_PROJECT;
+      byProject.set(key, (byProject.get(key) ?? 0) + 1);
+    }
+  }
+  const statuses: FolderNode[] = OPEN_STATUSES.map((s) => ({
+    id: statusFolder(s),
+    label: s,
+    count: byStatus.get(s) ?? 0,
+  }));
+  if (o.showDone)
+    statuses.push({ id: statusFolder('done'), label: 'done', count: byStatus.get('done') ?? 0 });
+  if (o.showArchived) {
+    statuses.push({
+      id: statusFolder('archived'),
+      label: 'archived',
+      count: o.archivedKnown ? (byStatus.get('archived') ?? 0) : null,
+    });
+  }
+  const agentNames = [...agents].sort((a, b) =>
+    a === '' ? 1 : b === '' ? -1 : a.localeCompare(b),
+  );
+  const projectNodes: FolderNode[] = [
+    ...o.projects.map((f) => ({ key: f.key, label: folderName(f) })),
+    { key: NO_PROJECT, label: NO_PROJECT_NAME },
+  ].map(({ key, label }) => ({
+    id: projectFolder(key),
+    label,
+    count: o.placed ? (byProject.get(key) ?? 0) : null,
+    ...(o.placed ? {} : { dim: true }),
+  }));
+  return {
+    needsYou: { id: NEEDS_YOU, label: 'Needs you', count: byStatus.get('blocked') ?? 0 },
+    sections: [
+      { id: 'status', label: 'By status', folders: statuses },
+      {
+        id: 'agent',
+        label: 'By agent',
+        folders: agentNames.map((a) => ({
+          id: agentFolder(a === '' ? null : a),
+          label: a === '' ? NO_ASSIGNEE : a,
+          count: byAgent.get(a) ?? 0,
+        })),
+      },
+      { id: 'project', label: 'By project', folders: projectNodes },
+    ],
+  };
+}
+
+/** A desktop folder's name, with its path when another folder has the same name. */
+export function folderName(f: Pick<ProjectFolder, 'name' | 'sameName' | 'path'>): string {
+  return f.sameName && f.path ? `${f.name} (${f.path})` : f.name;
+}
+
+/** The folder's name for the title bar, banner and status bar. */
+export function folderLabel(folder: FolderId, projects: readonly ProjectFolder[]): string {
+  if (folder === NEEDS_YOU) return 'Needs you';
+  const [kind, ...rest] = folder.split(':');
+  const value = rest.join(':');
+  if (kind === 'status') return value;
+  if (kind === 'agent') return value === '' ? NO_ASSIGNEE : value;
+  return projectLabel(value, projects);
+}
+
+/** A project filter value as shown (Project: box, rows, banner). */
+export function projectLabel(key: string, projects: readonly ProjectFolder[]): string {
+  if (key === ALL_PROJECTS) return 'All projects';
+  if (key === NO_PROJECT) return NO_PROJECT_NAME;
+  const f = projects.find((p) => p.key === key);
+  return f ? folderName(f) : key;
+}
+
+/** A task's project as shown on its row; "" while not placed yet. */
+export function taskProject(
+  t: BoardTask,
+  places: Places,
+  projects: readonly ProjectFolder[],
+): string {
+  if (!places.has(t.id)) return '';
+  return projectLabel(places.get(t.id) ?? NO_PROJECT, projects);
+}
+
+export interface TaskGroup {
+  key: string;
+  title: string;
+  tasks: BoardItem[];
+  /** Starts closed (Done's older date groups). */
+  closed?: boolean;
+}
+
+/** Group by status (Hermes's order), agent (A-Z, no assignee last), project (desktop folder
+ * order, No project last) or none. Within a group: Hermes's list order. */
+export function groupTasks(
+  tasks: readonly BoardItem[],
+  by: GroupBy,
+  places: Places,
+  projects: readonly ProjectFolder[],
+): TaskGroup[] {
+  if (by === 'none') return [{ key: 'all', title: '', tasks: [...tasks] }];
+  const groups = new Map<string, BoardItem[]>();
+  const keyOf = (t: BoardItem): string =>
+    by === 'status'
+      ? t.status
+      : by === 'agent'
+        ? (t.assignee ?? '')
+        : places.has(t.id)
+          ? (places.get(t.id) ?? NO_PROJECT)
+          : '';
+  for (const t of tasks) {
+    const k = keyOf(t);
+    const list = groups.get(k);
+    if (list) list.push(t);
+    else groups.set(k, [t]);
+  }
+  const order = (k: string): number => {
+    if (by === 'status') {
+      const i = [...OPEN_STATUSES, 'done', 'archived'].indexOf(k);
+      return i === -1 ? 99 : i;
+    }
+    if (by === 'project') {
+      if (k === NO_PROJECT) return 1e6;
+      if (k === '') return 1e6 + 1;
+      const i = projects.findIndex((p) => p.key === k);
+      return i === -1 ? 1e5 : i;
+    }
+    return 0;
+  };
+  const title = (k: string): string =>
+    by === 'status'
+      ? k
+      : by === 'agent'
+        ? k === ''
+          ? NO_ASSIGNEE
+          : k
+        : k === ''
+          ? 'Project not known yet'
+          : projectLabel(k, projects);
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      const d = order(a) - order(b);
+      if (d !== 0) return d;
+      if (by === 'agent') return a === '' ? 1 : b === '' ? -1 : a.localeCompare(b);
+      return 0;
+    })
+    .map(([k, list]) => ({ key: k === '' ? '~' : k, title: title(k), tasks: list }));
+}
+
+/** The time Done and Archived are arranged by: when Hermes completed it (else created). */
+export function doneTime(t: BoardItem): number {
+  return t.completed_at ?? t.created_at ?? 0;
+}
+
+/** Done / Archived: newest first, the first `limit` only. */
+export function newestFirst(tasks: readonly BoardItem[], limit: number): BoardItem[] {
+  return [...tasks].sort((a, b) => doneTime(b) - doneTime(a)).slice(0, limit);
+}
+
+function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Today / Yesterday / Last week / Older (Outlook's date groups), newest first; every group
+ * but Today starts closed. Empty groups are left out. `now` in ms. */
+export function dateGroups(tasks: readonly BoardItem[], now: number): TaskGroup[] {
+  const today = startOfDay(now);
+  const yesterday = startOfDay(today - 12 * 3600_000);
+  const week = startOfDay(today - 7 * 24 * 3600_000 + 12 * 3600_000);
+  const groups: TaskGroup[] = [
+    { key: 'today', title: 'Today', tasks: [] },
+    { key: 'yesterday', title: 'Yesterday', tasks: [], closed: true },
+    { key: 'last-week', title: 'Last week', tasks: [], closed: true },
+    { key: 'older', title: 'Older', tasks: [], closed: true },
+  ];
+  for (const t of tasks) {
+    const ms = doneTime(t) * 1000;
+    const i = ms >= today ? 0 : ms >= yesterday ? 1 : ms >= week ? 2 : 3;
+    groups[i]?.tasks.push(t);
+  }
+  return groups.filter((g) => g.tasks.length > 0);
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** A row's time: "10:41" today, "Mon 10:41" this week, else "28/12/2026". `sec` in epoch
+ * seconds, `now` in ms. */
+export function timeText(sec: number | null | undefined, now: number): string {
+  if (sec === null || sec === undefined) return '';
+  const d = new Date(sec * 1000);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.getTime() >= startOfDay(now)) return hm;
+  if (d.getTime() >= startOfDay(now) - 6 * 24 * 3600_000) return `${DAYS[d.getDay()]} ${hm}`;
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+/** The one time a row shows: done = completed, running = started, else created. */
+export function rowTime(t: BoardItem): number | null {
+  if (t.status === 'done' || t.status === 'archived') return t.completed_at ?? t.created_at ?? null;
+  if (t.status === 'running') return t.started_at ?? t.created_at ?? null;
+  return t.created_at ?? null;
+}
+
+/** The fields `board_places` reads, as one string: placements are asked again only when
+ * one of them changes (the read itself comes every 10 s). */
+export function placeKey(tasks: readonly BoardItem[]): string {
+  return tasks
+    .map(
+      (t) =>
+        `${t.id}|${t.assignee ?? ''}|${t.created_by ?? ''}|${t.project_id ?? ''}|${t.workspace_kind ?? ''}|${t.workspace_path ?? ''}`,
+    )
+    .join('\n');
+}

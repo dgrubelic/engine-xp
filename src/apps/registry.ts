@@ -1,6 +1,7 @@
 import { About } from './About';
 import { APP_MARK } from './appMark';
 import { AgentWindow } from './agent/AgentWindow';
+import { Board, BOARD_APP } from './board/Board';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
@@ -25,6 +26,17 @@ export const apps: readonly AppDefinition[] = [
     component: Chats,
     defaultSize: { width: 340, height: 560 },
     minSize: { width: 260, height: 300 },
+    singleInstance: true,
+  },
+  {
+    // The Hermes board, read-only, in the form of Outlook 2003 Tasks (#92). Desktop icon and
+    // Start menu entry right under Chats (with "N need you").
+    id: BOARD_APP,
+    name: 'Board',
+    icon: 'board',
+    component: Board,
+    defaultSize: { width: 900, height: 560 },
+    minSize: { width: 620, height: 360 },
     singleInstance: true,
   },
   {

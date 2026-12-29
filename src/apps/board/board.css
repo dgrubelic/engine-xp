@@ -1,0 +1,462 @@
+/*
+ * Board (#92), held against Outlook 2003 Tasks in its blue scheme: blue command bars, a blue
+ * frame with 4 px splitters between the panes, pane headers in a darker blue gradient with
+ * white bold text, "Arranged By" header, group headers with a +/− box, two-line rows. Colour
+ * values are our own picks matched by eye; no Microsoft file is used.
+ */
+.board {
+  --ol-frame: #c3daf9;
+  --ol-edge: #6593cf;
+  --ol-head-top: #7ba2e7;
+  --ol-head-bottom: #3d6bc9;
+  --ol-bar-top: #e3effe;
+  --ol-bar-bottom: #9ebef5;
+  --ol-group: #15428b;
+  background: var(--ol-frame);
+}
+
+/* Office 2003 command bars: light-to-mid blue gradient instead of Explorer's beige band. */
+.board .xp-band {
+  background: linear-gradient(180deg, var(--ol-bar-top), var(--ol-bar-bottom));
+  border-top-color: #fff;
+  border-bottom-color: var(--ol-edge);
+}
+
+.board__bar {
+  height: 32px;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.board__bar .explorer__toolbar {
+  height: 30px;
+  background: none;
+  border: 0;
+}
+
+.board__bar-sep {
+  flex: none;
+  align-self: stretch;
+  width: 0;
+  margin: 6px 2px;
+  border-left: 1px solid #6a8ccb;
+  border-right: 1px solid #fff;
+}
+
+.board__field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.board__project {
+  width: 150px;
+}
+
+/* Look for: an XP text box like the Project box next to it (square, 1px #7f9db9, Tahoma), not
+ * WebKit's rounded search field in XP.css's pixel font. Esc clears it, so no × button. */
+.board input.board__find {
+  width: 140px;
+  height: 21px;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  font: inherit;
+  border: 1px solid #7f9db9;
+  border-radius: 0;
+  padding: 2px 3px;
+  box-shadow: none;
+}
+
+.board input.board__find::-webkit-search-cancel-button,
+.board input.board__find::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.board__bar > .xp-grip {
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.board__main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 180px minmax(240px, 300px) minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+}
+
+.board__main--wide {
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+
+.board__nav,
+.board__list,
+.board__reading {
+  min-height: 0;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--ol-edge);
+}
+
+.board__nav {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Pane header ("Board" over the folder list, folder name over the list). */
+.board__pane-title,
+.board__banner {
+  flex: none;
+  margin: 0;
+  padding: 3px 6px;
+  font: 700 14px var(--shell-font, Tahoma, sans-serif);
+  color: #fff;
+  background: linear-gradient(180deg, var(--ol-head-top), var(--ol-head-bottom));
+  border-bottom: 1px solid var(--ol-edge);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.board__tree-section,
+.board__tree-folder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin: 0 2px;
+  padding: 0 4px;
+  cursor: default;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+
+.board__tree-section {
+  margin-top: 6px;
+  font-weight: 700;
+  color: var(--ol-group);
+}
+
+.board__tree-arrow {
+  width: 10px;
+  font-size: 9px;
+}
+
+.board__tree-folder--l2 {
+  padding-left: 18px;
+}
+
+.board__tree-folder--needs {
+  font-weight: 700;
+}
+
+.board__tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__tree-count {
+  color: #0000ff;
+}
+
+.board__tree-folder--dim {
+  color: #6d6d6d;
+}
+
+/* Selected folder: grey while the tree has no focus, system blue while it has. */
+.board__tree-folder--current {
+  background: #d4d0c8;
+}
+
+.board__tree:focus-within .board__tree-folder--current {
+  color: #fff;
+  background: #316ac5;
+}
+
+.board__tree:focus-within .board__tree-folder--current .board__tree-count {
+  color: #fff;
+}
+
+.board__tree-section:focus-visible,
+.board__tree-folder:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+}
+
+.board__list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.board__banner {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.board__banner-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__banner-filter {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.board__filter-applied {
+  font-weight: 700;
+}
+
+.board__link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.board__list .board__link {
+  color: #fff;
+}
+
+.board__more .board__link {
+  color: #0000ff;
+}
+
+.board__arranged,
+.board__cols {
+  flex: none;
+  padding: 2px 6px;
+  font-weight: 700;
+  background: linear-gradient(180deg, #f6f9fe, #c4d8f6);
+  border-bottom: 1px solid var(--ol-edge);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__cols,
+.board__row.board__row--wide {
+  display: grid;
+  grid-template-columns: 16px minmax(160px, 3fr) 1fr 0.8fr 1.2fr 0.9fr 0.9fr;
+  column-gap: 6px;
+}
+
+.board__cols {
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+  font-weight: 400;
+  background: linear-gradient(180deg, #fff, #ebeae4);
+  border-bottom-color: #aca899;
+}
+
+.board__cols > span:first-child {
+  grid-column: 2;
+}
+
+.board__cols > span + span {
+  border-left: 1px solid #d0cec4;
+  padding-left: 4px;
+}
+
+.board__rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* The wide table's header keeps the same gutter, so its columns line up with the rows. */
+  scrollbar-gutter: stable;
+}
+
+.board__empty,
+.board__more {
+  margin: 8px 6px;
+  color: #444;
+}
+
+.board__group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  font-weight: 700;
+  color: var(--ol-group);
+  text-align: left;
+  border-bottom: 1px solid #a5bfe1;
+}
+
+.board__box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 9px;
+  height: 9px;
+  font:
+    400 9px/1 Tahoma,
+    sans-serif;
+  color: #000;
+  background: #fff;
+  border: 1px solid #7f9db9;
+}
+
+.board__group-count {
+  margin-left: -6px;
+  font-weight: 400;
+}
+
+.board__group-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px 3px 6px;
+  text-align: left;
+  border-bottom: 1px solid #e3e3e3;
+}
+
+.board__row.board__row--wide {
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+}
+
+.board__row--wide .board__cell + .board__cell {
+  /* Under the header's 1 px divider + 4 px padding. */
+  padding-left: 5px;
+}
+
+.board__row-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.board__two {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.board__line1 {
+  display: flex;
+  gap: 6px;
+}
+
+.board__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board__time {
+  flex: none;
+  color: #444;
+}
+
+.board__line2,
+.board__cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board__line2 {
+  color: #555;
+}
+
+/* Selected task: grey without focus in the list, system blue with it (Outlook 2003). */
+.board__row--selected {
+  --btn-bg: #d4d0c8;
+}
+
+.board__rows:focus-within .board__row--selected {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.board__rows:focus-within .board__row--selected .board__line2,
+.board__rows:focus-within .board__row--selected .board__time {
+  color: #fff;
+}
+
+/* XP's dotted focus rectangle inside the item. Needs to beat shell.css's
+ * `button.xp-plain:focus-visible` ring (0,2,1), which is invisible on the white list. */
+.board button.board__row:focus-visible,
+.board button.board__group-head:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+}
+
+.board .board__rows:focus-within button.board__row--selected:focus-visible {
+  outline-color: #fff;
+}
+
+.board__reading {
+  overflow: auto;
+  padding: 8px 10px;
+  outline: none;
+}
+
+.board__reading:focus-visible {
+  box-shadow: inset 0 0 0 1px #316ac5;
+}
+
+.board__reading-title {
+  margin: 0 0 4px;
+  font: 700 14px var(--shell-font, Tahoma, sans-serif);
+}
+
+.board__reading-meta {
+  margin: 0 0 2px;
+  color: #444;
+}
+
+.board__reading-empty {
+  margin: 24px 0;
+  text-align: center;
+  color: #555;
+}
+
+.board__status {
+  background: #ece9d8;
+}
+
+.board__status-filter {
+  flex: none;
+  font-weight: 700;
+  border-right: 1px solid #aca899;
+}

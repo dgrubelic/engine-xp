@@ -92,6 +92,7 @@ describe('Start menu All Programs (#66)', () => {
     const flyout = screen.getByRole('menu', { name: 'All Programs' });
     expect(names(flyout)).toEqual([
       'About Engine XP',
+      'Board',
       'Chats',
       'Clippy',
       'Control Panel',
@@ -225,7 +226,15 @@ describe('desktop right-click (#66)', () => {
       within(list)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['My Computer', 'About Engine XP', 'bakery-site', 'Chats', 'Notepad', 'zebra-shop']);
+    ).toEqual([
+      'My Computer',
+      'About Engine XP',
+      'bakery-site',
+      'Board',
+      'Chats',
+      'Notepad',
+      'zebra-shop',
+    ]);
   });
 });
 
