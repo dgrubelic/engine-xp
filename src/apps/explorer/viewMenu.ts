@@ -110,5 +110,8 @@ export function arrangeRows(groups: DetailsGroup[], by: ArrangeBy): DetailsGroup
         ? Number(a.order == null) - Number(b.order == null)
         : b.order - a.order,
   };
-  return groups.map((g) => ({ ...g, rows: [...g.rows].sort(sorters[by]) }));
+  // Folders first, whatever the arrangement (XP).
+  const sort = (a: DetailsRow, b: DetailsRow) =>
+    Number(!a.folder) - Number(!b.folder) || sorters[by](a, b);
+  return groups.map((g) => ({ ...g, rows: [...g.rows].sort(sort) }));
 }

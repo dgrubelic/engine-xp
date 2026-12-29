@@ -8,6 +8,7 @@ import type { Chat, ProjectsSnapshot } from '../hermes/projects';
 import { ProjectsProvider } from '../hermes/ProjectsProvider';
 import { useWindowManager } from '../wm/context';
 import { WindowManager } from '../wm/WindowManager';
+import { lastActiveText } from './agent/agentChats';
 import { MY_COMPUTER_APP } from './MyComputer';
 import { apps } from './registry';
 
@@ -89,6 +90,7 @@ interface Bridge {
   /** `version` of the connection; null = not asked yet (then `hermes_version`). */
   known?: string | null;
   failVersion?: HermesFailure;
+  snapshot?: ProjectsSnapshot;
 }
 
 function fakeBridge(state: Bridge = {}) {
@@ -98,7 +100,7 @@ function fakeBridge(state: Bridge = {}) {
     calls.push(cmd);
     switch (cmd) {
       case 'projects':
-        return SNAPSHOT;
+        return state.snapshot ?? SNAPSHOT;
       case 'connections':
         return [
           {
@@ -124,7 +126,7 @@ function OpenMyComputer() {
   return null;
 }
 
-async function renderMyComputer() {
+async function renderMyComputer(shown = 'Regex for postcodes') {
   render(
     <ErrorDialogProvider>
       <ProjectsProvider>
@@ -135,7 +137,7 @@ async function renderMyComputer() {
     </ErrorDialogProvider>,
   );
   const win = screen.getAllByRole('region', { name: 'My Computer' })[0] as HTMLElement;
-  await within(win).findByText('Regex for postcodes');
+  await within(win).findByText(shown);
   return win;
 }
 
@@ -149,10 +151,10 @@ const groupTitles = (win: HTMLElement) =>
   [...win.querySelectorAll('.explorer__group-title')].map((h) => h.textContent);
 
 describe('My Computer', () => {
-  it('lists only Hermes’s “No project” chats, grouped by agent', async () => {
+  it('lists the projects first, then only Hermes’s “No project” chats, grouped by agent', async () => {
     fakeBridge();
     const win = await renderMyComputer();
-    expect(groupTitles(win)).toEqual(['coder', 'default', 'helper']);
+    expect(groupTitles(win)).toEqual(['Projects', 'coder', 'default', 'helper']);
     const coder = within(win).getByRole('region', { name: /^coder/ });
     expect(
       within(coder)
@@ -165,7 +167,7 @@ describe('My Computer', () => {
     // A chat inside a project folder stays in that folder.
     expect(within(win).queryByText('Fix the checkout form')).toBeNull();
     expect(within(win).getByRole('status').textContent).toBe(
-      "4 chats in Hermes's “No project” · archived, hidden and automated (cron, board) chats left out, as in hermes sessions list",
+      "1 project, 4 chats in Hermes's “No project” · archived, hidden and automated (cron, board) chats left out, as in hermes sessions list",
     );
     expect(win.querySelector('.explorer__status-version')?.textContent).toBe(VERSION);
   });
@@ -403,11 +405,137 @@ describe('My Computer', () => {
     fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
     fireEvent.click(within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' }));
     expect(groupTitles(win)).toEqual([]);
-    expect([...win.querySelectorAll('.explorer__name-text')].map((n) => n.textContent)).toEqual([
+    // The folder first, although a chat is newer (XP lists folders first).
+    expect(names(win)).toEqual([
+      'bakery-site',
       'Regex for postcodes',
       'Flights to Lisbon in March',
       'What is ACP?',
       'Hello',
     ]);
   });
+
+  it('Projects: one folder row per desktop folder, desktop names, agents, newest chat', async () => {
+    fakeBridge({ snapshot: PROJECTS });
+    const win = await renderMyComputer();
+    const group = within(win).getByRole('region', { name: /^Projects/ });
+    const rows = within(group).getAllByRole('button');
+    expect(rows.map((b) => b.textContent)).toEqual([
+      // Last active = its newest chat; Started in blank.
+      `bakery-site coder ${lastActiveText(1798500250)} `,
+      'site (/w/a/site) coder, writer  ',
+      'site (/w/b/site) writer  ',
+    ]);
+    expect(rows.map((b) => b.getAttribute('title'))).toEqual([
+      'bakery-site\n/w/bakery',
+      'site (/w/a/site)\n/w/a/site',
+      'site (/w/b/site)\n/w/b/site',
+    ]);
+    expect(group.querySelectorAll('img[src]').length).toBe(3);
+    expect(within(win).getByRole('status').textContent).toMatch(
+      /^3 projects, 4 chats in Hermes's “No project” · /,
+    );
+  });
+
+  it('double-click or Enter on a project opens that project’s folder window', async () => {
+    fakeBridge({ snapshot: PROJECTS });
+    const win = await renderMyComputer();
+    fireEvent.doubleClick(within(win).getByText('bakery-site').closest('button') as HTMLElement);
+    expect(screen.getAllByRole('region', { name: 'bakery-site' })).toHaveLength(1);
+    const site = within(win).getByText('site (/w/b/site)').closest('button') as HTMLElement;
+    fireEvent.click(site);
+    fireEvent.keyDown(site, { key: 'Enter' });
+    expect(screen.getAllByRole('region', { name: 'site' })).toHaveLength(1);
+  });
+
+  it('every Arrange Icons by option keeps the folders first, grouped or not', async () => {
+    fakeBridge({ snapshot: PROJECTS });
+    const win = await renderMyComputer();
+    for (const grouped of [true, false]) {
+      for (const by of ['Name', 'Agent', 'Started in', 'Last active']) {
+        fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+        fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
+        fireEvent.click(within(win).getByRole('menuitemradio', { name: by }));
+        expect(names(win).slice(0, 3).sort()).toEqual([
+          'bakery-site',
+          'site (/w/a/site)',
+          'site (/w/b/site)',
+        ]);
+      }
+      if (grouped) {
+        fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
+        fireEvent.click(within(win).getByRole('menuitem', { name: 'Arrange Icons by' }));
+        fireEvent.click(within(win).getByRole('menuitemcheckbox', { name: 'Show in Groups' }));
+        expect(groupTitles(win)).toEqual([]);
+      }
+    }
+  });
+
+  it('no projects: no Projects group; the empty text only with neither projects nor chats', async () => {
+    fakeBridge({ snapshot: { ...SNAPSHOT, folders: [], chats: SNAPSHOT.chats.slice(0, 1) } });
+    const win = await renderMyComputer();
+    expect(groupTitles(win)).toEqual(['coder']);
+    expect(within(win).getByRole('status').textContent).toMatch(
+      /^0 projects, 1 chat in Hermes's “No project” · /,
+    );
+    expect(within(win).queryByText('No chats outside a project.')).toBeNull();
+  });
+
+  it('neither projects nor chats: no groups, the empty text', async () => {
+    fakeBridge({ snapshot: { ...SNAPSHOT, folders: [], chats: [] } });
+    const win = await renderMyComputer('No chats outside a project.');
+    expect(groupTitles(win)).toEqual([]);
+    expect(within(win).getByRole('status').textContent).toMatch(
+      /^0 projects, 0 chats in Hermes's “No project” · /,
+    );
+  });
+
+  it('projects but no chats outside one: just the Projects group, no empty text', async () => {
+    fakeBridge({ snapshot: { ...SNAPSHOT, chats: [] } });
+    const win = await renderMyComputer('bakery-site');
+    expect(groupTitles(win)).toEqual(['Projects']);
+    expect(within(win).queryByText('No chats outside a project.')).toBeNull();
+    // Its Last active is blank: no chat in it any more.
+    const row = within(win).getByText('bakery-site').closest('button') as HTMLElement;
+    expect(row.textContent).toBe('bakery-site coder  ');
+  });
 });
+
+const names = (win: HTMLElement) =>
+  [...win.querySelectorAll('.explorer__name-text')].map((n) => n.textContent);
+
+const project = (profile: string, id: string, name: string, path: string) => ({
+  profile,
+  id,
+  slug: name,
+  name,
+  primary: path,
+  folders: [path],
+});
+
+/** Two same-name folders, one held by two agents; no chats in them. */
+const PROJECTS: ProjectsSnapshot = {
+  ...SNAPSHOT,
+  folders: [
+    ...SNAPSHOT.folders,
+    {
+      key: '/w/a/site',
+      name: 'site',
+      path: '/w/a/site',
+      alsoCalled: [],
+      sameName: true,
+      projects: [
+        project('coder', 'p_2', 'site', '/w/a/site'),
+        project('writer', 'p_3', 'site', '/w/a/site'),
+      ],
+    },
+    {
+      key: '/w/b/site',
+      name: 'site',
+      path: '/w/b/site',
+      alsoCalled: [],
+      sameName: true,
+      projects: [project('writer', 'p_4', 'site', '/w/b/site')],
+    },
+  ],
+};

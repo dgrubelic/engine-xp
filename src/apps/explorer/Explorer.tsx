@@ -357,6 +357,8 @@ export interface DetailsRow {
   dim?: boolean;
   /** Without groups, rows with a value come first, highest first (chats: last active). */
   order?: number | null;
+  /** A folder: listed before the other rows in every arrangement and without groups (XP). */
+  folder?: boolean;
   /** Double-click or Enter. */
   open: () => void;
 }

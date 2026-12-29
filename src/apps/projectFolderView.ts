@@ -141,12 +141,52 @@ export function parentWithin(root: string, path: string): string | null {
   return at <= 0 ? null : trimmed.slice(0, at);
 }
 
-/** View ▸ Show in Groups off (#50): one list without headers, rows with an `order` first
- * (chats, newest first, like the Last active column), then the rest in their order. */
+/** My Computer's first group (#104): one folder row per desktop project folder, with the
+ * desktop's name (path after it when two share a name), the agents holding it and its newest
+ * chat; the path in the tooltip. Null when there are no projects (XP shows no empty group). */
+export function projectGroup(
+  snapshot: ProjectsSnapshot,
+  open: (folder: ProjectFolder) => void,
+): DetailsGroup | null {
+  if (snapshot.folders.length === 0) return null;
+  return {
+    key: 'projects',
+    title: 'Projects',
+    note: countText(snapshot.folders.length, 'project', 'projects'),
+    rows: snapshot.folders.map((f) => {
+      const name = f.sameName && f.path ? `${f.name} (${f.path})` : f.name;
+      const times = chatsIn(snapshot, f.key).flatMap((c) => c.lastActive ?? []);
+      const newest = times.length > 0 ? Math.max(...times) : null;
+      return {
+        key: `p/${f.key}`,
+        icon: 'folder' as const,
+        name,
+        cells: [heldBy(f).join(', '), lastActiveText(newest), ''],
+        title: f.path ? `${name}\n${f.path}` : name,
+        order: newest,
+        folder: true,
+        open: () => open(f),
+      };
+    }),
+  };
+}
+
+/** View ▸ Show in Groups off (#50): one list without headers, folders first (#104), then rows
+ * with an `order` (chats, newest first, like the Last active column), then the rest in their
+ * order. */
 export function withoutGroups(groups: DetailsGroup[]): DetailsGroup[] {
   const rows = groups.flatMap((g) => g.rows.map((r) => ({ ...r, key: `${g.key}/${r.key}` })));
-  const ordered = rows
-    .filter((r) => r.order != null)
-    .sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
-  return [{ key: 'all', rows: [...ordered, ...rows.filter((r) => r.order == null)] }];
+  const newestFirst = (list: typeof rows) => [
+    ...list.filter((r) => r.order != null).sort((a, b) => (b.order ?? 0) - (a.order ?? 0)),
+    ...list.filter((r) => r.order == null),
+  ];
+  return [
+    {
+      key: 'all',
+      rows: [
+        ...newestFirst(rows.filter((r) => r.folder)),
+        ...newestFirst(rows.filter((r) => !r.folder)),
+      ],
+    },
+  ];
 }

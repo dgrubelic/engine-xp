@@ -34,7 +34,13 @@ import {
   type ArrangeBy,
   type ViewMenuOptions,
 } from './explorer/viewMenu';
-import { agentChatGroups, chatGroups, countText, withoutGroups } from './projectFolderView';
+import {
+  agentChatGroups,
+  chatGroups,
+  countText,
+  projectGroup,
+  withoutGroups,
+} from './projectFolderView';
 import type { AppProps } from './types';
 
 /** App id of My Computer (#30); the Start menu's Places entry opens it by this id. */
@@ -43,8 +49,9 @@ export const MY_COMPUTER_APP = 'my-computer';
 const COLUMNS = ['Name', 'Agent', 'Last active', 'Started in'];
 
 /**
- * My Computer (#30, wireframe 06): the project folder's Explorer window, fed by Hermes's own
- * "No project" bucket (#21 placement, `Chat.folder === null`), grouped by agent. File ›
+ * My Computer (#30, wireframe 06): the project folder's Explorer window. First the desktop's
+ * project folders (#104, group "Projects", like XP's drives and folders first), then Hermes's
+ * own "No project" bucket (#21 placement, `Chat.folder === null`), grouped by agent. File ›
  * Properties and View system information open the connection's System Properties (Hermes
  * version, hermes path, connection name), from the same one connection read as the status
  * bar (#50 item 6). File › New ▸ starts a chat with any agent in the home folder (Hermes's
@@ -123,11 +130,13 @@ export function MyComputer({ windowId }: AppProps) {
   const groups = snapshot ? chatGroups(snapshot, null) : [];
   const count = groups.reduce((n, g) => n + g.chats.length, 0);
   const counts = snapshot
-    ? `${countText(count, 'chat', 'chats')} in Hermes's “No project”`
+    ? `${countText(snapshot.folders.length, 'project', 'projects')}, ${countText(count, 'chat', 'chats')} in Hermes's “No project”`
     : status === 'error'
       ? 'No answer from Hermes'
       : 'Asking Hermes…';
-  const rows = agentChatGroups(groups, openChat);
+  // The desktop's project folders first (#104), then the "No project" chats by agent.
+  const projects = snapshot ? projectGroup(snapshot, places.openProject) : null;
+  const rows = [...(projects ? [projects] : []), ...agentChatGroups(groups, openChat)];
 
   /** File › New ▸: the agents, from Hermes when it opens (every profile, also ones without
    * chats). */
