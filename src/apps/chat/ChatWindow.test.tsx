@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AcpEvent, AcpPayload } from '../../hermes/acp';
 import { THIS_MAC } from '../../hermes/bridge';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
-import { useWindowManager } from '../../wm/context';
+import { useWindowManager, type WindowManagerApi } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
+import type { WmAction } from '../../wm/windowStore';
 import { apps } from '../registry';
 import recorded from './fixtures/acp-events.json';
 import { openChatWindow, type ChatToOpen } from './openChatWindow';
@@ -605,5 +606,132 @@ describe('approval card', () => {
       [7, 'choice_1'],
     ]);
     expect(c.textContent).toContain('You answered: Blue');
+  });
+});
+
+describe('focusing a chat window puts the cursor in its message box (#77)', () => {
+  const TWO = [
+    xptest({ fresh: true, title: 'First' }),
+    xptest({ fresh: true, title: 'Second', sessionId: 'other-session' }),
+  ];
+  const wm: { api?: WindowManagerApi } = {};
+  function Grab() {
+    const api = useWindowManager();
+    useEffect(() => {
+      wm.api = api;
+    });
+    return null;
+  }
+  function api(): WindowManagerApi {
+    if (!wm.api) throw new Error('no window manager');
+    return wm.api;
+  }
+  function idOf(title: string): string {
+    const win = api().state.windows.find((w) => w.title === title);
+    if (!win) throw new Error(`no window ${title}`);
+    return win.id;
+  }
+  const dispatch = (action: WmAction) => act(() => api().dispatch(action));
+  const boxOf = (win: HTMLElement) => within(win).getByRole('textbox', { name: 'Message xptest' });
+  const inactive = (win: HTMLElement) => win.classList.contains('wm-window--inactive');
+
+  /** First and Second open; Second is in front with the cursor in its box. */
+  async function twoChats(opts: Parameters<typeof fakeBridge>[0] = {}) {
+    const bridge = fakeBridge(opts);
+    render(
+      <ErrorDialogProvider>
+        <WindowManager apps={apps}>
+          <Open chats={TWO} />
+          <Grab />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    await tick();
+    const first = windowOf('First · xptest');
+    const second = windowOf('Second · xptest');
+    expect(inactive(first)).toBe(true);
+    expect(document.activeElement).toBe(boxOf(second));
+    return { ...bridge, first, second };
+  }
+
+  afterEach(() => {
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it('Go to chat, the taskbar, restoring and opening the chat again', async () => {
+    const { first, second } = await twoChats();
+    // "Go to chat" (assistant, Chats) = the window manager's focus.
+    dispatch({ type: 'focus', id: idOf('First') });
+    expect(document.activeElement).toBe(boxOf(first));
+    dispatch({ type: 'taskbarClick', id: idOf('Second') });
+    expect(document.activeElement).toBe(boxOf(second));
+    // Minimised: the window below comes to the front, ready to type.
+    fireEvent.click(within(second).getByRole('button', { name: 'Minimize' }));
+    expect(document.activeElement).toBe(boxOf(first));
+    // Restored from the taskbar.
+    dispatch({ type: 'taskbarClick', id: idOf('Second') });
+    expect(second.hidden).toBe(false);
+    expect(document.activeElement).toBe(boxOf(second));
+    // Opening the same chat again (agent window, Needs you) brings its window to the front.
+    act(() => openChatWindow(api().openApp, TWO[0] as ChatToOpen));
+    expect(document.activeElement).toBe(boxOf(first));
+  });
+
+  it('a click on the title bar of an inactive chat', async () => {
+    const { first } = await twoChats();
+    fireEvent.pointerDown(within(first).getByRole('heading'));
+    expect(inactive(first)).toBe(false);
+    expect(document.activeElement).toBe(boxOf(first));
+  });
+
+  it('a click in the history: the cursor moves on the click, not on the press', async () => {
+    const { first } = await twoChats();
+    await hermesSends(streamTurn.events);
+    const msg = log(first).querySelector('.chat-msg');
+    if (!msg) throw new Error('no message');
+    fireEvent.pointerDown(msg);
+    expect(inactive(first)).toBe(false);
+    // Nothing moves on the press, so a drag selection can start (WebKit).
+    expect(document.activeElement).not.toBe(boxOf(first));
+    fireEvent.click(msg);
+    expect(document.activeElement).toBe(boxOf(first));
+  });
+
+  it('a drag selection in the history stays: no focus move while text is selected', async () => {
+    const { first } = await twoChats();
+    await hermesSends(streamTurn.events);
+    const msg = log(first).querySelector('.chat-msg');
+    if (!msg) throw new Error('no message');
+    fireEvent.pointerDown(msg);
+    document.getSelection()?.selectAllChildren(msg);
+    fireEvent.click(msg);
+    expect(document.activeElement).not.toBe(boxOf(first));
+    expect(document.getSelection()?.toString()).toContain('Streaming works.');
+  });
+
+  it('one click on an approval button of an inactive chat answers; focus stays off the box', async () => {
+    const { first, calls } = await twoChats();
+    await hermesSends(permTurn.events);
+    const deny = within(log(first)).getByRole('button', { name: 'Deny' });
+    fireEvent.pointerDown(deny);
+    expect(document.activeElement).not.toBe(boxOf(first));
+    fireEvent.click(deny);
+    await tick();
+    expect(calls.filter((c) => c.cmd === 'acp_answer_permission')).toHaveLength(1);
+    expect(log(first).querySelector('.chat-approval')?.textContent).toContain('You answered: Deny');
+    expect(document.activeElement).not.toBe(boxOf(first));
+  });
+
+  it('an open dialog keeps focus when the chat comes to the front', async () => {
+    const { second } = await twoChats({
+      failPrompt: { kind: 'acp', command: 'session/prompt', message: 'nope', output: '' },
+    });
+    const box = boxOf(second);
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    dispatch({ type: 'focus', id: idOf('First') });
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 });

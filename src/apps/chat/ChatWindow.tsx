@@ -9,12 +9,14 @@ import {
   useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
 } from 'react';
 import type { HermesJson } from '../../hermes/acp';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
+import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
 import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
 import { chatFor, startChat } from './openChats';
@@ -32,7 +34,12 @@ export function ChatWindow({ windowId, params }: AppProps) {
   const cwd = params.cwd ?? null;
   const fresh = params.fresh === '1';
   const showError = useShowError();
-  const { dispatch } = useWindowManager();
+  const { state, dispatch } = useWindowManager();
+  const inFront = isInFront(windowId, state);
+  const root = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  /** The current press began while the window was not active: its click decides (#77). */
+  const pressActivates = useRef(false);
   const session = useMemo(
     () => chatFor({ connectionId: THIS_MAC, profile, sessionId }),
     [profile, sessionId],
@@ -57,12 +64,52 @@ export function ChatWindow({ windowId, params }: AppProps) {
     }
   }, [dispatch, windowId, status.title, profile]);
 
+  // The window becomes the active one (opened, taskbar, restored, "Go to chat", opened again,
+  // its title bar clicked): the cursor goes into the message box (#77). A press inside the
+  // window leaves it to that press's click, so the click does what it does on its own.
+  useEffect(() => {
+    if (!inFront) {
+      pressActivates.current = false;
+      return;
+    }
+    const el = root.current;
+    if (pressActivates.current || !el || el.contains(document.activeElement)) return;
+    if (!dialogInTheWay(el)) input.current?.focus();
+  }, [inFront]);
+
+  // The click that made the window active: on the history or empty space, the cursor goes into
+  // the message box. Not on a button, link or field (it does its own thing), not while text is
+  // selected (a drag selection stays), and not while a dialog has focus. Focusing on click, not
+  // on press, keeps WebKit's drag selection intact.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    function onClick(e: MouseEvent) {
+      if (!pressActivates.current) return;
+      pressActivates.current = false;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(INTERACTIVE)) return;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed) return;
+      if (el && !dialogInTheWay(el)) input.current?.focus();
+    }
+    el.addEventListener('click', onClick);
+    return () => el.removeEventListener('click', onClick);
+  }, []);
+
   const where = [params.place, params.source ? `started in ${params.source}` : 'new chat']
     .filter(Boolean)
     .join(' · ');
 
   return (
-    <div className="chat-window">
+    <div
+      className="chat-window"
+      ref={root}
+      // Runs in the same event as the window manager's focus, before the window re-renders.
+      onPointerDownCapture={() => {
+        pressActivates.current = !inFront;
+      }}
+    >
       <div className="chat-window__head">
         <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
         <div>
@@ -83,12 +130,29 @@ export function ChatWindow({ windowId, params }: AppProps) {
       </div>
       <Transcript session={session} profile={profile} />
       <SendBox
+        inputRef={input}
         profile={profile}
         disabled={status.phase === 'loading' || status.phase === 'reconnecting'}
         onSend={(text) => void session.send(text)}
       />
     </div>
   );
+}
+
+/** This window is the active one and not minimised. */
+function isInFront(windowId: string, state: WmState): boolean {
+  const win = state.windows.find((w) => w.id === windowId);
+  return state.activeId === windowId && win !== undefined && !win.minimized;
+}
+
+/** What a click handles itself: the cursor stays where that click puts it. */
+const INTERACTIVE =
+  'a[href], button, input, select, textarea, summary, label, [role="button"], [contenteditable]:not([contenteditable="false"])';
+const DIALOG = '[role="dialog"], [role="alertdialog"], dialog[open]';
+
+/** A dialog has focus, or one belonging to this chat is open: it keeps focus. */
+function dialogInTheWay(chat: Element): boolean {
+  return document.activeElement?.closest(DIALOG) != null || chat.querySelector(DIALOG) !== null;
 }
 
 function statusText(s: Status): string {
@@ -354,21 +418,18 @@ function toolText(content: HermesJson): string {
 }
 
 function SendBox({
+  inputRef,
   profile,
   disabled,
   onSend,
 }: {
+  /** The window puts the cursor here when it becomes active (#77). */
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   profile: string;
   disabled: boolean;
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState('');
-  const box = useRef<HTMLTextAreaElement>(null);
-
-  // A chat window opens ready to type.
-  useEffect(() => {
-    box.current?.focus();
-  }, []);
 
   function send(e?: FormEvent) {
     e?.preventDefault();
@@ -388,7 +449,7 @@ function SendBox({
   return (
     <form className="chat-window__send" onSubmit={send}>
       <textarea
-        ref={box}
+        ref={inputRef}
         aria-label={`Message ${profile}`}
         placeholder={`Message ${profile}…`}
         value={text}

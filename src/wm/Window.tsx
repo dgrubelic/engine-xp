@@ -48,10 +48,14 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   const App = app.component;
 
   // Bring keyboard focus along when the window becomes active (opened, restored, or the
-  // window above it closed), unless focus is already inside it.
+  // window above it closed), unless focus is already inside it or a dialog has it (#77).
+  // Apps that want focus on a part of themselves (a chat's message box) move it first: their
+  // effects run before this one.
   useEffect(() => {
     const el = ref.current;
-    if (active && !win.minimized && el && !el.contains(document.activeElement)) el.focus();
+    if (!active || win.minimized || !el || el.contains(document.activeElement)) return;
+    if (document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return;
+    el.focus();
   }, [active, win.minimized]);
 
   function startDrag(e: PointerEvent<HTMLElement>, edge: Edge | null) {
