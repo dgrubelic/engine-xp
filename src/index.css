@@ -1020,11 +1020,16 @@ body {
   color: #555;
 }
 
+/* Always one line (full text in the tooltip): a wrapping status bar changed height when a
+   row was selected, so the list grew under the pointer between mousedown and contextmenu. */
 .agent-window__status {
   flex: none;
   margin: 0;
   padding: 2px 4px;
+  overflow: hidden;
   color: #333;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   border-top: 1px solid #aca899;
 }
 

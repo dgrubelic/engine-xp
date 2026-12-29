@@ -146,6 +146,12 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const options = snapshot ? filterOptions(snapshot, profile) : [];
   const targets = snapshot ? newChatTargets(snapshot, profile) : [];
   const shown = groups.reduce((n, g) => n + g.chats.length, 0);
+  // One line in the status bar (CSS ellipsis); the tooltip carries the full text.
+  const statusText =
+    busy && snapshot
+      ? 'Refreshing…'
+      : (currentNote ??
+        `${shown} ${shown === 1 ? 'chat' : 'chats'} · double-click a chat to open it in its own window`);
   const filterId = `${windowId}-filter`;
 
   return (
@@ -309,11 +315,8 @@ export function AgentWindow({ windowId, params }: AppProps) {
         />
       )}
 
-      <p className="agent-window__status" role="status">
-        {busy && snapshot
-          ? 'Refreshing…'
-          : (currentNote ??
-            `${shown} ${shown === 1 ? 'chat' : 'chats'} · double-click a chat to open it in its own window`)}
+      <p className="agent-window__status" role="status" title={statusText}>
+        {statusText}
       </p>
     </div>
   );

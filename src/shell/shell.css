@@ -29,6 +29,11 @@ button.xp-plain:not(:disabled):active,
 button.xp-plain:focus {
   background: var(--btn-bg, none);
   box-shadow: var(--btn-shadow, none);
+}
+
+/* Only :focus removes XP.css's dotted outline. Keep it off the hover/active rule: at
+   (0,3,1) it would out-rank :focus-visible below and hide the ring under the pointer. */
+button.xp-plain:focus {
   outline: none;
 }
 

@@ -259,6 +259,8 @@ describe('agent window', () => {
     const status = within(win).getByRole('status');
     fireEvent.focus(telegram);
     expect(status.textContent).toMatch(/^Not checked: Hermes may not resume telegram chats/);
+    // One line, cut with an ellipsis (#48): the full note is the tooltip.
+    expect(status.getAttribute('title')).toBe(status.textContent);
     fireEvent.focus(acp);
     expect(status.textContent).toBe('5 chats · double-click a chat to open it in its own window');
   });
