@@ -631,7 +631,10 @@ async fn own_folder_pick(
 ) -> Result<Option<PathBuf>, HermesError> {
     let own = own.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_title("Choose your icon folder");
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose your folder of XP icons and wallpapers");
         if let Some(current) = own.get() {
             dialog = dialog.set_directory(current);
         }
@@ -651,7 +654,7 @@ async fn own_folder_pick(
     })?
 }
 
-/// Reset: forget the folder, back to Engine XP's own icons.
+/// Reset: forget the folder and the Browse... picture, back to Engine XP's own look.
 #[tauri::command]
 fn own_folder_reset(own: State<'_, Arc<OwnFolder>>) -> Result<(), HermesError> {
     own.clear()
@@ -693,11 +696,99 @@ async fn own_folder_read(
         })
 }
 
+/// The wallpapers lying directly in `dir` of the chosen folder (#69): `dir` is the wallpapers
+/// folder from the collection root, or "" for a pick of that folder; anything else lists nothing.
+#[tauri::command]
+async fn own_folder_list(
+    own: State<'_, Arc<OwnFolder>>,
+    dir: String,
+) -> Result<Vec<own_folder::Found>, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || own.list(&dir))
+        .await
+        .map_err(|e| HermesError::File {
+            command: "read own folder".into(),
+            message: e.to_string(),
+        })
+}
+
+/// The Browse... picture's file name (Display Properties, #69), or null.
+#[tauri::command]
+fn wallpaper_picture(own: State<'_, Arc<OwnFolder>>) -> Option<String> {
+    own.picture()
+}
+
+/// Only ever on the user's click (Display Properties > Browse...): the Mac file picker for one
+/// picture, opened here, not by the web view. The chosen path is only kept as pending (nothing
+/// saved until OK/Apply, `wallpaper_picture_commit`); returns its file name, or null on Cancel
+/// (nothing changes).
+#[tauri::command]
+async fn wallpaper_browse(
+    app: AppHandle,
+    own: State<'_, Arc<OwnFolder>>,
+) -> Result<Option<String>, HermesError> {
+    let own = own.inner().clone();
+    let failed = |message: String| HermesError::File {
+        command: "choose picture".into(),
+        message,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Browse")
+            .add_filter("Background Files", &own_folder::PICTURE_TYPES)
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| failed(e.to_string()))?;
+        own.browse_picture(&path).map(Some)
+    })
+    .await
+    .map_err(|e| failed(e.to_string()))?
+}
+
+/// OK/Apply on the pending Browse... picture: now its path is saved. Returns its file name.
+#[tauri::command]
+async fn wallpaper_picture_commit(own: State<'_, Arc<OwnFolder>>) -> Result<String, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || own.commit_picture())
+        .await
+        .map_err(|e| HermesError::File {
+            command: "choose picture".into(),
+            message: e.to_string(),
+        })?
+}
+
+/// The bytes of the saved Browse... picture (or, `pending`, the one waiting for OK), as a raw
+/// IPC response.
+#[tauri::command]
+async fn wallpaper_picture_read(
+    own: State<'_, Arc<OwnFolder>>,
+    pending: Option<bool>,
+) -> Result<Response, HermesError> {
+    let own = own.inner().clone();
+    let pending = pending.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || own.read_picture(pending))
+        .await
+        .map_err(|e| HermesError::File {
+            command: "read picture".into(),
+            message: e.to_string(),
+        })?
+        .map(Response::new)
+        .map_err(|problem| HermesError::File {
+            command: "read picture".into(),
+            message: own_folder::problem_text(&problem),
+        })
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // macOS notifications for Clippy (#31); the UI asks for permission first.
         .plugin(tauri_plugin_notification::init())
-        // Folder picker for New Project (#61) and the own icon folder (#68), used from Rust only.
+        // Folder picker for New Project (#61) and the own folder (#68), file picker for Display
+        // Properties' Browse... (#69); used from Rust only, so no capability.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("connections.json");
@@ -746,7 +837,12 @@ fn main() {
             own_folder_pick,
             own_folder_reset,
             own_folder_probe,
-            own_folder_read
+            own_folder_read,
+            own_folder_list,
+            wallpaper_picture,
+            wallpaper_browse,
+            wallpaper_picture_commit,
+            wallpaper_picture_read
         ])
         .build(tauri::generate_context!())
         .expect("error while building Engine XP");

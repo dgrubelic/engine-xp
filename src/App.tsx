@@ -5,6 +5,7 @@ import { Boot } from './shell/Boot';
 import { Desktop } from './shell/Desktop';
 import { Goodbye } from './shell/Goodbye';
 import { initialShell, shellReducer } from './shell/shellStore';
+import { wallpaper } from './shell/wallpaper';
 import { Welcome } from './shell/Welcome';
 
 /** Boot, welcome, desktop and goodbye screens. The desktop puts its saved windows back (#82). */
@@ -23,6 +24,8 @@ export function App() {
   useEffect(() => {
     void ownIcons.load();
   }, []);
+  // Desktop background (#69): follows the own folder's wallpapers.
+  useEffect(() => wallpaper.start(), []);
   const icons = useSyncExternalStore(ownIcons.subscribe, ownIcons.getState);
 
   return (

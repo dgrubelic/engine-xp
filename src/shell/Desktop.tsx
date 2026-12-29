@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { ClippyAgent } from '../apps/clippy/ClippyAgent';
 import { NewProjectProvider } from '../apps/newProject/NewProjectProvider';
 import { apps } from '../apps/registry';
@@ -8,6 +8,7 @@ import { WindowManager } from '../wm/WindowManager';
 import { DesktopIcons } from './DesktopIcons';
 import { StartMenu } from './StartMenu';
 import { Taskbar } from './Taskbar';
+import { backgroundOf, wallpaper } from './wallpaper';
 
 interface Props {
   startOpen: boolean;
@@ -24,9 +25,16 @@ interface Props {
  */
 export function Desktop({ startOpen, onToggleStart, onCloseStart, onLogOff, onTurnOff }: Props) {
   const startButtonRef = useRef<HTMLButtonElement>(null);
+  // The background chosen in Display Properties (#69).
+  const paper = useSyncExternalStore(wallpaper.subscribe, wallpaper.getState);
+  const background = backgroundOf(paper.shown, paper.position);
 
   return (
-    <div className="desktop-screen">
+    <div
+      className={background.ours ? 'desktop-screen wallpaper-ours' : 'desktop-screen'}
+      data-position={paper.position}
+      style={background.style}
+    >
       <ErrorDialogProvider>
         <ProjectsProvider>
           <NewProjectProvider>

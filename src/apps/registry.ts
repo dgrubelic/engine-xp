@@ -8,6 +8,8 @@ import { Chats } from './chats/Chats';
 import { CLIPPY_APP } from './clippy/ClippyAgent';
 import { ClippyWindow } from './clippy/ClippyWindow';
 import { CONTROL_PANEL_APP, ControlPanel } from './controlPanel/ControlPanel';
+import { DisplayProperties } from './displayProperties/DisplayProperties';
+import { DISPLAY_PROPERTIES_APP } from './displayProperties/displayPropertiesApp';
 import { MY_COMPUTER_APP, MyComputer } from './MyComputer';
 import { Notepad } from './Notepad';
 import { ProjectFolder } from './ProjectFolder';
@@ -107,6 +109,19 @@ export const apps: readonly AppDefinition[] = [
     minSize: { width: 520, height: 340 },
     singleInstance: true,
     launcher: false,
+  },
+  {
+    // Desktop right-click > Properties and Control Panel's "Change the desktop background"
+    // (#69): XP's Display Properties, Desktop tab. A dialog-sized window.
+    id: DISPLAY_PROPERTIES_APP,
+    name: 'Display Properties',
+    icon: 'desktop',
+    component: DisplayProperties,
+    defaultSize: { width: 404, height: 452 },
+    minSize: { width: 380, height: 420 },
+    singleInstance: true,
+    launcher: false,
+    allPrograms: false,
   },
   {
     // Opened from a desktop folder or the Start menu: one window per folder (`key`).

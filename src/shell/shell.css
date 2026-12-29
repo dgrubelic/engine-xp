@@ -318,9 +318,25 @@ button.xp-plain:focus-visible {
 .desktop-screen {
   position: absolute;
   inset: 0;
-  /* Default wallpaper (#97, credited in About, README and NOTICE) over XP's own plain desktop
-     blue, which shows while the picture loads. */
+}
+
+/* Default wallpaper (#97, credited in About, README and NOTICE) over XP's own plain desktop
+   blue, which shows while the picture loads. Also Display Properties' preview of it (#69).
+   Stretch keeps the photo's proportions (cover); Center and Tile draw it at its own size
+   (2560 x 1600 px, times the preview's scale). Any other background is an inline style
+   (`src/shell/wallpaper.ts`). */
+.wallpaper-ours {
   background: #004e98 url('./wallpaper.jpg') center / cover no-repeat;
+}
+
+.wallpaper-ours[data-position='center'] {
+  background-size: calc(var(--wallpaper-scale, 1) * 2560px) auto;
+}
+
+.wallpaper-ours[data-position='tile'] {
+  background-position: 0 0;
+  background-repeat: repeat;
+  background-size: calc(var(--wallpaper-scale, 1) * 2560px) auto;
 }
 
 .desktop-area {

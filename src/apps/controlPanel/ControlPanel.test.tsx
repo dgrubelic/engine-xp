@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { HermesError, type HermesFailure } from '../../hermes/bridge';
-import type { ownFolder } from '../../hermes/ownFolder';
+import type { OwnFileFound, ownFolder, ownWallpapers } from '../../hermes/ownFolder';
+import { createWallpaper } from '../../shell/wallpaper';
 import { iconUrl, setIconOverride } from '../../icons';
 import { createOwnIcons, OWN_SLOTS, type OwnIcons } from '../../icons/ownIcons';
 import { bmpFrame, icoFile, solidPng, testRasterize } from '../../icons/testImages';
@@ -14,6 +15,18 @@ import type { AppDefinition, AppProps } from '../types';
 import { CONTROL_PANEL_APP, ControlPanel } from './ControlPanel';
 
 const FOLDER_ICO = 'Icons/Windows XP/ico/shell32.dll/ICON4_1.ico';
+const DESKTOP = 'Wallpapers/Windows XP/Desktop';
+
+/** No wallpapers anywhere (the Rust side of #69, faked). */
+function noWallpapers(files: OwnFileFound[] = []): typeof ownWallpapers {
+  return {
+    list: vi.fn(() => Promise.resolve(files)),
+    picture: vi.fn(() => Promise.resolve(null)),
+    browse: vi.fn(() => Promise.resolve(null)),
+    commitPicture: vi.fn(() => Promise.reject(new Error('none'))),
+    readPicture: vi.fn(() => Promise.reject(new Error('none'))),
+  };
+}
 const ours16 = iconUrl('folder', 16);
 
 afterEach(() => {
@@ -46,9 +59,14 @@ function Open() {
   return null;
 }
 
-function renderPanel(store: OwnIcons) {
+function renderPanel(
+  store: OwnIcons,
+  paper = createWallpaper({ icons: store, wallpapers: noWallpapers() }),
+) {
   const app = findApp(CONTROL_PANEL_APP) as AppDefinition;
-  const apps = [{ ...app, component: (p: AppProps) => <ControlPanel {...p} store={store} /> }];
+  const apps = [
+    { ...app, component: (p: AppProps) => <ControlPanel {...p} store={store} paper={paper} /> },
+  ];
   render(
     <ErrorDialogProvider>
       <WindowManager apps={apps}>
@@ -79,7 +97,7 @@ describe('Control Panel', () => {
     fireEvent.click(within(win).getByRole('button', { name: 'Appearance and Themes' }));
     // The address shows the place name only, as XP does.
     expect(address().value).toBe('Appearance and Themes');
-    const icons = within(win).getByRole('region', { name: 'Icons' });
+    const icons = within(win).getByRole('region', { name: 'Icons and desktop background' });
     // One name per action, in the task pane and on the page alike.
     expect(within(win).getAllByRole('button', { name: 'Choose folder…' })).toHaveLength(2);
     expect(within(win).getAllByRole('button', { name: 'Reset' })).toHaveLength(2);
@@ -87,7 +105,9 @@ describe('Control Panel', () => {
     expect(within(icons).getByText('None chosen: Engine XP’s own icons.')).toBeTruthy();
     expect(within(icons).getByRole('button', { name: 'Reset' })).toHaveProperty('disabled', true);
     const slots = within(icons).getAllByRole('listitem');
-    expect(slots).toHaveLength(OWN_SLOTS.length);
+    // The desktop background row first (#69), then every icon slot.
+    expect(slots).toHaveLength(OWN_SLOTS.length + 1);
+    expect(slots[0]!.querySelector('.cpanel__slot-name')?.textContent).toBe('wallpaper');
     // Only slots the app draws today, #64's toolbar and task pane slots included.
     const names = slots.map((li) => li.querySelector('.cpanel__slot-name')?.textContent);
     expect(names).toContain('log-off');
@@ -105,7 +125,7 @@ describe('Control Panel', () => {
     const files = fakeFiles();
     const win = renderPanel(createOwnIcons(files, testRasterize));
     fireEvent.click(within(win).getByRole('button', { name: 'Appearance and Themes' }));
-    const icons = within(win).getByRole('region', { name: 'Icons' });
+    const icons = within(win).getByRole('region', { name: 'Icons and desktop background' });
 
     await act(async () => {
       fireEvent.click(within(icons).getByRole('button', { name: 'Choose folder…' }));
@@ -156,5 +176,61 @@ describe('Control Panel', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('denied');
     expect(iconUrl('folder', 16)).toBe(ours16);
+  });
+
+  it('Back then Forward, like XP; the Address drops typed text on navigation', () => {
+    const win = renderPanel(createOwnIcons(fakeFiles(), testRasterize));
+    const button = (name: string) => within(win).getByRole('button', { name });
+    const address = () => within(win).getByRole<HTMLInputElement>('combobox', { name: 'Address' });
+    expect(button('Forward')).toHaveProperty('disabled', true);
+    fireEvent.change(address(), { target: { value: 'Appearance and Themes' } });
+    fireEvent.keyDown(address(), { key: 'Enter' });
+    expect(address().value).toBe('Appearance and Themes');
+    fireEvent.click(button('Back'));
+    expect(address().value).toBe('Control Panel');
+    expect(button('Forward')).toHaveProperty('disabled', false);
+    fireEvent.click(button('Forward'));
+    expect(within(win).getByRole('heading', { name: 'Appearance and Themes' })).toBeTruthy();
+    expect(button('Forward')).toHaveProperty('disabled', true);
+    expect(button('Back')).toHaveProperty('disabled', false);
+  });
+
+  it('the preview lists the folder wallpapers; the font line says which font is in use', async () => {
+    const files = fakeFiles();
+    files.probe = vi.fn((names: string[]) =>
+      Promise.resolve(
+        names
+          .filter((n) => n === FOLDER_ICO || n === `${DESKTOP}/Bliss.bmp`)
+          .map((name) => ({ name, problem: null })),
+      ),
+    );
+    const store = createOwnIcons(files, testRasterize);
+    const walls = noWallpapers([
+      { name: `${DESKTOP}/Azul.jpg`, problem: null },
+      { name: `${DESKTOP}/Bliss.bmp`, problem: null },
+      { name: `${DESKTOP}/Huge.bmp`, problem: 'too_big' },
+    ]);
+    const paper = createWallpaper({
+      icons: store,
+      wallpapers: walls,
+      decode: () => Promise.resolve(null),
+    });
+    const stop = paper.start();
+    const win = renderPanel(store, paper);
+    fireEvent.click(within(win).getByRole('button', { name: 'Appearance and Themes' }));
+    const icons = within(win).getByRole('region', { name: 'Icons and desktop background' });
+    const row = () => icons.querySelector('[data-slot="wallpaper"]') as HTMLElement;
+    expect(row().textContent).toContain('Using ours');
+    await act(async () => {
+      fireEvent.click(within(icons).getByRole('button', { name: 'Choose folder…' }));
+      await vi.waitFor(() => expect(walls.list).toHaveBeenCalledWith(DESKTOP));
+    });
+    await vi.waitFor(() => expect(row().dataset.found).toBe('yes'));
+    expect(row().textContent).toContain('Found: Bliss.bmp and 1 more');
+    expect(row().textContent).toContain('Huge.bmp is too big');
+    const font = within(win).getByRole('region', { name: 'Font' });
+    // jsdom can't measure text: the line says what the rule does.
+    expect(font.textContent).toContain('Tahoma if this Mac has it, else Verdana');
+    stop();
   });
 });

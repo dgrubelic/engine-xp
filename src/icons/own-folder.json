@@ -1,5 +1,5 @@
 {
-  "$comment": "Own folder (#68): what Engine XP reads from a copy of github.com/bartekl1/windows-ui-assets (checked at commit 21970f4, listing in src/icons/fixtures/). Per kind: its folder in the collection and its slots, each with its file as a path from the collection ROOT (null = the collection has no fitting XP file). The user may pick the collection root or a kind's folder (then the kind's folder part is taken off the path). File names only; no such file is in this repo. Icon slots also take <slot>.png|.ico and <slot>-16|-24|-32.png|.ico in the picked folder. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name. #69 adds wallpapers here.",
+  "$comment": "Own folder (#68): what Engine XP reads from a copy of github.com/bartekl1/windows-ui-assets (checked at commit 21970f4, listing in src/icons/fixtures/). Per kind: its folder in the collection and its slots, each with its file as a path from the collection ROOT (null = the collection has no fitting XP file). The user may pick the collection root or a kind's folder (then the kind's folder part is taken off the path). File names only; no such file is in this repo. Icon slots also take <slot>.png|.ico and <slot>-16|-24|-32.png|.ico in the picked folder. Read by the UI (src/icons/collection.ts) and by Rust (src-tauri/bridge/src/own_folder.rs), which reads no other name. A kind with \"list\" (wallpapers, #69) also takes any file of those types lying directly in its folder (Display Properties lists them); its slot \"bliss\" is the one preselected.",
   "kinds": {
     "icons": {
       "folder": "Icons/Windows XP",
@@ -36,6 +36,13 @@
         "power": "Icons/Windows XP/ico/shell32.dll/ICON28_1.ico",
         "user-picture": null,
         "clippy-figure": null
+      }
+    },
+    "wallpapers": {
+      "folder": "Wallpapers/Windows XP/Desktop",
+      "list": ["bmp", "jpg", "jpeg"],
+      "slots": {
+        "bliss": "Wallpapers/Windows XP/Desktop/Bliss.bmp"
       }
     }
   }

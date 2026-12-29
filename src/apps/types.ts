@@ -36,4 +36,6 @@ export interface AppDefinition {
   /** `false` = no desktop icon or Start menu entry; another app opens it (e.g. an agent
    * window from Chats). */
   launcher?: boolean;
+  /** `false` = never in Start ▸ All Programs (a settings dialog, e.g. Display Properties). */
+  allPrograms?: boolean;
 }

@@ -1,14 +1,19 @@
 import { useState, useSyncExternalStore } from 'react';
+import { useWindowManager } from '../../wm/context';
 import { useShowError } from '../../hermes/errorContext';
 import { NoticeError } from '../../hermes/errorText';
 import { iconUrl } from '../../icons';
 import { ownIcons as appOwnIcons, type OwnIcons } from '../../icons/ownIcons';
 import { AddressBar } from '../explorer/AddressBar';
 import { Explorer, SizeGrip, TaskBox } from '../explorer/Explorer';
-import { notFoundText } from '../explorer/navigation';
+import { emptyHistory, notFoundText, step, visit, type History } from '../explorer/navigation';
 import { OtherPlaces } from '../explorer/OtherPlaces';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import type { AppProps } from '../types';
+import { shellFont } from '../../shell/shellFont';
+import { wallpaper as appWallpaper, type Wallpaper } from '../../shell/wallpaper';
+import { DISPLAY_PROPERTIES_APP } from '../displayProperties/displayPropertiesApp';
+import { FontSetting } from './FontSetting';
 import { IconsSetting } from './IconsSetting';
 import './controlPanel.css';
 
@@ -25,12 +30,31 @@ const TITLES: Record<Page, string> = {
 
 /**
  * Control Panel (#68): XP's Category View with its task pane. One category so far,
- * Appearance and Themes, holding the Icons setting (own icon folder); wallpaper and fonts join
- * it in #69. `store` is for tests; the app uses the one shared own-icons store.
+ * Appearance and Themes, holding the own folder setting (icons and, since #69, the desktop
+ * background) and the Font line. `store`/`paper` are for tests; the app uses the shared stores.
  */
-export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { store?: OwnIcons }) {
-  const [page, setPage] = useState<Page>('home');
+export function ControlPanel({
+  windowId,
+  store = appOwnIcons,
+  paper = appWallpaper,
+}: AppProps & { store?: OwnIcons; paper?: Wallpaper }) {
+  // Back/Forward like XP's Explorer (#69 carry-over from #68: Forward after Back).
+  const [nav, setNav] = useState<{ page: Page; history: History<Page> }>({
+    page: 'home',
+    history: emptyHistory(),
+  });
+  const page = nav.page;
+  const setPage = (to: Page) =>
+    setNav((n) => (n.page === to ? n : { page: to, history: visit(n.history, n.page) }));
+  const stepBy = (steps: number) =>
+    setNav((n) => {
+      const to = step(n.history, n.page, steps);
+      return to ? { page: to.place, history: to.history } : n;
+    });
   const state = useSyncExternalStore(store.subscribe, store.getState);
+  const paperState = useSyncExternalStore(paper.subscribe, paper.getState);
+  const [font] = useState(() => shellFont());
+  const { openApp } = useWindowManager();
   const showError = useShowError();
 
   async function run(action: () => Promise<void>) {
@@ -40,8 +64,20 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
       showError(e, { title: 'Control Panel' });
     }
   }
-  const pick = () => void run(store.pick);
-  const reset = () => void run(store.reset);
+  // A newly chosen folder shows its Bliss (the founder's "Bliss preselected"); Reset is back to
+  // our own look, wallpaper included.
+  const pick = () =>
+    void run(async () => {
+      const before = store.getState();
+      await store.pick();
+      if (store.getState() !== before) await paper.forget();
+    });
+  const reset = () =>
+    void run(async () => {
+      await store.reset();
+      await paper.forget({ reset: true });
+    });
+  const changeBackground = () => openApp(DISPLAY_PROPERTIES_APP);
   const refresh = () => void run(store.refresh);
   function goTo(typed: string) {
     const target = PAGES.find((p) => TITLES[p].toLowerCase() === typed.trim().toLowerCase());
@@ -61,10 +97,16 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
               label="Back"
               showLabel
               tooltip="Back"
-              disabled={page === 'home'}
-              onClick={() => setPage('home')}
+              disabled={nav.history.back.length === 0}
+              onClick={() => stepBy(-1)}
             />
-            <ToolbarButton icon="nav-forward" label="Forward" tooltip="Forward" disabled />
+            <ToolbarButton
+              icon="nav-forward"
+              label="Forward"
+              tooltip="Forward"
+              disabled={nav.history.forward.length === 0}
+              onClick={() => stepBy(1)}
+            />
             <ToolbarButton
               icon="nav-up"
               label="Up"
@@ -76,6 +118,7 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
         }
         address={
           <AddressBar
+            key={page}
             icon="control-panel"
             text={TITLES[page]}
             entries={PAGES.map((p, depth) => ({
@@ -105,7 +148,14 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
               )}
             </TaskBox>
             {page === 'appearance' && (
-              <TaskBox title="Icon tasks">
+              <TaskBox title="Appearance tasks">
+                <button
+                  type="button"
+                  className="xp-plain explorer__task"
+                  onClick={changeBackground}
+                >
+                  Change the desktop background
+                </button>
                 <button
                   type="button"
                   className="xp-plain explorer__task"
@@ -163,7 +213,15 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
         ) : (
           <div className="cpanel">
             <h2 className="cpanel__title">{TITLES.appearance}</h2>
-            <IconsSetting id={`${windowId}-icons`} state={state} onPick={pick} onReset={reset} />
+            <IconsSetting
+              id={`${windowId}-icons`}
+              state={state}
+              wallpaper={paperState}
+              onPick={pick}
+              onReset={reset}
+              onChangeBackground={changeBackground}
+            />
+            <FontSetting id={`${windowId}-font`} font={font} />
           </div>
         )}
       </Explorer>

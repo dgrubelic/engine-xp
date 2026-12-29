@@ -17,7 +17,9 @@ body {
   display: none;
 }
 
-/* The one UI font stack (#69 puts the user's own Tahoma first). */
+/* The one UI font stack. Tahoma = the Mac's own (macOS ships it; no font file of ours, #69);
+   a Mac without it gets our substitutes. Control Panel shows which one is in use
+   (`src/shell/shellFont.ts` keeps the same order). */
 :root {
   --shell-font: Tahoma, 'Segoe UI', Verdana, sans-serif;
   --title-font: 'Trebuchet MS', var(--shell-font);

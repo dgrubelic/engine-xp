@@ -6,12 +6,15 @@ import {
   type OwnIconsState,
   type SlotInfo,
 } from '../../icons/ownIcons';
+import { labelOf, type WallpaperState } from '../../shell/wallpaper';
 
 interface Props {
   id: string;
   state: OwnIconsState;
+  wallpaper: WallpaperState;
   onPick: () => void;
   onReset: () => void;
+  onChangeBackground: () => void;
 }
 
 const PROBLEM_TEXT: Record<SlotInfo['problems'][number]['problem'], string> = {
@@ -48,11 +51,34 @@ function looksFor(slot: string): string {
   return mapped ? `${short(mapped)} or ${slot}.png` : `${slot}.png`;
 }
 
+/** The wallpaper row's text: what the folder gave (Bliss first), or why ours is used. */
+function wallpaperText(w: WallpaperState): { found: boolean; text: string; title: string } {
+  const f = w.folder;
+  if (f.status !== 'ready') {
+    const title =
+      f.status === 'out_of_reach'
+        ? 'This folder holds icons only; choose the whole collection for its wallpapers'
+        : 'Looks for Wallpapers/Windows XP/Desktop in the folder';
+    return { found: false, text: 'Using ours', title };
+  }
+  const usable = f.files.filter((x) => x.problem === null).map((x) => short(x.name));
+  if (usable.length === 0) {
+    return { found: false, text: 'Using ours', title: 'No .bmp or .jpg wallpapers found' };
+  }
+  const first = f.bliss ?? usable[0]!;
+  const more = usable.length - 1;
+  return {
+    found: true,
+    text: `Found: ${first}${more > 0 ? ` and ${more} more` : ''}`,
+    title: usable.map(labelOf).join('\n'),
+  };
+}
+
 /**
  * The Icons setting (#68): the chosen folder, Choose / Reset, and a preview of every slot as
  * it is drawn right now (through the one lookup), with where each came from.
  */
-export function IconsSetting({ id, state, onPick, onReset }: Props) {
+export function IconsSetting({ id, state, wallpaper, onPick, onReset, onChangeBackground }: Props) {
   const busy = state.status === 'loading';
   const slots = state.status === 'ready' ? state.slots : null;
   const bySlot = new Map(slots?.map((s) => [s.slot, s]));
@@ -60,14 +86,16 @@ export function IconsSetting({ id, state, onPick, onReset }: Props) {
   return (
     <section className="cpanel__section" aria-labelledby={`${id}-title`}>
       <h3 className="cpanel__section-title" id={`${id}-title`}>
-        Icons
+        Icons and desktop background
       </h3>
       <p>
         Show XP&rsquo;s own icons from a folder of XP icon files (<code>.ico</code> or{' '}
         <code>.png</code>) on your Mac. Engine XP looks for the XP file names in its icon mapping
         (point at a slot below to see which), or files named after the slots below, like{' '}
         <code>folder.png</code> or <code>folder-16.png</code>. It reads only those names, never
-        changes the folder, and keeps only its path. Anything missing uses our icon.
+        changes the folder, and keeps only its path. Anything missing uses our icon. The same
+        folder&rsquo;s <code>Wallpapers/Windows XP/Desktop</code> pictures (<code>.bmp</code>,{' '}
+        <code>.jpg</code>) are offered in Display Properties; Bliss is shown when it is there.
       </p>
       <p className="cpanel__folder">
         <span className="cpanel__label">Folder:</span>{' '}
@@ -97,6 +125,7 @@ export function IconsSetting({ id, state, onPick, onReset }: Props) {
         Preview {busy && <span className="cpanel__busy">(reading the folder…)</span>}
       </h4>
       <ul className="cpanel__slots" aria-labelledby={`${id}-preview`}>
+        <WallpaperRow wallpaper={wallpaper} onChange={onChangeBackground} />
         {OWN_SLOTS.map((slot) => {
           const info = bySlot.get(slot);
           const used = info ? usedText(info) : null;
@@ -126,5 +155,39 @@ export function IconsSetting({ id, state, onPick, onReset }: Props) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** The preview's desktop background row (#69): found / using ours, and the way to change it. */
+function WallpaperRow({
+  wallpaper,
+  onChange,
+}: {
+  wallpaper: WallpaperState;
+  onChange: () => void;
+}) {
+  const { found, text, title } = wallpaperText(wallpaper);
+  const problems = wallpaper.folder.status === 'ready' ? wallpaper.folder.files : [];
+  return (
+    <li className="cpanel__slot" data-found={found ? 'yes' : 'no'} data-slot="wallpaper">
+      <span className="cpanel__slot-icons">
+        <img src={iconUrl('desktop', 32)} alt="" width={32} height={32} />
+        <img src={iconUrl('desktop', 16)} alt="" width={16} height={16} />
+      </span>
+      <span className="cpanel__slot-name">wallpaper</span>
+      <span className="cpanel__slot-state">
+        <span title={title}>{text}</span>
+        {problems
+          .filter((p) => p.problem !== null)
+          .map((p) => (
+            <span key={p.name} className="cpanel__problem" title={p.name}>
+              {short(p.name)} {PROBLEM_TEXT[p.problem!]}
+            </span>
+          ))}
+        <button type="button" className="xp-plain cpanel__link" onClick={onChange}>
+          Change the desktop background
+        </button>
+      </span>
+    </li>
   );
 }

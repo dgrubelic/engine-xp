@@ -10,6 +10,7 @@ import { hermes, THIS_MAC } from '../hermes/bridge';
 import { useShowError } from '../hermes/errorContext';
 import { useProjects } from '../hermes/projectsContext';
 import { iconUrl, type IconName } from '../icons';
+import { DISPLAY_PROPERTIES_APP } from '../apps/displayProperties/displayPropertiesApp';
 import { useWindowManager } from '../wm/context';
 import { ContextMenu } from './ContextMenu';
 import { byName, desktopMenuItems, newMenuItems, type NewAgents } from './desktopMenu';
@@ -206,6 +207,10 @@ export function DesktopIcons() {
             },
             // #61 has two desktop entries (founder: "multiple ways"): this one and New ▸ Project.
             newProject: openNewProject,
+            properties: () => {
+              close();
+              openApp(DISPLAY_PROPERTIES_APP);
+            },
             newItems: newMenuItems({
               agents,
               project: openNewProject,

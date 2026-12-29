@@ -167,10 +167,16 @@ describe('desktop right-click (#66)', () => {
     const { container } = renderDesktop();
     fireEvent.contextMenu(area(container));
     const menu = screen.getByRole('menu', { name: 'Desktop' });
-    expect(names(menu)).toEqual(['Arrange Icons By', 'Refresh', 'New', 'New Project...']);
+    expect(names(menu)).toEqual([
+      'Arrange Icons By',
+      'Refresh',
+      'New',
+      'New Project...',
+      'Properties',
+    ]);
     expect(document.activeElement).toBe(menu);
     expect(menu.classList.contains('desktop-menu--key')).toBe(false);
-    expect(within(menu).getAllByRole('separator')).toHaveLength(1);
+    expect(within(menu).getAllByRole('separator')).toHaveLength(2);
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'New' }), { detail: 1 });
     const newMenu = await screen.findByRole('menu', { name: 'New' });

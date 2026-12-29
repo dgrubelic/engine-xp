@@ -49,6 +49,11 @@
   max-width: 720px;
 }
 
+/* Room above each later section (Font), so its heading is not read as one more slot. */
+.cpanel__section + .cpanel__section {
+  margin-top: 18px;
+}
+
 .cpanel__section-title {
   margin: 0 0 6px;
   font-size: 12px;
@@ -141,4 +146,16 @@
 
 .cpanel__problem {
   color: #a00;
+}
+
+/* An XP task-pane style text link inside the preview (#69). */
+.cpanel__link {
+  align-self: flex-start;
+  padding: 0;
+  color: #0c32a6;
+  text-align: left;
+}
+
+.cpanel__link:hover {
+  text-decoration: underline;
 }

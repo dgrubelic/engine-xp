@@ -41,11 +41,13 @@ export interface DesktopMenuActions {
   newItems: ContextMenuItem[];
   /** The direct "New Project..." entry (#61); left out when null (no New Project provider). */
   newProject?: (() => void) | null;
+  /** Display Properties (#69); left out when null. */
+  properties?: (() => void) | null;
 }
 
 /**
- * XP desktop right-click: Arrange Icons By ▸, Refresh, —, New ▸, New Project... (Properties:
- * later.)
+ * XP desktop right-click: Arrange Icons By ▸, Refresh, —, New ▸, New Project..., —,
+ * Properties (#69, XP's last entry).
  */
 export function desktopMenuItems(a: DesktopMenuActions): ContextMenuItem[] {
   return [
@@ -57,6 +59,9 @@ export function desktopMenuItems(a: DesktopMenuActions): ContextMenuItem[] {
     { label: 'Refresh', onSelect: a.refresh },
     { label: 'New', separatorBefore: true, onSelect: noop, submenu: a.newItems },
     ...(a.newProject ? [{ label: 'New Project...', onSelect: a.newProject }] : []),
+    ...(a.properties
+      ? [{ label: 'Properties', separatorBefore: true, onSelect: a.properties }]
+      : []),
   ];
 }
 
