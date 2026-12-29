@@ -10,11 +10,14 @@ export const OTHER_BOARD_MS = 60_000;
 /** How often `boards list` is read: 60 s after its last answer (#128). */
 export const BOARDS_LIST_MS = 60_000;
 
-/** What the list says about its status source (help line). */
-export const BOARD_SOURCE_TEXT =
-  'Status reads every Hermes board (hermes kanban list): the current board every 10 s, the ' +
-  'other boards every 60 s, so a task on another board can show up to about a minute late. ' +
-  'Wingy shares the same read.';
+/** What the list's status bar says about its status source: short, XP status bar style (#184). */
+export const BOARD_SOURCE_TEXT = 'Status from Hermes boards';
+
+/** The long form of the status source: tooltip and screen-reader description (#184). */
+export const BOARD_SOURCE_TIP =
+  'Agent status comes from your Hermes boards (hermes kanban list). The current board is read ' +
+  'every 10 seconds and other boards every minute, so a task on another board can show up to ' +
+  'a minute late. Wingy uses the same read.';
 
 /** One reader of the shared board: where its errors go, and whether it wants archived tasks. */
 interface Reader {

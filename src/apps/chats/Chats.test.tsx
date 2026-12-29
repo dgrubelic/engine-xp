@@ -438,11 +438,12 @@ describe('Chats status from the Hermes board', () => {
         .getAllByRole('button')
         .map((r) => r.textContent),
     ).toEqual(['default claude-sonnet-5', 'writer claude-sonnet-5']);
-    expect(
-      screen.getByText(
-        'Status reads every Hermes board (hermes kanban list): the current board every 10 s, the other boards every 60 s, so a task on another board can show up to about a minute late. Wingy shares the same read.',
-      ),
-    ).toBeTruthy();
+    // #184: short status bar text, the long form as XP tooltip and screen-reader description.
+    const source = screen.getByText('Status from Hermes boards');
+    const longForm =
+      'Agent status comes from your Hermes boards (hermes kanban list). The current board is read every 10 seconds and other boards every minute, so a task on another board can show up to a minute late. Wingy uses the same read.';
+    expect(source.getAttribute('data-tip')).toBe(longForm);
+    expect(source.getAttribute('aria-description')).toBe(longForm);
   });
 
   it('reads the board every 10 s while Chats is open and stops when it closes', async () => {

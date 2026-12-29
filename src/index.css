@@ -597,15 +597,17 @@ ul.tree-view,
   font-size: 11px;
 }
 
+/* The short source text fills spare room but never shrinks (#184 QA: WebKit
+   truncated it next to a long version line); the version pane truncates instead. */
 .chats .chats__statusbar .chats__source {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
   display: block;
   line-height: 16px;
 }
 
 .chats .chats__statusbar .chats__status-version {
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 45%;
   display: block;
   line-height: 16px;

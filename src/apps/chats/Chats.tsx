@@ -31,7 +31,7 @@ import {
   type ContactStatus,
   type NeedsYouItem,
 } from './contacts';
-import { BOARD_SOURCE_TEXT } from './useBoard';
+import { BOARD_SOURCE_TEXT, BOARD_SOURCE_TIP } from './useBoard';
 import { useNeedsYou } from './useNeedsYou';
 import { described } from '../../shell/described';
 
@@ -398,7 +398,7 @@ function ContactList({ windowId }: { windowId: string }) {
         </button>
       </section>
       <div className="chats__statusbar xp-statusbar">
-        <p className="chats__source" data-tip={BOARD_SOURCE_TEXT}>
+        <p className="chats__source" data-tip={BOARD_SOURCE_TIP} {...described(BOARD_SOURCE_TIP)}>
           {BOARD_SOURCE_TEXT}
         </p>
         {snapshot && (
