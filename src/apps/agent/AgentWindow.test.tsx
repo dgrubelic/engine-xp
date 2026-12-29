@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ProjectsSnapshot } from '../../hermes/projects';
+import { ProjectsProvider } from '../../hermes/ProjectsProvider';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
@@ -124,14 +125,21 @@ function OpenAgent() {
   return null;
 }
 
-async function renderAgent() {
+/** As on the desktop: one shared projects store above the windows. */
+function renderDesktop() {
   render(
     <ErrorDialogProvider>
-      <WindowManager apps={apps}>
-        <OpenAgent />
-      </WindowManager>
+      <ProjectsProvider>
+        <WindowManager apps={apps}>
+          <OpenAgent />
+        </WindowManager>
+      </ProjectsProvider>
     </ErrorDialogProvider>,
   );
+}
+
+async function renderAgent() {
+  renderDesktop();
   const win = screen.getAllByRole('region', { name: 'coder' })[0] as HTMLElement;
   await within(win).findByText('Fix the menu');
   return win;
@@ -280,15 +288,70 @@ describe('agent window', () => {
     expect(within(win).queryByRole('menu')).toBeNull();
   });
 
-  it('Pin and Rename run Hermes’s commands for the selected chat, then read again', async () => {
+  it('reads the desktop’s shared projects: no second load when the window opens', async () => {
+    const calls = fakeBridge({});
+    await renderAgent();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c.cmd === 'projects')).toHaveLength(1);
+  });
+
+  it('Pin/Unpin and Rename are in a chat’s right-click menu, not the toolbar', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    expect(within(win).queryByRole('button', { name: 'Pin' })).toBeNull();
+    expect(within(win).queryByRole('button', { name: 'Rename…' })).toBeNull();
+    fireEvent.contextMenu(row(win, 'Fix the menu'), { clientX: 40, clientY: 60 });
+    const menu = within(win).getByRole('menu', { name: 'Fix the menu' });
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map((m) => m.textContent)).toEqual(['Pin', 'Rename…']);
+    expect(document.activeElement).toBe(items[0]);
+    // Right-click selects the row, as in XP.
+    expect(row(win, 'Fix the menu').classList.contains('agent-window__chat--selected')).toBe(true);
+    // A pinned chat offers Unpin.
+    fireEvent.pointerDown(document.body);
+    fireEvent.contextMenu(row(win, 'Price list'), { clientX: 40, clientY: 80 });
+    expect(
+      within(within(win).getByRole('menu', { name: 'Price list' }))
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual(['Unpin', 'Rename…']);
+  });
+
+  it('the chat menu: Shift+F10 or the context-menu key opens it, Esc and outside click close it', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    const fix = row(win, 'Fix the menu');
+    fix.focus();
+    fireEvent.keyDown(fix, { key: 'F10', shiftKey: true });
+    const items = within(win).getAllByRole('menuitem');
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+    // Esc closes it and gives focus back to the chat.
+    fireEvent.keyDown(items[1] as HTMLElement, { key: 'Escape' });
+    expect(within(win).queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(fix);
+    // F10 alone does nothing; the context-menu key opens it.
+    fireEvent.keyDown(fix, { key: 'F10' });
+    expect(within(win).queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(fix, { key: 'ContextMenu' });
+    const menu = within(win).getByRole('menu', { name: 'Fix the menu' });
+    // A press inside keeps it, one outside closes it.
+    fireEvent.pointerDown(within(menu).getAllByRole('menuitem')[1] as HTMLElement);
+    expect(within(win).getByRole('menu')).toBeTruthy();
+    fireEvent.pointerDown(row(win, 'Price list'));
+    expect(within(win).queryByRole('menu')).toBeNull();
+  });
+
+  it('Pin and Rename run Hermes’s commands for the right-clicked chat, then read again', async () => {
     const calls = fakeBridge({});
     const win = await renderAgent();
-    expect(within(win).getByRole('button', { name: 'Pin' }).hasAttribute('disabled')).toBe(true);
-    fireEvent.click(row(win, 'Fix the menu'));
+    fireEvent.contextMenu(row(win, 'Fix the menu'), { clientX: 40, clientY: 60 });
     await act(async () => {
-      fireEvent.click(within(win).getByRole('button', { name: 'Pin' }));
+      fireEvent.click(within(win).getByRole('menuitem', { name: 'Pin' }));
       await Promise.resolve();
     });
+    expect(within(win).queryByRole('menu')).toBeNull();
     expect(calls.find((c) => c.cmd === 'session_pin')?.args).toEqual({
       connectionId: 'this-mac',
       profile: 'coder',
@@ -296,9 +359,8 @@ describe('agent window', () => {
       pinned: true,
     });
 
-    fireEvent.click(row(win, 'Price list'));
-    expect(within(win).getByRole('button', { name: 'Unpin' })).toBeTruthy();
-    fireEvent.click(within(win).getByRole('button', { name: 'Rename…' }));
+    fireEvent.contextMenu(row(win, 'Price list'), { clientX: 40, clientY: 80 });
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'Rename…' }));
     const input = within(win).getByLabelText('New title');
     fireEvent.change(input, { target: { value: '-Prices 2027' } });
     await act(async () => {
@@ -362,13 +424,7 @@ describe('agent window', () => {
         stderr: 'Error: profiles directory is not readable\n',
       },
     });
-    render(
-      <ErrorDialogProvider>
-        <WindowManager apps={apps}>
-          <OpenAgent />
-        </WindowManager>
-      </ErrorDialogProvider>,
-    );
+    renderDesktop();
     expect((await screen.findByRole('alertdialog')).textContent).toContain(
       'Error: profiles directory is not readable',
     );

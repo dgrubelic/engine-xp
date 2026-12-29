@@ -8,16 +8,12 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { acpAgent } from '../../hermes/acp';
-import { HermesError, THIS_MAC } from '../../hermes/bridge';
+import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
-import {
-  loadProjects,
-  pinChat,
-  renameChat,
-  type Chat,
-  type ProjectsSnapshot,
-} from '../../hermes/projects';
+import { pinChat, renameChat, type Chat } from '../../hermes/projects';
+import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
+import { ContextMenu } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { openChatWindow } from '../chat/openChatWindow';
 import type { AppProps } from '../types';
@@ -32,57 +28,43 @@ import {
   type ProjectFilter,
 } from './agentChats';
 
-type Loaded = { ok: true; snapshot: ProjectsSnapshot } | { ok: false; error: unknown };
-
-/** The #21 snapshot (every profile; this window shows one). */
-async function load(): Promise<Loaded> {
-  try {
-    return { ok: true, snapshot: await loadProjects(THIS_MAC) };
-  } catch (error) {
-    return { ok: false, error };
-  }
+/** Where a chat row's right-click menu opens, inside `.agent-window`. */
+interface RowMenu {
+  chat: Chat;
+  at: { x: number; y: number };
+  row: HTMLElement;
 }
 
 /**
  * One agent's window (#22, wireframe 04), opened from a Chats contact: its chats grouped by
- * Hermes project with a project filter, New chat, Pin and Rename. Never a chat pane: a chat
- * opens in its own window.
+ * Hermes project with a project filter and New chat; Pin and Rename sit in a chat's right-click
+ * menu (#42). Never a chat pane: a chat opens in its own window. The projects snapshot is the
+ * desktop's shared one (#28), which also reports Hermes's failures.
  */
 export function AgentWindow({ windowId, params }: AppProps) {
   const profile = params.profile ?? '';
   const showError = useShowError();
   const { openApp } = useWindowManager();
-  const [snapshot, setSnapshot] = useState<ProjectsSnapshot | null>(null);
-  const [busy, setBusy] = useState(true);
+  const { snapshot, status, refresh } = useProjects();
+  const busy = status === 'idle' || status === 'loading';
   const [filter, setFilter] = useState<ProjectFilter>(ALL);
   const [selected, setSelected] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const [renaming, setRenaming] = useState<Chat | null>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+  const closeRowMenu = useCallback(() => setRowMenu(null), []);
 
-  /** Shows a read of Hermes; failures and this profile's own error go to the dialog. */
-  const apply = useCallback(
-    (result: Loaded) => {
-      if (result.ok) {
-        setSnapshot(result.snapshot);
-        const mine = result.snapshot.errors.find((e) => e.profile === profile);
-        if (mine) showError(new HermesError(mine.error));
-      } else {
-        showError(result.error);
-      }
-      setBusy(false);
-    },
-    [profile, showError],
-  );
-
-  useEffect(() => {
-    let live = true;
-    void load().then((result) => {
-      if (live) apply(result);
-    });
-    return () => {
-      live = false;
-    };
-  }, [apply]);
+  /** Opens a chat's menu at a point on screen, or under its row (keyboard). */
+  function openRowMenu(chat: Chat, row: HTMLElement, point?: { x: number; y: number }) {
+    const box = windowRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const rect = row.getBoundingClientRect();
+    const x = (point?.x ?? rect.left + 24) - box.left;
+    const y = (point?.y ?? rect.bottom) - box.top;
+    setSelected(chat.id);
+    setRowMenu({ chat, at: { x, y }, row });
+  }
 
   const newRef = useRef<HTMLDivElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
@@ -112,11 +94,6 @@ export function AgentWindow({ windowId, params }: AppProps) {
     const at = items.indexOf(document.activeElement as HTMLElement);
     const step = e.key === 'ArrowDown' ? 1 : -1;
     items[(at + step + items.length) % items.length]?.focus();
-  }
-
-  async function reload() {
-    setBusy(true);
-    apply(await load());
   }
 
   /** An existing chat: its window replays it with `session/load`. */
@@ -157,13 +134,14 @@ export function AgentWindow({ windowId, params }: AppProps) {
     } catch (e) {
       showError(e);
     }
-    await reload();
+    await refresh();
   }
 
   const chats = snapshot?.chats.filter((c) => c.profile === profile) ?? [];
   const current = chats.find((c) => c.id === selected) ?? null;
   // The selected chat's resume reason, so keyboard users get it too (not only on hover).
   const currentNote = current ? resumeNote(current) : null;
+  const menuChat = rowMenu ? (chats.find((c) => c.id === rowMenu.chat.id) ?? rowMenu.chat) : null;
   const groups = snapshot ? groupsOf(snapshot, profile, filter) : [];
   const options = snapshot ? filterOptions(snapshot, profile) : [];
   const targets = snapshot ? newChatTargets(snapshot, profile) : [];
@@ -171,7 +149,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const filterId = `${windowId}-filter`;
 
   return (
-    <div className="agent-window">
+    <div className="agent-window" ref={windowRef}>
       <div className="agent-window__head">
         <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
         <div>
@@ -238,17 +216,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
             </ul>
           )}
         </div>
-        <button
-          type="button"
-          disabled={!current}
-          onClick={() => current && void act(() => pinChat(THIS_MAC, current, !current.pinned))}
-        >
-          {current?.pinned ? 'Unpin' : 'Pin'}
-        </button>
-        <button type="button" disabled={!current} onClick={() => setRenaming(current)}>
-          Rename…
-        </button>
-        <button type="button" disabled={busy} onClick={() => void reload()}>
+        <button type="button" disabled={busy} onClick={() => void refresh()}>
           Refresh
         </button>
         {/* Label and list wrap as one pair, never apart. */}
@@ -307,6 +275,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
                     selected={selected === chat.id}
                     onSelect={() => setSelected(chat.id)}
                     onOpen={() => openChat(chat)}
+                    onMenu={(row, point) => openRowMenu(chat, row, point)}
                   />
                 ))}
               </ul>
@@ -314,6 +283,31 @@ export function AgentWindow({ windowId, params }: AppProps) {
           );
         })}
       </div>
+
+      {rowMenu && menuChat && (
+        <ContextMenu
+          label={menuChat.title ?? 'Untitled chat'}
+          at={rowMenu.at}
+          returnFocus={rowMenu.row}
+          onClose={closeRowMenu}
+          items={[
+            {
+              label: menuChat.pinned ? 'Unpin' : 'Pin',
+              onSelect: () => {
+                setRowMenu(null);
+                void act(() => pinChat(THIS_MAC, menuChat, !menuChat.pinned));
+              },
+            },
+            {
+              label: 'Rename…',
+              onSelect: () => {
+                setRowMenu(null);
+                setRenaming(menuChat);
+              },
+            },
+          ]}
+        />
+      )}
 
       <p className="agent-window__status" role="status">
         {busy && snapshot
@@ -330,11 +324,14 @@ interface RowProps {
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
+  /** Right-click (at the pointer) or Shift+F10 / the context-menu key (under the row). */
+  onMenu: (row: HTMLElement, point?: { x: number; y: number }) => void;
 }
 
-/** One chat: click or focus selects, double-click or Enter opens its chat window. Chats Chats
- * has not seen Hermes resume are greyed with the reason as tooltip, never hidden. */
-function ChatRow({ chat, selected, onSelect, onOpen }: RowProps) {
+/** One chat: click or focus selects, double-click or Enter opens its chat window, right-click
+ * or Shift+F10 opens its Pin/Rename menu. Chats Hermes was not seen to resume are greyed with
+ * the reason as tooltip, never hidden. */
+function ChatRow({ chat, selected, onSelect, onOpen, onMenu }: RowProps) {
   const note = resumeNote(chat);
   const title = chat.title ?? 'Untitled chat';
   const cls = [
@@ -352,10 +349,20 @@ function ChatRow({ chat, selected, onSelect, onOpen }: RowProps) {
         onClick={onSelect}
         onFocus={onSelect}
         onDoubleClick={onOpen}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          // A context menu from the keyboard has no pointer position: open under the row.
+          const fromKeys = e.clientX === 0 && e.clientY === 0;
+          onMenu(e.currentTarget, fromKeys ? undefined : { x: e.clientX, y: e.clientY });
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             onOpen();
+          } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+            // Handled here: browsers differ on whether these keys send a contextmenu event.
+            e.preventDefault();
+            onMenu(e.currentTarget);
           }
         }}
       >

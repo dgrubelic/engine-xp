@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
+import { ProjectsProvider } from '../../hermes/ProjectsProvider';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
@@ -90,9 +91,12 @@ function OpenChats() {
 function renderChats() {
   render(
     <ErrorDialogProvider>
-      <WindowManager apps={apps}>
-        <OpenChats />
-      </WindowManager>
+      {/* As on the desktop: agent windows read the shared projects store. */}
+      <ProjectsProvider>
+        <WindowManager apps={apps}>
+          <OpenChats />
+        </WindowManager>
+      </ProjectsProvider>
     </ErrorDialogProvider>,
   );
 }

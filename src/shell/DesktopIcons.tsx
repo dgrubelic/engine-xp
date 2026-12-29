@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
 import { useProjects } from '../hermes/projectsContext';
 import { iconUrl, type IconName } from '../icons';
 import { useWindowManager } from '../wm/context';
+import { ContextMenu } from './ContextMenu';
 
 interface Icon {
   id: string;
@@ -91,64 +92,21 @@ export function DesktopIcons() {
         ))}
       </ul>
       {menu && (
-        <DesktopMenu
+        <ContextMenu
+          label="Desktop"
           at={menu}
           onClose={() => setMenu(null)}
-          onRefresh={() => {
-            setMenu(null);
-            void refresh();
-          }}
+          items={[
+            {
+              label: 'Refresh',
+              onSelect: () => {
+                setMenu(null);
+                void refresh();
+              },
+            },
+          ]}
         />
       )}
-    </div>
-  );
-}
-
-interface MenuProps {
-  at: { x: number; y: number };
-  onClose: () => void;
-  onRefresh: () => void;
-}
-
-/** The desktop's right-click menu. Esc, Tab or a click elsewhere closes it. */
-function DesktopMenu({ at, onClose, onRefresh }: MenuProps) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'Tab') onClose();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
-
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label="Desktop"
-      className="desktop-menu"
-      style={{ left: at.x, top: at.y }}
-    >
-      <button
-        type="button"
-        role="menuitem"
-        className="xp-plain desktop-menu__item"
-        onClick={onRefresh}
-      >
-        Refresh
-      </button>
     </div>
   );
 }

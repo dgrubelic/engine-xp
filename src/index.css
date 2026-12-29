@@ -515,6 +515,8 @@ body {
 /* ---------- Agent window (#22) and the chat placeholder ---------- */
 
 .agent-window {
+  /* Holds a chat's right-click menu (#42). */
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -766,6 +768,11 @@ body {
 .agent-window__menu .xp-plain:focus {
   --btn-bg: #316ac5;
   color: #fff;
+}
+
+/* A chat's right-click menu: above the sticky column header. */
+.agent-window > .desktop-menu {
+  z-index: 2;
 }
 
 .agent-window__rename {
