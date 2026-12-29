@@ -435,11 +435,6 @@ body {
   border-radius: 3px;
 }
 
-.chats__needs--empty {
-  padding: 6px 8px;
-  color: #555;
-}
-
 .chats__need {
   display: flex;
   align-items: center;

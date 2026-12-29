@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
@@ -129,6 +129,27 @@ function ContactList({ windowId }: { windowId: string }) {
   const statusOf = boardStatus(board ?? [], waiting);
   const sections = sectionsOf(contactsOf(profiles, statusOf));
   const count = snapshot?.profiles.length ?? 0;
+  // How much waits for the user (#83): box items, else contacts in Needs you. While it is 0
+  // the whole Needs you group (heading + box) is not shown.
+  const needsContacts = sections.find((s) => s.status === 'needs_you')?.contacts.length ?? 0;
+  const waitingCount = needsYou.length > 0 ? needsYou.length : needsContacts;
+  const shown = waitingCount > 0 ? sections : sections.filter((s) => s.status !== 'needs_you');
+  const waitingText = useWaitingAnnouncement(waitingCount);
+  // If focus was inside the group when it goes, it moves to the list, never to the page.
+  const listRef = useRef<HTMLDivElement>(null);
+  // The last element focused inside the group. Browsers differ on firing blur when a focused
+  // element is removed, so this checks "removed and nothing focused" instead.
+  const focusedInNeeds = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const last = focusedInNeeds.current;
+    if (waitingCount > 0 || last === null) return;
+    focusedInNeeds.current = null;
+    if (last.isConnected) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const list = listRef.current;
+    (list?.querySelector<HTMLElement>('.chats__contact') ?? list)?.focus();
+  }, [waitingCount]);
 
   return (
     <div className="chats">
@@ -178,17 +199,23 @@ function ContactList({ windowId }: { windowId: string }) {
         </div>
       )}
 
-      <div className="chats__list">
-        {sections.map((section) => {
+      <p className="visually-hidden" role="status">
+        {waitingText}
+      </p>
+
+      <div className="chats__list" ref={listRef} tabIndex={-1}>
+        {shown.map((section) => {
           const open = !collapsed.has(section.status);
           const headId = `${windowId}-${section.status}`;
-          const items = section.status === 'needs_you' ? needsYou : null;
+          const isNeeds = section.status === 'needs_you';
+          const items = isNeeds ? needsYou : null;
           const total = section.contacts.length;
           return (
             <section
               key={section.status}
               className={`chats__section chats__section--${section.status}`}
               aria-labelledby={headId}
+              onFocus={isNeeds ? (e) => (focusedInNeeds.current = e.target) : undefined}
             >
               <h2 className="chats__section-title" id={headId}>
                 <button
@@ -295,6 +322,21 @@ function ContactRow({ contact, icon, selected, onSelect, onOpen }: RowProps) {
   );
 }
 
+/** What the always-present status line says about Needs you (#83): "1 item needs you" /
+ * "N items need you" when the count goes up, "Nothing is waiting" when it drops to 0.
+ * Nothing on the first load with 0, nothing when the count only goes down. */
+function useWaitingAnnouncement(count: number): string {
+  const [text, setText] = useState('');
+  const last = useRef(0);
+  useEffect(() => {
+    const before = last.current;
+    last.current = count;
+    if (count > before) setText(count === 1 ? '1 item needs you' : `${count} items need you`);
+    else if (count === 0 && before > 0) setText('Nothing is waiting');
+  }, [count]);
+  return text;
+}
+
 /** The box on top of the list: everything waiting for the user (open approvals, then
  * blocked tasks). An approval's item only leads to its chat; it never answers anything. */
 function NeedsYouBox({
@@ -304,9 +346,8 @@ function NeedsYouBox({
   items: readonly NeedsYouItem[];
   onGoToChat: (chatKey: string) => void;
 }) {
-  if (items.length === 0) {
-    return <p className="chats__needs chats__needs--empty">Nothing is waiting for you.</p>;
-  }
+  // Contacts in Needs you without a box item: the group shows, the box does not.
+  if (items.length === 0) return null;
   return (
     <ul className="chats__needs">
       {items.map((item) => (

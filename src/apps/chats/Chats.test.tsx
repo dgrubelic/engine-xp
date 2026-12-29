@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
@@ -124,8 +124,15 @@ function windowNamed(name: string) {
   return screen.queryAllByRole('region', { name });
 }
 
+/** The always-present, visually hidden status line that announces Needs you changes (#83). */
+function waitingStatus() {
+  const line = document.querySelector('.chats > p.visually-hidden[role="status"]');
+  if (line === null) throw new Error('no Needs-you status line');
+  return line;
+}
+
 describe('Chats contact list', () => {
-  it('lists every Hermes profile under Online, with Needs you and Working on top', async () => {
+  it('lists every Hermes profile under Online, Working on top, no Needs you while empty', async () => {
     const calls = fakeBridge({
       profiles: [profile('default'), profile('coder'), profile('ops', '—')],
     });
@@ -145,8 +152,12 @@ describe('Chats contact list', () => {
     const toggles = screen
       .getAllByRole('button', { expanded: true })
       .map((b) => b.textContent?.trim());
-    expect(toggles).toEqual(['▼ Needs you (0)', '▼ Working (0)', '▼ Online (3)']);
-    expect(screen.getByText('Nothing is waiting for you.')).toBeTruthy();
+    // Nothing waiting (#83): no Needs you heading, no box, no empty text, nothing announced.
+    expect(toggles).toEqual(['▼ Working (0)', '▼ Online (3)']);
+    expect(screen.queryByText(/Needs you/)).toBeNull();
+    expect(document.querySelector('.chats__needs')).toBeNull();
+    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+    expect(waitingStatus().textContent).toBe('');
     expect(screen.getByRole('button', { name: '+ Add an agent' }).hasAttribute('disabled')).toBe(
       false,
     );
@@ -584,12 +595,20 @@ describe('Chats status from the Hermes board', () => {
     const box = () => document.querySelector('.chats__needs') as HTMLElement;
     const boxItems = () =>
       [...box().querySelectorAll('.chats__need-text')].map((e) => e.textContent);
-    expect(box().textContent).toBe('Nothing is waiting for you.');
+    const needsHeading = () => screen.queryByRole('button', { name: /Needs you/ });
+    // Nothing waiting: the whole group is hidden (#83), nothing announced on load.
+    expect(box()).toBeNull();
+    expect(needsHeading()).toBeNull();
+    expect(waitingStatus().textContent).toBe('');
 
     await ask(0, 'Run: ls');
     await screen.findByText('coder · asks: Run: ls');
     expect(boxItems()).toEqual(['coder · asks: Run: ls Fix it']);
-    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+    expect(needsHeading()?.textContent?.trim()).toBe('▼ Needs you (1)');
+    expect(waitingStatus().textContent).toBe('1 item needs you');
+    // The group comes back on top.
+    const firstSection = document.querySelector('.chats__list > section');
+    expect(firstSection?.className).toContain('chats__section--needs_you');
 
     // The item leads to the chat (brings its window to the front) and answers nothing.
     const chats = windowNamed('Chats')[0] as HTMLElement;
@@ -602,21 +621,33 @@ describe('Chats status from the Hermes board', () => {
     expect(answered).toEqual([]);
     expect(boxItems()).toHaveLength(1);
 
-    // Answered on the card: the item goes, the empty text comes back.
+    // Answered on the card: the item goes and the whole group with it.
     fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
-    expect(await screen.findByText('Nothing is waiting for you.')).toBeTruthy();
+    await waitFor(() => expect(needsHeading()).toBeNull());
+    expect(box()).toBeNull();
+    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+    expect(waitingStatus().textContent).toBe('Nothing is waiting');
     expect(answered).toHaveLength(1);
 
-    // Gone: Hermes's turn ends with the card unanswered.
+    // Gone: Hermes's turn ends with the card unanswered, while focus is on Go to chat.
     fireEvent.change(within(chatWindow).getByRole('textbox'), { target: { value: 'again' } });
     fireEvent.submit(within(chatWindow).getByRole('textbox').closest('form') as HTMLFormElement);
     await ask(1, 'Run: rm x');
     await screen.findByText('coder · asks: Run: rm x');
+    expect(waitingStatus().textContent).toBe('1 item needs you');
+    const go = within(chats).getByRole('button', { name: 'Go to chat: Fix it' });
+    act(() => go.focus());
+    expect(document.activeElement).toBe(go);
     await act(async () => {
       endTurn({ stopReason: 'cancelled' });
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(await screen.findByText('Nothing is waiting for you.')).toBeTruthy();
+    await waitFor(() => expect(needsHeading()).toBeNull());
+    expect(waitingStatus().textContent).toBe('Nothing is waiting');
+    // Focus does not fall to the page: it moves to the first contact in the list.
+    expect(document.activeElement).toBe(
+      within(chats).getByRole('button', { name: 'default claude-sonnet-5' }),
+    );
     expect(answered).toHaveLength(1);
   });
 });
