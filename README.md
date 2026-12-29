@@ -1,144 +1,112 @@
 # Engine XP
 
-A Windows XP style desktop app for macOS that is a shell for the [Hermes Agent](https://hermes-agent.nousresearch.com) you already run on your own computer. The desktop is a web app (Vite + React + TypeScript (strict) with [XP.css](https://github.com/botoxparty/XP.css), MIT) inside a [Tauri 2](https://tauri.app) window; the Rust side talks to Hermes through the `hermes` CLI. No server of ours and no secrets.
+Engine XP is a Windows XP style desktop for your Mac that runs your real [Hermes Agent](https://hermes-agent.nousresearch.com): your agents are contacts you chat with, their approvals pop up as dialogs, and your Hermes boards open as a task list, all through the Hermes already installed on your machine. The XP recreations you may have seen are look-alikes in a browser tab; this one is a working desktop app for real agents, with no server in between.
 
-Engine XP is not affiliated with, endorsed or sponsored by Microsoft. Windows and Windows XP are trademarks of Microsoft Corporation. The project ships none of Microsoft's assets.
+<!-- SCREENSHOTS: added by the founder from his Mac before launch -->
 
-Right now it has the desktop shell (boot, welcome, desktop, taskbar, Start menu), the window manager with two apps (About and Notepad) and the Hermes bridge (no Hermes UI yet).
+## What you need
 
-## Build the app (macOS)
-
-You build Engine XP yourself, on your own Mac, with one command. There is no download.
-
-**You need**
-
-- [Hermes Agent](https://hermes-agent.nousresearch.com) already installed on this Mac. Engine XP is only a window onto it.
-- Xcode Command Line Tools: `xcode-select --install` (the full Xcode works too, but is not needed).
-- Rust 1.97 or newer, installed with [rustup](https://rustup.rs). Already have it? `rustup update stable`.
-- Node.js 24 or newer with npm, from [nodejs.org](https://nodejs.org) (or `nvm install`, which reads `.nvmrc`).
+- **A Mac.** Tried on Macs with an Apple chip. The build script makes the app for the Mac you run it on, so an Intel Mac should work too, but nobody has tried one yet.
+- **Hermes Agent**, installed on the same Mac and set up with a model that works: `hermes chat` in Terminal should get you a reply. Install: [hermes-agent.nousresearch.com](https://hermes-agent.nousresearch.com). If the model doesn't answer, fix it in Hermes first (`hermes model`); Engine XP only shows what Hermes says.
+- **Xcode Command Line Tools**: `xcode-select --install` (full Xcode works too, but you don't need it).
+- **Rust 1.97 or newer**, from [rustup.rs](https://rustup.rs). Already have it? `rustup update stable`.
+- **Node.js 24 or newer**, with npm, from [nodejs.org](https://nodejs.org). With nvm, `nvm install` reads the version from `.nvmrc`.
 
 No Apple account, no signing certificate, nothing to pay.
 
-**Build it**
+## Build the app
+
+There is no download. You build Engine XP on your own Mac with one command:
 
 ```sh
 git clone https://github.com/dgrubelic/engine-xp.git
 cd engine-xp
-npm run build:mac        # same as: bash scripts/build-mac.sh
+npm run build:mac
 ```
 
-The script checks the list above first and stops with what is missing and how to get it. Then it installs the npm packages and builds the app. The first build takes several minutes (it compiles all the Rust parts); later ones are faster. At the end it prints where the app is: `src-tauri/target/release/bundle/macos/Engine XP.app`.
+(`npm run build:mac` runs `bash scripts/build-mac.sh`.)
 
-**Install and open it**
+The script first checks the tools above (Xcode Command Line Tools, Rust, Node.js). If something is missing or too old, it stops and tells you how to fix it. Then it installs the npm packages and builds the app. The first build takes several minutes because it compiles all the Rust parts; later builds are faster. When it's done, it prints where the app is:
 
-Drag `Engine XP.app` into your Applications folder and open it like any other app.
+```
+src-tauri/target/release/bundle/macos/Engine XP.app
+```
 
-The app is not signed with an Apple certificate (that needs a paid Apple account). Built on your own Mac, macOS opens it without asking. If you copied it from somewhere else (a download, AirDrop, another Mac) and macOS says it can't be opened, remove the "downloaded" mark once and open it again:
+**Install it.** Drag `Engine XP.app` into your Applications folder (`open -R "src-tauri/target/release/bundle/macos/Engine XP.app"` shows it in Finder), or copy it from Terminal:
+
+```sh
+ditto "src-tauri/target/release/bundle/macos/Engine XP.app" "/Applications/Engine XP.app"
+```
+
+**Open it.** The app isn't signed with an Apple certificate (that needs a paid Apple account). An app you built on your own Mac opens without a question. If you copied it from somewhere else (a download, AirDrop, another Mac) and macOS says it can't be opened, remove the "downloaded" mark once and try again:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/Engine XP.app"
 ```
 
-(Or: try to open it, then System Settings > Privacy & Security > "Open Anyway".)
+Or try to open it, then go to System Settings › Privacy & Security and click **Open Anyway**.
 
-**Update it**: `git pull`, then `npm run build:mac` again and replace the app in Applications.
+**Update it.** `git pull`, run `npm run build:mac` again and replace the app in Applications.
 
-## Remove it completely
+## First start
 
-Quit Engine XP, then:
+Engine XP boots like XP did: a boot screen, then the Welcome screen. Click **Guest** to log in (there are no accounts and no password). You land on the desktop with My Computer, Chats, the Board and the other apps as icons, one folder for each of your Hermes projects, and Wingy in the bottom-right corner.
 
-```sh
-rm -rf "/Applications/Engine XP.app"
-rm -rf ~/Library/Application\ Support/io.github.dgrubelic.enginexp   # the app's settings (connections.json)
-rm -rf ~/Library/Caches/io.github.dgrubelic.enginexp ~/Library/WebKit/io.github.dgrubelic.enginexp
-rm -f ~/Library/Preferences/io.github.dgrubelic.enginexp.plist
-rm -rf ~/Library/Saved\ Application\ State/io.github.dgrubelic.enginexp.savedState
-```
+The tray icon next to the clock shows whether Engine XP found Hermes: green when it did, red when it didn't. A Mac app started from Finder doesn't see your Terminal's PATH, so Engine XP looks in the usual places (`~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and your login shell). If it still can't find `hermes`, Chats lets you enter the path.
 
-Some of these folders may not exist; that is fine. Finally delete the `engine-xp` folder you cloned (the build output inside it is a few GB).
+Opening Engine XP changes nothing in your Hermes. It reads your agents, chats, projects and boards through the `hermes` command. Something changes only when you click to do it: send a message, answer an approval, add an agent, create a project, change a model, delete a chat or pause Hermes.
 
-This leaves Hermes as it is: your agents, chats, settings and keys belong to Hermes, not to Engine XP, and stay where they are.
+## What's inside
 
-## Develop
+### Chats
 
-Same prerequisites as above.
+Every Hermes agent (profile) is a contact, sorted into Needs you, Working and Online. Double-click one to open its window with its chats, grouped by project; every chat opens in its own Messenger-style window, with live replies and tool activity. **Add an agent** puts a new one in Hermes, and **Change model** sets an agent's default model.
 
-```sh
-npm ci
-npm run dev          # the desktop UI in a browser on http://localhost:5173 (no Hermes there)
-npm run tauri dev    # the desktop app in its own window, with Hermes
-```
+When an agent asks for permission, you get a dialog with Hermes's exact options. Only your click answers it; Engine XP never answers on its own.
 
-`npm run dev` is enough for UI work. Calls to Hermes need the desktop app; in the browser they fail with `no_desktop`.
+Stopping work:
 
-## Scripts
+- **Stop reply** stops the reply in progress. The chat stays open.
+- Closing a chat window while the agent is replying also stops that turn.
+- **Pause all agents…**, at the bottom of the contact list, runs `hermes pause` after you confirm: new work stops, turns already running finish. While Hermes is paused, Chats says so and offers **Resume**.
 
-- `npm run dev`: dev server with hot reload
-- `npm run build:mac`: check the prerequisites and build the release app (`scripts/build-mac.sh`)
-- `npm run tauri dev` / `npm run tauri build`: the desktop app (Tauri CLI)
-- `npm run build`: type-check, then build the web UI into `dist/` (the desktop app loads it)
-- `npm run preview`: serve the built `dist/` locally
-- `npm run lint`: ESLint and the Prettier check (`npm run format` fixes formatting)
-- `npm run typecheck`: TypeScript only
-- `npm test`: Vitest + Testing Library
-- Rust, in `src-tauri/`: `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` (`cargo test -p hermes-bridge` runs without Tauri's system libraries)
+Your Hermes projects are folders on the desktop. Open one to see its chats grouped by agent, plus the project's real files (they open in your Mac's default app). **New Project** creates a project in Hermes.
 
-CI (`.github/workflows/ci.yml`, Linux only) runs install, audit, lint, typecheck, test and build of the web UI, and fmt, clippy and tests of the Rust side, on every PR and on pushes to `develop` and `main`.
+### Board
 
-## Talking to Hermes
+A read-only view of your Hermes boards, in an Outlook-style task list with a reading pane. It shows the tasks from every board, done ones included, and you can open the chat of the agent working on a task. You can't change tasks from here; use Hermes for that.
 
-- `src-tauri/bridge/` (`hermes-bridge`, plain Rust, no Tauri) is the only code that runs Hermes. Every one-shot call goes through `hermes::spawn_hermes(path, args, timeout)`: args as an array (never a shell string), a timeout per call, Hermes's stdout and stderr passed up unchanged. Only CLI output is used; Hermes's files are never read.
-- Where Hermes is lives in `connections.rs`: a list with one "This Mac" entry. The `hermes` path is probed (a Mac app started from Finder does not get your shell's PATH: PATH, `~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then one login-shell lookup) or entered by the user (saved in the app's config folder as `connections.json`). The `hermes --version` text is kept per connection.
-- `calls.rs` has the calls: `--version`, `profile list` (Hermes has no JSON for it, so the text table is parsed; it fails visibly when the table changes), `kanban list --json`, `pause`, `resume`, and `status` (read only for its pause line, so a pause made outside Engine XP shows too).
-- `acp.rs` is the live chat: one `hermes -p <profile> acp` per open agent, started through `hermes::start_hermes` (same spawn site, no timeout; stopped by closing its stdin, killed after 3 s if still there; a crash restarts it and reloads open chats with `session/load`). Approvals go to the UI with Hermes's exact options and are answered only by the user's click. Its tests replay a recorded transcript (`bridge/tests/fixtures/acp-transcript.jsonl`, throwaway profile + mock model) through `bridge/tests/fake_acp.py` (needs `python3`).
-- `src-tauri/src/main.rs` exposes them as Tauri commands (live chat: `acp_*` commands plus the `acp` event), and `src/hermes/bridge.ts` / `src/hermes/acp.ts` are the typed clients the UI uses.
+### Wingy
 
-## Stopping work
+Wingy is the assistant on your desktop. When an agent needs you, Wingy says so in a balloon, with a button that takes you to that chat. Wingy also tells you when an agent has finished, keeps a log, and sends a macOS notification when Engine XP isn't in front. Click Wingy to see everything that's waiting. Wingy never answers anything for you.
 
-- **Stop reply** (chat window, shown while the agent replies) sends Hermes's ACP `session/cancel` for that chat: only the reply in progress stops, the chat stays open. How Hermes ended the turn shows as the reply's last line.
-- **Closing a chat window while the agent is still replying also stops Hermes's turn for that chat** (the window sends `session/close`). Closing a window is not the same as leaving the agent working in the background.
-- **Pause all…** (Chats, at the bottom of the contact list) runs `hermes pause` after a confirm in Hermes's own words (from `hermes pause --help`): new work stops, turns already running finish. While Hermes is paused, Chats says so with Hermes's status line and a **Resume** button (`hermes resume`). Chats reads the state from `hermes status` when it opens and on Refresh.
+### Wingy's Patience
 
-## Apps and windows
+A card game for while your agents work: our own game on Klondike rules, with our own cards. The status bar shows "N agents working" (running Board tasks), and Wingy still pops up over the game when an agent needs you.
 
-- `src/apps/registry.ts` lists every app (id, name, icon, component, default size, optional min size and `singleInstance`). Adding an app = one entry there plus its component; the shell needs no change.
-- `src/wm/windowStore.ts` is the window state: one pure reducer (open, focus/z-order, move, resize, minimise, maximise/restore, close) with unit tests next to it. `src/wm/Window.tsx` draws a window with XP.css and moves/resizes it with pointer events.
+## Your own icons and wallpaper
 
-## Configuration
+Engine XP draws every icon itself, in its own XP-style set, and comes with its own wallpaper. You can replace any icon and add wallpapers from a folder on your Mac.
 
-There are no environment variables. The app title lives in one constant, `APP_TITLE` in `src/config.ts` (the window title is in `src-tauri/tauri.conf.json`).
-
-## Search engines
-
-`index.html` has `<meta name="robots" content="noindex, nofollow">` and `public/robots.txt` disallows everything, left from when the UI was a website. Remove both only when the founder decides to go public.
-
-## Assets
-
-No original Microsoft assets (wallpaper, icons, logos, sounds, font files) belong in this repo. Use own or openly licensed look-alikes and credit them.
-
-### Default wallpaper
-
-Default wallpaper: 'Rolling green hills under a bright blue sky' by Shibin Joseph on Unsplash (https://unsplash.com/@shibinjoseph), Unsplash License. Resized, compressed and colour-adjusted.
-
-**This one image (`src/shell/wallpaper.jpg`) is under the [Unsplash License](https://unsplash.com/license), not the repository's licence.** See [NOTICE](NOTICE) and the licence copy in [docs/licenses/unsplash-license.md](docs/licenses/unsplash-license.md).
+**No original Microsoft files ship with Engine XP.** If you want the real XP look, you load those files yourself from your own folder; the app only reads them there and never copies them.
 
 ### Make your own icon set
 
-Engine XP draws every icon itself (our own XP-style set), but you can replace any of them with your own pictures: put image files in a folder on your Mac, name each one after the slot it replaces, and choose that folder once in **Start › Control Panel › Appearance and Themes › Choose folder…**. That is all: there is no list file and nothing to install.
+Put image files in a folder, name each one after the slot it replaces, and choose that folder once in **Start › Control Panel › Appearance and Themes › Choose folder…**. That's all: no list file, nothing to install.
 
-**The file name rule.** `<slot>.<type>` (any size) or `<slot>-<size>.<type>` with size `16`, `24`, `32` or `48`. Slot names are lowercase with hyphens, exactly as in the list below (`nav-back.png`, `folder-16.ico`, `chats.svg`).
+**File names.** `<slot>.<type>` (any size) or `<slot>-<size>.<type>` with size `16`, `24`, `32` or `48`. Slot names are lowercase with hyphens, exactly as in the list below, for example `nav-back.png`, `folder-16.ico`, `chats.svg`.
 
-**Formats.** `.png`, `.ico` (Engine XP picks the best frame inside by the same size rule) and `.svg` (scales to any size). Up to 1 MB per file; a `.png` up to 1024 × 1024 px (an `.ico` frame up to 256). An SVG is only ever drawn as an image, never put into the page, so a script or link inside it does nothing.
+**Formats.** `.png`, `.ico` (Engine XP picks the best frame inside by the size rule) and `.svg` (scales to any size). Up to 1 MB per file; a `.png` up to 1024 × 1024 px, an `.ico` frame up to 256. An SVG is only ever drawn as an image, so a script or link inside it does nothing.
 
-**The size rule.** For an icon shown at N px: `<slot>-N` if it is there; otherwise the plain `<slot>` file; otherwise the nearest larger sized file; otherwise the nearest smaller one. The chosen picture is scaled to N px. When the same name exists in several formats: `.svg`, then `.png`, then `.ico`.
+**Which file is used.** For an icon shown at N px: `<slot>-N` if it's there; otherwise the plain `<slot>` file; otherwise the nearest larger sized file; otherwise the nearest smaller one. The picture is scaled to N px. If the same name exists in several formats, `.svg` wins, then `.png`, then `.ico`.
 
-**Fallback.** Per slot: your file, then a known download's file (below), then Engine XP's own icon. A missing or broken file falls back for that slot only, without an error; Control Panel's preview says per slot what was found and where it came from. Files with other names are ignored and never read: Engine XP only asks for the names in this rule (it never lists the folder).
+**Fallback.** For each slot: your file, then a known download's file (see below), then Engine XP's own icon. A missing or broken file falls back for that slot only, without an error. Control Panel's preview shows, slot by slot, what was found and where it came from. Files with other names are ignored and never read: Engine XP asks only for the names in this rule and never lists the folder.
 
-**Wallpapers.** Put pictures (`.jpg`, `.jpeg`, `.png`, `.bmp`) in a `wallpapers` folder inside your folder. They appear in **Display Properties › Desktop › Background** by file name (without the extension). Pictures at the top of your folder are not wallpapers, and folders inside `wallpapers` are not read.
+**Wallpapers.** Put pictures (`.jpg`, `.jpeg`, `.png`, `.bmp`) in a `wallpapers` folder inside your folder. They appear in **Display Properties › Desktop › Background** by file name, without the extension. Pictures at the top of your folder aren't wallpapers, and folders inside `wallpapers` aren't read.
 
-**One folder per kind.** Engine XP keeps up to one folder of each kind: your own set, the high-resolution icon pack and the XP icon collection (both below). Choosing a folder of a kind you already chose replaces it; **Reset** forgets them all. Your own files come first wherever they are.
+**One folder per kind.** Engine XP keeps up to one folder of each kind: your own set, the high-resolution icon pack and the XP collection (both below). Choosing a folder of a kind you already chose replaces it; **Reset** forgets them all. Your own files always come first.
 
-**The names are stable.** New slots may be added; existing names are never renamed or removed (if one ever has to change, the old name keeps working). Example folder, using names only:
+Example:
 
 ```
 My icons/
@@ -150,9 +118,11 @@ My icons/
     Green hills.jpg
 ```
 
-Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16.svg` / `<slot>-32.svg` (toolbar slots `-16`/`-24`) and `src/icons/shell/<slot>.svg` follow the same names.
+The built-in set in the repo follows the same names: `src/icons/line/<slot>-16.svg` / `<slot>-32.svg` (toolbar slots `-16`/`-24`) and `src/icons/shell/<slot>.svg`.
 
-**Every slot** (a test keeps this list and `src/icons/own-folder.json` the same). Files named after the old slot names `clippy` and `clippy-figure` (before Wingy) still work, as `assistant` and `assistant-figure`; a file with the new name wins.
+### Every slot
+
+The slot names are stable. New slots may be added; existing names are never renamed or removed (if one ever has to change, the old name keeps working).
 
 <!-- slots:start -->
 
@@ -171,7 +141,7 @@ Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16
 - `about`: About Engine XP (desktop icon, Start menu, Help menus, About window)
 - `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
 - `error`: error dialogs and error rows
-- `warning`: the Confirm Chat Delete dialog
+- `warning`: warning dialogs, 32 px (Confirm Chat Delete, Pause all)
 - `assistant`: Wingy, the assistant: its window (title bar, taskbar, All Programs)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
 - `patience`: Wingy's Patience, the card game (desktop icon, Start menu, title bar, taskbar, its About box)
@@ -196,42 +166,78 @@ Our own built-in set is a worked example of the slots: `src/icons/line/<slot>-16
 
 ### Known downloads: the high-resolution icon pack and the XP collection
 
-Two free downloads already have the right pictures; Engine XP knows where each slot's file is in them, so you can choose them as they come, without renaming anything. **Those files are Microsoft's property (the pack's artist credits only their own redrawing work). They are not part of this project and are not shipped with it**; Engine XP only reads them from the folder you chose.
+Two free downloads already have the right pictures. Engine XP knows where each slot's file is in them, so you can choose them as they come, without renaming anything. **Those files are Microsoft's property** (the pack's artist credits only their own redrawing work). **They are not part of this project and don't ship with it**; Engine XP only reads them from the folder you chose.
 
-- **Windows XP High Resolution Icon Pack** (the recommended one for icons): [github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack](https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack/releases), release **02** (`Windows.XP.High.Resolution.Icon.Pack.2.zip`). Unzip it and choose the `Windows XP High Resolution Icon Pack` folder (or its `Windows XP Icons` folder). It fills 22 slots; the others keep Engine XP's own icons (agent states, chat, new chat, the assistant, Start and your picture have no fitting file there, and no Windows logo is used; Chats uses its MSN Messenger icon). The table is `packs.marchmountain` in `src/icons/own-folder.json`, pinned to the recorded file list of that release in `src/icons/fixtures/marchmountain-02.tsv`.
-- **windows-ui-assets** (XP's wallpapers, and icons as a second choice): see the next section. When both are chosen, the pack's icon wins per slot (the order and any per-slot exceptions are data: `order` and `exceptions` in the same file).
+- **Windows XP High Resolution Icon Pack**, the recommended one for icons: [github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack](https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack/releases), release **02** (`Windows.XP.High.Resolution.Icon.Pack.2.zip`). Unzip it and choose the `Windows XP High Resolution Icon Pack` folder (or its `Windows XP Icons` folder). It fills 22 slots. The rest keep Engine XP's own icons: the agent states, chat, new chat, the assistant, the warning, Wingy's Patience, Start and your picture have no fitting file there, and no Windows logo is used. Chats uses the pack's MSN Messenger icon.
+- **windows-ui-assets**, for XP's wallpapers, and icons as a second choice: steps below. When you choose both, the icon pack wins for each slot it fills.
 
-### XP's own icons and wallpapers from your Mac (how to)
+### XP's own icons and wallpapers from your Mac
 
-Engine XP can show the real Windows XP icons and wallpapers if you have them on your Mac. You download them yourself, once; the app only reads them from that folder.
-
-**Those files are Microsoft's property. They are not part of this project and are not shipped with it** (the collection's own README says the same). The font is the Tahoma that already comes with macOS; Engine XP has no font file of its own.
-
-1. **Download the collection.** Open [github.com/bartekl1/windows-ui-assets](https://github.com/bartekl1/windows-ui-assets), click the green **Code** button, then **Download ZIP**. Double-click the ZIP in your Downloads folder to unzip it. You get a folder like `windows-ui-assets-main` with `Icons` and `Wallpapers` inside. Keep it where it is (or move it anywhere you like, then choose it from there).
+1. **Download the collection.** Open [github.com/bartekl1/windows-ui-assets](https://github.com/bartekl1/windows-ui-assets), click the green **Code** button, then **Download ZIP**. Double-click the ZIP in Downloads to unzip it. You get a folder like `windows-ui-assets-main` with `Icons` and `Wallpapers` inside. Leave it there or move it anywhere you like.
 2. **Choose the folder once.** In Engine XP: **Start › Control Panel › Appearance and Themes**, then **Choose folder…** (on the page or in the task pane on the left). Pick the unzipped folder itself (`windows-ui-assets-main`), not a folder inside it, and click **Open**. One pick covers icons and wallpapers.
-3. **Check the preview.** Under **Preview**, the first row is **wallpaper**: "Found: Bliss.bmp and 19 more" when the wallpapers were found, else "Using ours". Every icon row after it says "Found: …" (the file it uses; point at it for the full path) or "Using ours" (Engine XP's own icon for that slot; some slots have no XP file in the collection and always use ours). A file that is there but can't be used is named in red with the reason. The status bar says how many icons came from your folder. The desktop switches to Bliss straight away.
-4. **The font.** The **Font** section says which font the desktop is drawn in: "Tahoma (the Tahoma that comes with macOS)" on a normal Mac. A Mac without Tahoma uses Verdana, and the line says so. There is nothing to choose.
-5. **Change the wallpaper.** Right-click an empty spot on the desktop › **Properties** (or **Change the desktop background** in Control Panel). On the **Desktop** tab, click a name in the **Background** list (the preview monitor shows it), choose a **Position** (Center, Tile or Stretch), then **Apply** or **OK**. **Cancel** leaves everything as it was. The list holds (None), **Engine XP** (our own photo, the default when no folder is chosen) and every `.bmp`/`.jpg` in the collection's `Wallpapers/Windows XP/Desktop` folder. **Browse...** takes any picture on your Mac (`.bmp`, `.gif`, `.jpg`, `.png`, up to 32 MB and 50 megapixels), adds it to the list and selects it there; it becomes your wallpaper only with **Apply** or **OK** (then it replaces an earlier Browse... picture). Engine XP remembers your choice. A picture that can't be read shows "This picture could not be read." and the desktop keeps our own photo.
-6. **Back to the built-in look.** Control Panel › Appearance and Themes › **Reset**. The folder is forgotten (and a Browse... picture too): our own icons, our own wallpaper. Nothing in your folder is changed or deleted.
+3. **Check the preview.** Under **Preview**, the first row is **wallpaper**: "Found: Bliss.bmp and 19 more" when the wallpapers were found, otherwise "Using ours". Each icon row after it says "Found: …" (point at it for the full path) or "Using ours" (Engine XP's own icon; some slots have no XP file in the collection). A file that's there but can't be used is named in red, with the reason. The status bar says how many icons came from your folder, and the desktop switches to Bliss straight away.
+4. **The font.** The **Font** section says which font the desktop uses: the Tahoma that comes with macOS on a normal Mac, or Verdana on a Mac without Tahoma. Engine XP ships no font file of its own for this, and there's nothing to choose.
+5. **Change the wallpaper.** Right-click an empty spot on the desktop › **Properties** (or **Change the desktop background** in Control Panel). On the **Desktop** tab, click a name in the **Background** list (the preview monitor shows it), choose a **Position** (Center, Tile or Stretch), then **Apply** or **OK**. **Cancel** leaves everything as it was. The list holds (None), **Engine XP** (our own photo, the default), the pictures in your `wallpapers` folder, and every `.bmp`/`.jpg` in the collection's `Wallpapers/Windows XP/Desktop` folder. **Browse...** takes any picture on your Mac (`.bmp`, `.gif`, `.jpg`, `.png`, up to 32 MB and 50 megapixels) and adds it to the list; it becomes your wallpaper only when you click **Apply** or **OK**. Engine XP remembers your choice. A picture that can't be read shows "This picture could not be read." and the desktop keeps our own photo.
+6. **Back to the built-in look.** Control Panel › Appearance and Themes › **Reset**. Engine XP forgets the folder (and any Browse... picture) and goes back to its own icons and wallpaper. Nothing in your folder is changed or deleted.
 
-**If something is not found.** The mapping was made against the collection at commit [`21970f4`](https://github.com/bartekl1/windows-ui-assets/tree/21970f48b8f66b4d44742cb30388c1454512d681) (2026-02-05); **Download ZIP** gives you the newest version, which may have moved or renamed files. If a row says "Using ours" although you expected an XP file: check you picked the top folder (step 2); point at the row to see which file it looks for and check that file is in your folder; or download that commit instead (open the commit link above, then **Code › Download ZIP**) and choose it again. Anything missing simply uses Engine XP's own look, nothing breaks.
+**If something isn't found.** The mapping was made against the collection at commit [`21970f4`](https://github.com/bartekl1/windows-ui-assets/tree/21970f48b8f66b4d44742cb30388c1454512d681) (2026-02-05). **Download ZIP** gives you the newest version, which may have moved or renamed files. If a row says "Using ours" where you expected an XP file: check that you picked the top folder (step 2), point at the row to see which file it looks for, or download that commit instead (open the commit link, then **Code › Download ZIP**) and choose it again. Anything missing just uses Engine XP's own look.
 
-#### How it works (developers)
+Engine XP saves only the folder's path (and the path of a Browse... picture), in its settings folder. Nothing from your folder is copied into the app.
 
-Nothing from the folder is copied into the app or this repo; only the folder's path (and the path of a Browse... picture) is saved, in `own-folder.json` in the app's config folder. Rust (`src-tauri/bridge/src/own_folder.rs`) opens the pickers and does every read; the web view never names a path.
+## Remove it
 
-- The mapping is `src/icons/own-folder.json`: each icon slot with its file in the layout of the [windows-ui-assets](https://github.com/bartekl1/windows-ui-assets) collection, `Icons/Windows XP/ico/<source file>/ICON<n>_1.ico` (for example Chats = `shell32.dll/ICON282_1.ico`), as a path from the collection's root. The paths were checked against that repo at commit `21970f4` (2026-02-05); a test pins them to the recorded file list in `src/icons/fixtures/`.
-- Either folder works as the pick: the collection's root (the whole repo, downloaded or cloned) or its `Icons/Windows XP` folder. Engine XP tells them apart by looking for the mapped file names; it never reads above the picked folder.
-- Any slot also takes the slot-name files of [Make your own icon set](#make-your-own-icon-set) in the picked folder (and in any other chosen folder); they win over the collection's file.
-- Wallpapers: the `wallpapers` kind in the same mapping (`Wallpapers/Windows XP/Desktop`, slot `bliss` = the preselected one). Rust lists only that folder and reads only `.bmp`/`.jpg`/`.jpeg` files lying directly in it (bare names directly in the pick only when the pick IS that folder, found by Bliss being there; never in the collection root or the icons folder). Caps: 1 MB per icon (SVG too, #106), 32 MB per wallpaper or Browse... picture (a 4K 24-bit BMP is ~25 MB); the web view also refuses any picture whose header claims more than 50 megapixels before decoding it. A Browse... picture stays pending in Rust's memory until OK/Apply; only then is its path saved. The choice (file name and Position) is kept in the web view's localStorage (`engine-xp.wallpaper`), never the picture.
-- The Control Panel text names no collection on purpose.
+Quit Engine XP, then:
+
+```sh
+rm -rf "/Applications/Engine XP.app"
+rm -rf ~/Library/Application\ Support/io.github.dgrubelic.enginexp   # the app's settings
+rm -rf ~/Library/Caches/io.github.dgrubelic.enginexp ~/Library/WebKit/io.github.dgrubelic.enginexp
+rm -f ~/Library/Preferences/io.github.dgrubelic.enginexp.plist
+rm -rf ~/Library/Saved\ Application\ State/io.github.dgrubelic.enginexp.savedState
+```
+
+Some of these may not exist; that's fine. Then delete the `engine-xp` folder you cloned (the build output inside it takes a few GB).
+
+There's nothing to undo in Hermes. Your agents, chats, settings and keys belong to Hermes and stay where they are.
+
+## Development
+
+Same requirements as above.
+
+```sh
+npm ci
+npm run dev          # the desktop in a browser at http://localhost:5173 (no Hermes there)
+npm run tauri dev    # the desktop app in its own window, with Hermes
+```
+
+`npm run dev` is enough for UI work. Calls to Hermes need the desktop app; in the browser an error dialog says "Hermes is reachable only from the desktop app (npm run tauri dev)."
+
+The checks to run before a pull request:
+
+```sh
+# web, in the repo root
+npm ci && npm audit --audit-level=high && npm run lint && npm run typecheck && npm test && npm run build
+
+# Rust, in src-tauri/
+mkdir -p ../dist
+cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
+```
+
+`npm run format` fixes formatting. The bridge's chat tests need `python3`.
+
+When dependencies change, re-run `node scripts/third-party-licenses.mjs` to update the third-party licence list.
 
 ## Licence
 
-Engine XP is licensed under the MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Davor Grubelić.
+Engine XP is under the MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Davor Grubelić.
 
-Third-party material: see [NOTICE](NOTICE). Not covered by the MIT licence:
+[NOTICE](NOTICE) lists what the MIT License doesn't cover, each under its own licence:
 
-- the default wallpaper (`src/shell/wallpaper.jpg`): Unsplash License, see [docs/licenses/unsplash-license.md](docs/licenses/unsplash-license.md);
-- third-party code under its own licences, for example [XP.css](https://github.com/botoxparty/XP.css) (MIT) and the pixel fonts it bundles (two under CC BY-SA 3.0, one free to use per its author; details in NOTICE). Every npm and Rust package that ends up in the app is listed with its licence in [docs/licenses/third-party.md](docs/licenses/third-party.md), generated by `node scripts/third-party-licenses.mjs` (re-run it after dependency changes);
-- no Microsoft assets are part of the project. Icons and wallpapers you load from your own folder stay yours and are never shipped.
+- the default wallpaper (`src/shell/wallpaper.jpg`), "Rolling green hills under a bright blue sky" by Shibin Joseph on [Unsplash](https://unsplash.com/@shibinjoseph), under the [Unsplash License](https://unsplash.com/license) (copy in [docs/licenses/unsplash-license.md](docs/licenses/unsplash-license.md));
+- [XP.css](https://github.com/botoxparty/XP.css) (MIT) and the pixel fonts it bundles;
+- the Perfect DOS VGA 437 font by Zeh Fernando;
+- every npm and Rust package in the app, listed with its licence in [docs/licenses/third-party.md](docs/licenses/third-party.md).
+
+No Microsoft assets are part of this project. Icons and wallpapers you load from your own folder stay yours and are never shipped.
+
+Engine XP is not affiliated with or endorsed by Microsoft or Nous Research. Windows and Windows XP are trademarks of Microsoft Corporation.
