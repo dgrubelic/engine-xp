@@ -1,3 +1,4 @@
+import { described } from '../../shell/described';
 import { useWindowManager } from '../../wm/context';
 import { showOnBoard } from './boardLinks';
 import './board.css';
@@ -10,7 +11,8 @@ export function BoardChip({ task }: { task: string }) {
     <button
       type="button"
       className="xp-plain board-chip"
-      title="Show this task on the Board"
+      data-tip="Show this task on the Board"
+      {...described('Show this task on the Board')}
       onClick={() => showOnBoard(openApp, { kind: 'task', task })}
     >
       board task {task}

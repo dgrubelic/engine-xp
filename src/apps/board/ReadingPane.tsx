@@ -274,7 +274,8 @@ function OpenChat({
         <button
           type="button"
           className="board__split-main"
-          title={tip}
+          data-tip={tip}
+          {...described(tip)}
           onClick={() => onOpen(main)}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowDown') return;
@@ -290,7 +291,8 @@ function OpenChat({
           className="board__split-arrow"
           aria-label="Open chat menu"
           aria-haspopup="menu"
-          title="Every run's chat"
+          data-tip="Every run's chat"
+          {...described("Every run's chat")}
           onClick={(e) => onMenu(e.currentTarget, items)}
         >
           <span aria-hidden="true">▾</span>
