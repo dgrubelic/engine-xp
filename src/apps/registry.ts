@@ -15,6 +15,8 @@ import { DisplayProperties } from './displayProperties/DisplayProperties';
 import { DISPLAY_PROPERTIES_APP } from './displayProperties/displayPropertiesApp';
 import { MY_COMPUTER_APP, MyComputer } from './MyComputer';
 import { Notepad } from './Notepad';
+import { Patience } from './patience/Patience';
+import { PATIENCE_APP } from './patience/patienceMenus';
 import { ProjectFolder } from './ProjectFolder';
 import { PROJECT_FOLDER_APP } from './projectFolderWindow';
 import type { AppDefinition } from './types';
@@ -102,6 +104,17 @@ export const apps: readonly AppDefinition[] = [
     icon: 'notepad',
     component: Notepad,
     defaultSize: { width: 520, height: 360 },
+  },
+  {
+    // Wingy's Patience (#155, epic #115): our own card game on Klondike rules. Desktop icon and
+    // Start menu entry. The minimum size holds the longest possible column (concept 02).
+    id: PATIENCE_APP,
+    name: "Wingy's Patience",
+    icon: 'patience',
+    component: Patience,
+    defaultSize: { width: 660, height: 540 },
+    minSize: { width: 470, height: 470 },
+    singleInstance: true,
   },
   {
     // Its own desktop icon (first, as in XP) and the Start menu's Places column open it.

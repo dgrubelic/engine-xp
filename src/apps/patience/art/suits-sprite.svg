@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- Engine XP #153, Wingy's Patience: our own drawing for Engine XP. Not taken, traced or adapted from any existing deck. -->
+  <symbol id="suit-spades" viewBox="-12 -12 24 24"><path d="M0-10.4C-3.4-6.2-10.2-2.6-10.2 2C-10.2 5.2-7.8 7-5.4 7C-3.6 7-2.2 6.2-1.3 5L-2.8 10.2H2.8L1.3 5C2.2 6.2 3.6 7 5.4 7C7.8 7 10.2 5.2 10.2 2C10.2-2.6 3.4-6.2 0-10.4Z" fill="currentColor"/></symbol>
+  <symbol id="suit-hearts" viewBox="-12 -12 24 24"><path d="M0 9.6C-4.2 6.4-10.4 1.6-10.4-3.6C-10.4-7.4-7.6-9.8-4.9-9.8C-2.6-9.8-0.9-8.4 0-6.4C0.9-8.4 2.6-9.8 4.9-9.8C7.6-9.8 10.4-7.4 10.4-3.6C10.4 1.6 4.2 6.4 0 9.6Z" fill="currentColor"/></symbol>
+  <symbol id="suit-diamonds" viewBox="-12 -12 24 24"><path d="M0-10.6C2.2-6.6 4.9-3.2 8 0C4.9 3.2 2.2 6.6 0 10.6C-2.2 6.6-4.9 3.2-8 0C-4.9-3.2-2.2-6.6 0-10.6Z" fill="currentColor"/></symbol>
+  <symbol id="suit-clubs" viewBox="-12 -12 24 24"><path d="M0-10.2C2.6-10.2 4.6-8.2 4.6-5.6C4.6-4.4 4.2-3.4 3.5-2.6C4-2.8 4.6-2.9 5.2-2.9C7.8-2.9 9.8-0.9 9.8 1.7C9.8 4.3 7.8 6.3 5.2 6.3C3.6 6.3 2.2 5.5 1.3 4.3L2.8 10.2H-2.8L-1.3 4.3C-2.2 5.5-3.6 6.3-5.2 6.3C-7.8 6.3-9.8 4.3-9.8 1.7C-9.8-0.9-7.8-2.9-5.2-2.9C-4.6-2.9-4-2.8-3.5-2.6C-4.2-3.4-4.6-4.4-4.6-5.6C-4.6-8.2-2.6-10.2 0-10.2Z" fill="currentColor"/></symbol>
+</svg>

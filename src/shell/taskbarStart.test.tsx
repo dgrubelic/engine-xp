@@ -105,6 +105,7 @@ describe('Start menu All Programs (#66)', () => {
       'My Computer',
       'Notepad',
       'Wingy',
+      "Wingy's Patience",
       'zebra-shop',
       'bakery-site',
     ]);
@@ -262,6 +263,7 @@ describe('desktop right-click (#66)', () => {
       'Board',
       'Chats',
       'Notepad',
+      "Wingy's Patience",
       'zebra-shop',
     ]);
   });

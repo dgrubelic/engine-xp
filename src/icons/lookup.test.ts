@@ -23,8 +23,14 @@ const IMAGE = /\.(svg|png|ico|gif|jpe?g|webp|bmp)\b/;
  * (`app.picture`) falls back to `iconUrl` otherwise.
  */
 const APP_MARK_FILE = '/src/apps/appMark.ts';
+/**
+ * The second exception: Wingy's Patience's card art (#155: backs, court pictures, suit
+ * sprite) are pictures of the game, not icons, and never come from the own icon folder. They
+ * come from that one file.
+ */
+const CARD_ART_FILE = '/src/apps/patience/cardArt.ts';
 const IMG_SRC =
-  /\ssrc=\{(iconUrl\(|APP_MARK\[\d+\]\.src\}|app\.picture\?\.\[\d+\]\.src \?\? iconUrl\()/;
+  /\ssrc=\{(iconUrl\(|APP_MARK\[\d+\]\.src\}|app\.picture\?\.\[\d+\]\.src \?\? iconUrl\(|cardBackUrl\()/;
 
 describe('one icon lookup', () => {
   test('the guard sees the source', () => {
@@ -44,7 +50,7 @@ describe('one icon lookup', () => {
 
   test('no image file is imported or globbed outside src/icons/index.ts (and the app mark)', () => {
     const offenders = Object.entries(code)
-      .filter(([path]) => path !== '/src/icons/index.ts' && path !== APP_MARK_FILE)
+      .filter(([path]) => !['/src/icons/index.ts', APP_MARK_FILE, CARD_ART_FILE].includes(path))
       .filter(([, text]) =>
         text
           .split('\n')

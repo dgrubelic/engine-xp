@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Engine XP icon (#155), Wingy's Patience: two of our own cards, the back with the wing from our app icon. Drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d8bff"/><stop offset=".55" stop-color="#1259e0"/><stop offset="1" stop-color="#0b3c9c"/></linearGradient>
+    <linearGradient id="pcf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eaf7"/></linearGradient>
+    <linearGradient id="pcw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9e2ff"/></linearGradient>
+  </defs>
+  <g transform="rotate(-14 10 18)">
+    <rect x="3.5" y="6.5" width="15" height="21" rx="1.5" fill="#fff" stroke="#3d4f73"/>
+    <rect x="5" y="8" width="12" height="18" rx="1" fill="url(#pcb)"/>
+    <path d="M7.5 20.5C8 16 11 12.5 15 11.5C13.5 13 13 14.5 13.2 15.6C12 16 11.2 16.8 10.9 17.8C10 18 9 19 8.6 20.6Z" fill="url(#pcw)" stroke="#0b3c9c" stroke-width=".6"/>
+  </g>
+  <rect x="13.5" y="3.5" width="15" height="21" rx="1.5" fill="url(#pcf)" stroke="#3d4f73"/>
+  <text x="15.4" y="10.6" font-family="Verdana, sans-serif" font-weight="bold" font-size="6.5" fill="#c4161c">A</text>
+  <path d="M21 20.4C19 18.9 16.2 16.8 16.2 14.4C16.2 12.7 17.4 11.6 18.7 11.6C19.7 11.6 20.5 12.2 21 13.1C21.5 12.2 22.3 11.6 23.3 11.6C24.6 11.6 25.8 12.7 25.8 14.4C25.8 16.8 23 18.9 21 20.4Z" fill="#c4161c" stroke="#7a0b10" stroke-width=".5"/>
+</svg>

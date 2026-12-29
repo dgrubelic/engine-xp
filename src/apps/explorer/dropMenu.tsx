@@ -10,7 +10,7 @@ import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
  * `MenuBar`, #62). */
 function below(anchor: HTMLElement): { x: number; y: number } {
   const box = anchor
-    .closest('.explorer, .agent-window, .chat-window, .chats, .notepad')
+    .closest('.explorer, .agent-window, .chat-window, .chats, .notepad, .patience')
     ?.getBoundingClientRect();
   const r = (anchor.closest('[data-menu-anchor]') ?? anchor).getBoundingClientRect();
   return { x: r.left - (box?.left ?? 0), y: r.bottom - (box?.top ?? 0) };

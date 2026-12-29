@@ -1,0 +1,254 @@
+/* Wingy's Patience (#155): the XP-era card game window. Menu bar as Notepad's (H-5), felt
+   table, status bar with Score and Time. Card sizes come from the window as CSS variables
+   (`--card-w`, `--card-h`, `--gap`, `--side`), set from one ResizeObserver (layout.ts). */
+
+.patience {
+  /* Holds the menu bar's drop-downs and the window-owned dialogs. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #ece9d8;
+}
+
+.patience > .explorer__menubar {
+  margin: 0;
+}
+
+.patience .explorer__menubar-item {
+  --btn-focus: transparent;
+  padding: 2px 7px;
+}
+
+.patience .explorer__menubar-item:hover,
+.patience .explorer__menubar-item:focus-visible,
+.patience .explorer__menubar-item--open {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.patience .desktop-menu {
+  z-index: 3;
+  white-space: nowrap;
+}
+
+/* The felt: concept 01 / art README, a soft light a little above the centre. */
+.patience__table {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  background: radial-gradient(ellipse at 50% 42%, #2f8f4b, #17592c 75%);
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.patience__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.patience__pile {
+  position: absolute;
+  width: var(--card-w);
+  height: var(--card-h);
+}
+
+.patience__card,
+.patience__empty,
+.patience__back,
+button.patience__pile > * {
+  position: absolute;
+  width: var(--card-w);
+  height: var(--card-h);
+}
+
+.patience__card,
+.patience__face,
+.patience__back {
+  display: block;
+}
+
+/* Inside a card or a card button: pinned to its top left (a button centres its content, and
+   WebKit gives an absolute child with `top: auto` that centred spot). */
+.patience__back,
+button.patience__pile > * {
+  top: 0;
+  left: 0;
+}
+
+/* The two card buttons (stock, a face-down column top): no XP button look, only the card. */
+button.xp-plain.patience__pile,
+button.xp-plain.patience__card {
+  --btn-bg: transparent;
+  --btn-shadow: none;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: calc(var(--card-w) * 0.075);
+  cursor: default;
+}
+
+/* Visible focus: XP's dotted rectangle, plus a light edge so it shows on the dark felt. */
+button.xp-plain.patience__pile:focus-visible,
+button.xp-plain.patience__card:focus-visible {
+  --btn-focus: transparent;
+  outline: 1px dotted #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px #000;
+}
+
+button.xp-plain.patience__pile:disabled {
+  opacity: 1;
+}
+
+/* An empty place: a darker outline on the felt (concept 01). */
+.patience__empty {
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1.5px solid rgb(255 255 255 / 45%);
+  border-radius: calc(var(--card-w) * 0.075);
+  background: rgb(0 0 0 / 12%);
+}
+
+/* Foundations: a faint "A", any Ace may start one. */
+.patience__empty--ace {
+  display: grid;
+  place-items: center;
+  color: rgb(255 255 255 / 35%);
+  font:
+    bold calc(var(--card-w) * 0.42) Verdana,
+    Tahoma,
+    sans-serif;
+}
+
+/* The empty stock with cards to turn back over: a ring with an arrow head. */
+.patience__empty--again::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--card-w) * 0.36);
+  height: calc(var(--card-w) * 0.36);
+  box-sizing: border-box;
+  border: calc(var(--card-w) * 0.05) solid rgb(255 255 255 / 45%);
+  border-top-color: transparent;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(-30deg);
+}
+
+.patience__statusbar {
+  margin-top: 0;
+}
+
+.patience__score,
+.patience__time {
+  flex: none;
+  min-width: 72px;
+  margin: 0;
+  padding: 0 6px;
+}
+
+.patience__rest {
+  flex: 1;
+  margin: 0;
+}
+
+/* Window-owned dialogs (Card Back…, How to Play, About). */
+.patience-dialog {
+  width: min(360px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.patience-dialog__body {
+  overflow: auto;
+}
+
+.patience-dialog__body p {
+  margin: 0 0 8px;
+}
+
+.patience-dialog__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.patience-dialog__buttons button {
+  min-width: 75px;
+}
+
+.patience-backs {
+  width: min(260px, calc(100% - 16px));
+}
+
+.patience-backs__list {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #7f9db9;
+  background: #fff;
+}
+
+/* XP.css draws radio labels with a ::before circle: these are pictures, not radio rows. */
+.patience-backs__choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+}
+
+.patience-backs .patience-backs__choice::before {
+  display: none;
+}
+
+.patience-backs__choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.patience-backs__choice img {
+  display: block;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: 1px;
+}
+
+.patience-backs__choice:has(input:checked) img {
+  border-color: #316ac5;
+}
+
+.patience-backs__choice:has(input:focus-visible) .patience-backs__name {
+  outline: 1px dotted #000;
+}
+
+.patience-backs__name {
+  font-size: 11px;
+}
+
+.patience-help__text {
+  line-height: 1.45;
+}
+
+.patience-about__head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.patience-about__name {
+  font-weight: bold;
+}

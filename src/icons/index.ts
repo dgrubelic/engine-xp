@@ -46,6 +46,9 @@ export const LINE_ICONS = [
   'assistant',
   // Board (#92): our own line clipboard; own-folder slot board.png (no XP file exists).
   'board',
+  // Wingy's Patience (#155): two of our own cards; own-folder slot patience.png (no mapped XP
+  // file: the game is ours, not XP's card game).
+  'patience',
   // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
   // new-chat.png, show-in-finder.png, system-info.png (closest XP: shell32 ICON16_1.ico),
   // desktop.png (XP: shell32 ICON35_1.ico).
