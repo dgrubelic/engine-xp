@@ -888,6 +888,9 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 }
 
 .chat-window__transcript {
+  /* Contains its absolutely placed children (the hidden "Thinking:" label), so they are
+     clipped here and do not stretch the window body (#110). */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
