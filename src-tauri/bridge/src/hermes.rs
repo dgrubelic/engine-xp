@@ -1,13 +1,14 @@
 //! Finding and running the `hermes` executable.
 //!
-//! [`spawn_hermes`] (one-shot calls) and [`start_hermes`] (long-running `hermes acp`) are the
-//! ONLY ways the app runs Hermes. The only other process this crate starts is the login-shell
-//! probe in [`find_hermes`] (a fixed command, no user input). All three go through the same
+//! [`spawn_hermes`] (one-shot calls), [`stream_hermes`] (one-shot calls whose output is read as
+//! a stream) and [`start_hermes`] (long-running `hermes acp`) are the ONLY ways the app runs
+//! Hermes. The only other process this crate starts is the login-shell
+//! probe in [`find_hermes`] (a fixed command, no user input). All of them go through the same
 //! private [`spawn_child`], so there is a single spawn site.
 
 use serde::Serialize;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -187,6 +188,73 @@ fn spawn_child(program: &Path, args: &[&str], stdin: Stdio) -> Result<Child, Her
     }
 }
 
+/// What a [`stream_hermes`] reader could not use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unreadable {
+    /// Not the expected format at all: Hermes's own text (e.g. an `Error: ...` line it printed
+    /// on stdout), its first line only, unchanged.
+    Text(String),
+    /// The format is right but the shape is not. Never carries the output (it may hold
+    /// transcripts).
+    Shape(String),
+}
+
+/// Run `hermes <args>` like [`spawn_hermes`], but hand its stdout to `read` as a stream instead
+/// of collecting it. For output too big to hold, e.g. `sessions export` (whole transcripts):
+/// `read` keeps only what it needs. Whatever `read` leaves unread is drained and dropped, so
+/// Hermes never blocks on a full pipe.
+/// - A non-zero exit gives [`HermesError::Exit`] with Hermes's stderr unchanged; its `stdout`
+///   is the reader's [`Unreadable::Text`] (Hermes prints some errors on stdout), else empty
+///   (streamed output is not kept).
+/// - Exit 0 with output the reader could not use gives [`HermesError::Parse`] (`output` = the
+///   [`Unreadable::Text`], empty for [`Unreadable::Shape`]).
+pub fn stream_hermes<T: Send + 'static>(
+    hermes: &Path,
+    args: &[&str],
+    timeout: Duration,
+    read: impl FnOnce(&mut dyn BufRead) -> Result<T, Unreadable> + Send + 'static,
+) -> Result<T, HermesError> {
+    let command = display_command(hermes, args);
+    let mut child = spawn_child(hermes, args, Stdio::null())?;
+    let (tx, rx) = mpsc::channel();
+    if let Some(pipe) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut reader = BufReader::new(pipe);
+            let value = read(&mut reader);
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            let _ = tx.send(value);
+        });
+    }
+    let stderr = read_in_background(child.stderr.take());
+    let status = wait_for(&mut child, &command, timeout, &stderr)?;
+    let value = rx.recv_timeout(PIPE_GRACE);
+    if !status.success() {
+        return Err(HermesError::Exit {
+            command,
+            code: status.code(),
+            stdout: match value {
+                Ok(Err(Unreadable::Text(text))) => text,
+                _ => String::new(),
+            },
+            stderr: collect(&stderr),
+        });
+    }
+    let parse = |message: String, output: String| HermesError::Parse {
+        command: command.clone(),
+        message,
+        output,
+    };
+    match value {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(Unreadable::Text(text))) => Err(parse("unexpected output".into(), text)),
+        Ok(Err(Unreadable::Shape(message))) => Err(parse(message, String::new())),
+        Err(_) => Err(parse(
+            "Hermes finished, but its output did not end".into(),
+            String::new(),
+        )),
+    }
+}
+
 /// A one-shot call: no stdin, piped output, hard timeout.
 fn run_process(
     program: &Path,
@@ -197,32 +265,7 @@ fn run_process(
     let mut child = spawn_child(program, args, Stdio::null())?;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
-
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
-            Ok(None) => break None,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(HermesError::Spawn {
-                    command,
-                    message: e.to_string(),
-                });
-            }
-        }
-    };
-    let Some(status) = status else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(HermesError::Timeout {
-            command,
-            seconds: timeout.as_secs(),
-            stderr: collect(&stderr),
-        });
-    };
+    let status = wait_for(&mut child, &command, timeout, &stderr)?;
     Ok((
         status,
         Output {
@@ -230,6 +273,40 @@ fn run_process(
             stderr: collect(&stderr),
         },
     ))
+}
+
+/// Wait for a one-shot child, at most `timeout`; past it the child is killed and
+/// [`HermesError::Timeout`] returned (with the stderr read so far).
+fn wait_for(
+    child: &mut Child,
+    command: &str,
+    timeout: Duration,
+    stderr: &Reader,
+) -> Result<std::process::ExitStatus, HermesError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(HermesError::Timeout {
+                    command: command.to_string(),
+                    seconds: timeout.as_secs(),
+                    stderr: collect(stderr),
+                });
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(HermesError::Spawn {
+                    command: command.to_string(),
+                    message: e.to_string(),
+                });
+            }
+        }
+    }
 }
 
 /// A pipe read on its own thread: bytes so far, plus a signal at end of file.
@@ -450,6 +527,86 @@ mod tests {
             !dir.join("hermes.finished").exists(),
             "process was not killed"
         );
+    }
+
+    #[test]
+    fn streamed_output_goes_to_the_reader_not_into_a_buffer() {
+        let h = fake_hermes(&tmp("stream"), r#"printf 'a\nb\n'; printf 'warn\n' >&2"#);
+        let lines = stream_hermes(&h, &["sessions", "export"], T, |r| {
+            Ok(r.lines().map(|l| l.unwrap()).collect::<Vec<_>>())
+        })
+        .unwrap();
+        assert_eq!(lines, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_reader_that_stops_early_does_not_block_hermes() {
+        // 1 MB of output, far more than a pipe holds: the rest must be drained, not left.
+        let h = fake_hermes(
+            &tmp("drain"),
+            r#"head -c 1048576 /dev/zero | tr '\0' 'x'; echo; echo done >&2"#,
+        );
+        let first = stream_hermes(&h, &[], T, |r| {
+            let mut b = [0u8; 4];
+            r.read_exact(&mut b)
+                .map(|_| b)
+                .map_err(|e| Unreadable::Shape(e.to_string()))
+        })
+        .unwrap();
+        assert_eq!(&first, b"xxxx");
+    }
+
+    #[test]
+    fn a_failed_stream_keeps_stderr_and_drops_stdout() {
+        let h = fake_hermes(
+            &tmp("streamfail"),
+            r#"printf '{"messages":["private"]}\n'; printf 'Error: no such profile\n' >&2; exit 2"#,
+        );
+        let err = stream_hermes(&h, &["x"], T, |_| Ok(())).unwrap_err();
+        assert_eq!(
+            err,
+            HermesError::Exit {
+                command: "hermes x".into(),
+                code: Some(2),
+                stdout: String::new(),
+                stderr: "Error: no such profile\n".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_error_hermes_prints_on_stdout_reaches_the_exit_error() {
+        // Hermes prints export errors on stdout and exits 1 (e.g. its max_export_messages guard).
+        let h = fake_hermes(
+            &tmp("streamstdout"),
+            r#"printf 'Error: made-up session is too large to export\n'; exit 1"#,
+        );
+        let read = |r: &mut dyn BufRead| -> Result<(), Unreadable> {
+            let mut line = String::new();
+            r.read_line(&mut line).unwrap();
+            Err(Unreadable::Text(line.trim_end().into()))
+        };
+        assert_eq!(
+            stream_hermes(&h, &["x"], T, read).unwrap_err(),
+            HermesError::Exit {
+                command: "hermes x".into(),
+                code: Some(1),
+                stdout: "Error: made-up session is too large to export".into(),
+                stderr: String::new(),
+            }
+        );
+        let ok = fake_hermes(&tmp("streamtext0"), "printf 'Something else\\n'");
+        assert!(matches!(
+            stream_hermes(&ok, &["x"], T, read).unwrap_err(),
+            HermesError::Parse { output, .. } if output == "Something else"
+        ));
+    }
+
+    #[test]
+    fn a_stream_past_its_timeout_is_killed() {
+        let h = fake_hermes(&tmp("streamslow"), "printf 'a\\n'; sleep 3");
+        let err = stream_hermes(&h, &["x"], Duration::from_millis(300), |_| Ok(())).unwrap_err();
+        assert!(matches!(err, HermesError::Timeout { ref command, .. } if command == "hermes x"));
     }
 
     #[test]

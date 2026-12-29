@@ -9,6 +9,7 @@ use hermes_bridge::calls;
 use hermes_bridge::connections::{ConnectionInfo, Connections};
 use hermes_bridge::hermes::HermesError;
 use hermes_bridge::profiles::Profile;
+use hermes_bridge::projects;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -84,6 +85,24 @@ async fn kanban_list(
 ) -> Result<Value, HermesError> {
     with_hermes(&connections, connection_id, |_, _, h| {
         calls::kanban_list(&h)
+    })
+    .await
+}
+
+/// Projects (desktop folders) and every listed chat with its place, for all profiles (#21).
+/// Read on open and on refresh only; never polled (one `sessions export` per profile).
+/// A failing `profile list` rejects; a failing profile shows up in `errors`.
+#[tauri::command]
+async fn projects(
+    connections: State<'_, Shared>,
+    connection_id: String,
+) -> Result<projects::Snapshot, HermesError> {
+    with_hermes(&connections, connection_id, |_, _, h| {
+        let names: Vec<String> = calls::profile_list(&h)?
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        Ok(projects::load(&h, &names))
     })
     .await
 }
@@ -324,6 +343,7 @@ fn main() {
             hermes_version,
             profile_list,
             kanban_list,
+            projects,
             hermes_pause,
             hermes_resume,
             acp_open,

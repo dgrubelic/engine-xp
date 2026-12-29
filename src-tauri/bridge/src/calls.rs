@@ -1,17 +1,21 @@
 //! The Hermes CLI calls the app makes, each with its own timeout. All go through
-//! [`spawn_hermes`]; this file only picks the args and reads the answer.
+//! [`spawn_hermes`] (or [`stream_hermes`] for the export); this file only picks the args and
+//! reads the answer.
 
-use crate::hermes::{spawn_hermes, HermesError};
+use crate::hermes::{spawn_hermes, stream_hermes, HermesError};
 use crate::profiles::{self, Profile};
+use crate::projects;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
-/// `--version` and `profile list` are quick; a cold first run can still prepare Hermes's
-/// runtime, so leave room.
+/// `--version`, `profile list`, `project list/show` are quick; a cold first run can still
+/// prepare Hermes's runtime, so leave room.
 const QUICK: Duration = Duration::from_secs(30);
 /// `kanban list`, `pause`, `resume`.
 const BOARD: Duration = Duration::from_secs(30);
+/// `sessions export`: every chat with its whole transcript; size unknown on real profiles.
+const EXPORT: Duration = Duration::from_secs(120);
 
 /// `hermes --version`: the first line, e.g. `Hermes Agent v1.1.0 (2026.9.24) · stable · local
 /// 064c0c9df2d1`. The later lines (install directory, Python, ...) are not kept: they hold the
@@ -44,6 +48,28 @@ pub fn kanban_list(hermes: &Path) -> Result<Value, HermesError> {
         message: format!("not JSON: {e}"),
         output: out.stdout,
     })
+}
+
+/// `hermes -p <profile> project list` (active projects; the text, parsed in `projects`).
+pub fn project_list(hermes: &Path, profile: &str) -> Result<String, HermesError> {
+    Ok(spawn_hermes(hermes, &["-p", profile, "project", "list"], QUICK)?.stdout)
+}
+
+/// `hermes -p <profile> project show <slug>` (the text, parsed in `projects`). Hermes prints
+/// "no such project" on stdout with exit 1; that comes back as `Exit` with its text.
+pub fn project_show(hermes: &Path, profile: &str, slug: &str) -> Result<String, HermesError> {
+    Ok(spawn_hermes(hermes, &["-p", profile, "project", "show", slug], QUICK)?.stdout)
+}
+
+/// `hermes -p <profile> sessions export --format jsonl -`, streamed: only the metadata of the
+/// chats plain `sessions list` shows is kept (see `projects::read_export`). The export holds
+/// every transcript, so it is never collected, kept or logged. Hermes prints its export errors
+/// on stdout with exit 1; that text comes back in `Exit.stdout`, unchanged.
+pub fn sessions_export(hermes: &Path, profile: &str) -> Result<Vec<projects::Row>, HermesError> {
+    let args = [
+        "-p", profile, "sessions", "export", "--format", "jsonl", "-",
+    ];
+    stream_hermes(hermes, &args, EXPORT, projects::read_export)
 }
 
 /// `hermes pause`: Hermes's global stop for NEW work (running turns finish). Only ever called

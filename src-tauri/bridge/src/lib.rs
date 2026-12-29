@@ -12,3 +12,4 @@ pub mod calls;
 pub mod connections;
 pub mod hermes;
 pub mod profiles;
+pub mod projects;
