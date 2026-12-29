@@ -85,6 +85,8 @@ pub struct Chat {
     /// Unix seconds.
     pub last_active: Option<f64>,
     pub started_at: Option<f64>,
+    /// Hermes's pin (`sessions pin`, the Desktop's "Pinned" section).
+    pub pinned: bool,
     /// The project it is in (id in its own profile); `None` = Hermes's "No project".
     pub project_id: Option<String>,
     /// The desktop folder it shows in ([`Folder::key`]); `None` = My Computer.
@@ -280,6 +282,9 @@ pub struct Row {
     pub archived: Option<Value>,
     #[serde(default)]
     pub hidden: Option<Value>,
+    /// Hermes's durable keep flag (`sessions pin`), behind its Desktop's "Pinned" section.
+    #[serde(default)]
+    pub pinned: Option<Value>,
     #[serde(default)]
     pub message_count: Option<u64>,
     /// JSON text (or an object); only its `_branched_from` / `_reset_from` / `_delegate_from`
@@ -572,6 +577,7 @@ pub fn build(
                 git_repo_root: row.git_repo_root,
                 last_active: row.last_active,
                 started_at: row.started_at,
+                pinned: truthy(&row.pinned),
             }
         })
         .collect();
@@ -1122,14 +1128,26 @@ bare                     Bare  [0 folder(s)]\n  spaced-x                 Spaced 
                 d
             },
             with("telegram", "source", "telegram".into()),
+            with("pinned", "pinned", 1.into()),
         ]);
         let rows = read_export(&mut text.as_bytes()).unwrap();
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["c1", "branch", "telegram"]);
+        assert_eq!(ids, ["c1", "branch", "telegram", "pinned"]);
         assert_eq!(rows[0].title.as_deref(), Some("Fix header"));
         assert_eq!(rows[0].last_active, Some(1798500000.5));
         let kept = format!("{:?}", rows);
         assert!(!kept.contains("private") && !kept.contains("made-up prompt"));
+        let pins: Vec<_> = build(
+            vec![],
+            rows.into_iter().map(|r| ("ann".into(), r)).collect(),
+            vec![],
+        )
+        .chats
+        .into_iter()
+        .filter(|c| c.pinned)
+        .map(|c| c.id)
+        .collect();
+        assert_eq!(pins, ["pinned"]);
     }
 
     #[test]

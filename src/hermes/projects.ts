@@ -45,6 +45,8 @@ export interface Chat {
   /** Unix seconds. */
   lastActive: number | null;
   startedAt: number | null;
+  /** Hermes's pin (`sessions pin`, the Desktop's "Pinned" section). */
+  pinned: boolean;
   /** Project id in the chat's own profile; null = Hermes's "No project". */
   projectId: string | null;
   /** `ProjectFolder.key` it shows in; null = My Computer. */
@@ -62,6 +64,19 @@ export interface ProjectsSnapshot {
 
 export const loadProjects = (connectionId: string) =>
   call<ProjectsSnapshot>('projects', { connectionId });
+
+/** `hermes -p <profile> sessions rename`; only from the user's rename. Hermes's text back. */
+export const renameChat = (connectionId: string, chat: Chat, title: string) =>
+  call<string>('session_rename', {
+    connectionId,
+    profile: chat.profile,
+    sessionId: chat.id,
+    title,
+  });
+
+/** `hermes -p <profile> sessions pin|unpin`; only from the user's click. */
+export const pinChat = (connectionId: string, chat: Chat, pinned: boolean) =>
+  call<string>('session_pin', { connectionId, profile: chat.profile, sessionId: chat.id, pinned });
 
 /** Chats in one desktop folder; `null` = the "No project" chats (My Computer). */
 export function chatsIn(snapshot: ProjectsSnapshot, folder: string | null): Chat[] {

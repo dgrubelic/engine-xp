@@ -26,6 +26,7 @@ const chat = (id: string, profile: string, folder: string | null) => ({
   gitRepoRoot: null,
   lastActive: null,
   startedAt: null,
+  pinned: false,
   projectId: folder ? 'p_1' : null,
   folder,
 });

@@ -107,6 +107,36 @@ async fn projects(
     .await
 }
 
+/// `sessions rename` of one chat; only from the user's rename.
+#[tauri::command]
+async fn session_rename(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+    title: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::session_rename(&h, &profile, &session_id, &title)
+    })
+    .await
+}
+
+/// `sessions pin` / `unpin` of one chat; only from the user's click.
+#[tauri::command]
+async fn session_pin(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+    pinned: bool,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::session_pin(&h, &profile, &session_id, pinned)
+    })
+    .await
+}
+
 /// Hermes's global pause (new work only). The UI calls this only on the user's click.
 #[tauri::command]
 async fn hermes_pause(
@@ -344,6 +374,8 @@ fn main() {
             profile_list,
             kanban_list,
             projects,
+            session_rename,
+            session_pin,
             hermes_pause,
             hermes_resume,
             acp_open,

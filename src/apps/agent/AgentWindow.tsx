@@ -1,0 +1,396 @@
+import { homeDir } from '@tauri-apps/api/path';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import { acpAgent } from '../../hermes/acp';
+import { HermesError, THIS_MAC } from '../../hermes/bridge';
+import { useShowError } from '../../hermes/errorContext';
+import {
+  loadProjects,
+  pinChat,
+  renameChat,
+  type Chat,
+  type ProjectsSnapshot,
+} from '../../hermes/projects';
+import { iconUrl } from '../../icons';
+import { useWindowManager } from '../../wm/context';
+import type { AppProps } from '../types';
+import {
+  ALL,
+  filterOptions,
+  groupsOf,
+  lastActiveText,
+  newChatTargets,
+  resumeNote,
+  sameFilter,
+  type ProjectFilter,
+} from './agentChats';
+
+type Loaded = { ok: true; snapshot: ProjectsSnapshot } | { ok: false; error: unknown };
+
+/** The #21 snapshot (every profile; this window shows one). */
+async function load(): Promise<Loaded> {
+  try {
+    return { ok: true, snapshot: await loadProjects(THIS_MAC) };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+/**
+ * One agent's window (#22, wireframe 04), opened from a Chats contact: its chats grouped by
+ * Hermes project with a project filter, New chat, Pin and Rename. Never a chat pane: a chat
+ * opens in its own window.
+ */
+export function AgentWindow({ windowId, params }: AppProps) {
+  const profile = params.profile ?? '';
+  const showError = useShowError();
+  const { openApp } = useWindowManager();
+  const [snapshot, setSnapshot] = useState<ProjectsSnapshot | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [filter, setFilter] = useState<ProjectFilter>(ALL);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState<Chat | null>(null);
+
+  /** Shows a read of Hermes; failures and this profile's own error go to the dialog. */
+  const apply = useCallback(
+    (result: Loaded) => {
+      if (result.ok) {
+        setSnapshot(result.snapshot);
+        const mine = result.snapshot.errors.find((e) => e.profile === profile);
+        if (mine) showError(new HermesError(mine.error));
+      } else {
+        showError(result.error);
+      }
+      setBusy(false);
+    },
+    [profile, showError],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void load().then((result) => {
+      if (live) apply(result);
+    });
+    return () => {
+      live = false;
+    };
+  }, [apply]);
+
+  const newRef = useRef<HTMLDivElement>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+
+  // The New chat menu: first item focused on open, closed by a mousedown outside it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    function outside(e: MouseEvent) {
+      if (!newRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    }
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, [menuOpen]);
+
+  function menuKeyDown(e: KeyboardEvent<HTMLUListElement>) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setMenuOpen(false);
+      newButtonRef.current?.focus();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    items[(at + step + items.length) % items.length]?.focus();
+  }
+
+  async function reload() {
+    setBusy(true);
+    apply(await load());
+  }
+
+  function openChat(sessionId: string, title: string, cwd: string | null) {
+    openApp('chat', {
+      title,
+      key: `${THIS_MAC}/${profile}/${sessionId}`,
+      params: { profile, sessionId, ...(cwd ? { cwd } : {}) },
+    });
+  }
+
+  /** ACP `session/new` in a project's primary folder, or the home folder for No project. */
+  async function newChat(cwd: string | null) {
+    setMenuOpen(false);
+    try {
+      const folder = cwd ?? (await homeDir());
+      const id = await acpAgent(THIS_MAC, profile).newSession(folder);
+      openChat(id, `New chat · ${profile}`, folder);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function act(run: () => Promise<unknown>) {
+    try {
+      await run();
+    } catch (e) {
+      showError(e);
+    }
+    await reload();
+  }
+
+  const chats = snapshot?.chats.filter((c) => c.profile === profile) ?? [];
+  const current = chats.find((c) => c.id === selected) ?? null;
+  // The selected chat's resume reason, so keyboard users get it too (not only on hover).
+  const currentNote = current ? resumeNote(current) : null;
+  const groups = snapshot ? groupsOf(snapshot, profile, filter) : [];
+  const options = snapshot ? filterOptions(snapshot, profile) : [];
+  const targets = snapshot ? newChatTargets(snapshot, profile) : [];
+  const shown = groups.reduce((n, g) => n + g.chats.length, 0);
+  const filterId = `${windowId}-filter`;
+
+  return (
+    <div className="agent-window">
+      <div className="agent-window__head">
+        <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
+        <div>
+          <p className="agent-window__name">{profile}</p>
+          <p className="agent-window__detail">
+            {params.model && params.model !== '—' ? `${params.model} · ` : ''}Hermes profile &ldquo;
+            {profile}&rdquo;
+          </p>
+        </div>
+      </div>
+
+      <div className="agent-window__bar">
+        <div className="agent-window__new" ref={newRef}>
+          <button
+            type="button"
+            ref={newButtonRef}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            disabled={!snapshot}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            + New chat ▾
+          </button>
+          {menuOpen && (
+            <ul
+              className="agent-window__menu"
+              role="menu"
+              aria-label="New chat"
+              ref={menuRef}
+              onKeyDown={menuKeyDown}
+              // WebKit does not focus a clicked button: keep focus in the menu, or the blur
+              // below would close it before the click lands.
+              onMouseDown={(e) => e.preventDefault()}
+              onBlur={(e) => {
+                if (!newRef.current?.contains(e.relatedTarget)) setMenuOpen(false);
+              }}
+            >
+              <li role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="xp-plain"
+                  title="Starts in your home folder"
+                  onClick={() => void newChat(null)}
+                >
+                  New chat (no project)
+                </button>
+              </li>
+              {targets.map((t) => (
+                <li role="none" key={t.cwd}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="xp-plain"
+                    title={t.cwd}
+                    onClick={() => void newChat(t.cwd)}
+                  >
+                    New chat in {t.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={!current}
+          onClick={() => current && void act(() => pinChat(THIS_MAC, current, !current.pinned))}
+        >
+          {current?.pinned ? 'Unpin' : 'Pin'}
+        </button>
+        <button type="button" disabled={!current} onClick={() => setRenaming(current)}>
+          Rename…
+        </button>
+        <button type="button" disabled={busy} onClick={() => void reload()}>
+          Refresh
+        </button>
+        {/* Label and list wrap as one pair, never apart. */}
+        <span className="agent-window__filter">
+          <label htmlFor={filterId}>Show</label>
+          <select
+            id={filterId}
+            value={options.findIndex((o) => sameFilter(o.filter, filter))}
+            onChange={(e) => setFilter(options[Number(e.target.value)]?.filter ?? ALL)}
+            disabled={!snapshot}
+          >
+            {options.map((o, i) => (
+              <option key={o.label} value={i}>
+                {i === 0 ? o.label : `${o.label} (${o.count})`}
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+
+      {renaming && (
+        <RenameForm
+          chat={renaming}
+          onCancel={() => setRenaming(null)}
+          onSave={(title) => {
+            setRenaming(null);
+            void act(() => renameChat(THIS_MAC, renaming, title));
+          }}
+        />
+      )}
+
+      <div className="agent-window__list">
+        <div className="agent-window__cols" aria-hidden="true">
+          <span>Name</span>
+          <span>Last active</span>
+          <span>Started in</span>
+        </div>
+        {!snapshot && <p className="agent-window__empty">{busy ? 'Asking Hermes…' : ''}</p>}
+        {groups.map((g) => {
+          const headId = `${windowId}-g-${g.key}`;
+          return (
+            <section key={g.key} className="agent-window__group" aria-labelledby={headId}>
+              <h2 className="agent-window__group-title" id={headId}>
+                {g.title}
+                {g.path && <span className="agent-window__path"> {g.path}</span>}
+                <span className="agent-window__count">
+                  {' '}
+                  · {g.chats.length} {g.chats.length === 1 ? 'chat' : 'chats'}
+                </span>
+              </h2>
+              <ul aria-labelledby={headId}>
+                {g.chats.map((chat) => (
+                  <ChatRow
+                    key={chat.id}
+                    chat={chat}
+                    selected={selected === chat.id}
+                    onSelect={() => setSelected(chat.id)}
+                    onOpen={() => openChat(chat.id, chat.title ?? 'Untitled chat', chat.cwd)}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+
+      <p className="agent-window__status" role="status">
+        {busy && snapshot
+          ? 'Refreshing…'
+          : (currentNote ??
+            `${shown} ${shown === 1 ? 'chat' : 'chats'} · double-click a chat to open it in its own window`)}
+      </p>
+    </div>
+  );
+}
+
+interface RowProps {
+  chat: Chat;
+  selected: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+}
+
+/** One chat: click or focus selects, double-click or Enter opens its chat window. Chats Chats
+ * has not seen Hermes resume are greyed with the reason as tooltip, never hidden. */
+function ChatRow({ chat, selected, onSelect, onOpen }: RowProps) {
+  const note = resumeNote(chat);
+  const title = chat.title ?? 'Untitled chat';
+  const cls = [
+    'xp-plain',
+    'agent-window__chat',
+    selected ? 'agent-window__chat--selected' : '',
+    note ? 'agent-window__chat--unchecked' : '',
+  ].join(' ');
+  return (
+    <li>
+      <button
+        type="button"
+        className={cls.trim()}
+        title={note ? `${title}\n${note}` : title}
+        onClick={onSelect}
+        onFocus={onSelect}
+        onDoubleClick={onOpen}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onOpen();
+          }
+        }}
+      >
+        <span className="agent-window__chat-name">
+          <img src={iconUrl('chat', 16)} alt="" width={16} height={16} />
+          <span className="agent-window__chat-title">{title}</span>
+          {chat.pinned && <span className="agent-window__pin"> (pinned)</span>}
+        </span>{' '}
+        <span>{lastActiveText(chat.lastActive)}</span> <span>{chat.source ?? ''}</span>
+      </button>
+    </li>
+  );
+}
+
+function RenameForm({
+  chat,
+  onCancel,
+  onSave,
+}: {
+  chat: Chat;
+  onCancel: () => void;
+  onSave: (title: string) => void;
+}) {
+  const [title, setTitle] = useState(chat.title ?? '');
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (title.trim() !== '') onSave(title.trim());
+  }
+  return (
+    <form className="agent-window__rename" onSubmit={submit}>
+      <label>
+        New title{' '}
+        <input
+          value={title}
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onCancel();
+          }}
+        />
+      </label>
+      <button type="submit" disabled={title.trim() === ''}>
+        OK
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}

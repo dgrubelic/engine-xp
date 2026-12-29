@@ -52,6 +52,8 @@ function fakeBridge(state: { profiles: unknown[]; fail?: boolean }) {
         ];
       case 'profile_list':
         return state.fail ? reject(FAILED) : state.profiles;
+      case 'projects':
+        return { folders: [], chats: [], errors: [] };
       default:
         return null;
     }

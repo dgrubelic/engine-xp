@@ -1,0 +1,366 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { useEffect } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
+import type { ProjectsSnapshot } from '../../hermes/projects';
+import { useWindowManager } from '../../wm/context';
+import { WindowManager } from '../../wm/WindowManager';
+import { apps } from '../registry';
+
+const desktop = globalThis as { isTauri?: boolean };
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+  delete desktop.isTauri;
+});
+
+/** Tauri rejects with the Rust error value as is (an object or a string), not an Error. */
+function reject(value: unknown) {
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  return Promise.reject(value);
+}
+
+// Made-up profiles, paths and titles only.
+const coderProject = (id: string, name: string, primary: string) => ({
+  profile: 'coder',
+  id,
+  slug: name,
+  name,
+  primary,
+  folders: [primary],
+});
+
+const chat = (
+  id: string,
+  title: string,
+  folder: string | null,
+  source: string,
+  pinned = false,
+) => ({
+  profile: 'coder',
+  id,
+  title,
+  source,
+  cwd: folder ?? '/Users/someone',
+  gitRepoRoot: null,
+  lastActive: 1798500000,
+  startedAt: 1798400000,
+  pinned,
+  projectId: folder ? 'p' : null,
+  folder,
+});
+
+const SNAPSHOT: ProjectsSnapshot = {
+  folders: [
+    {
+      key: '/w/bakery',
+      name: 'bakery-site',
+      path: '/w/bakery',
+      alsoCalled: [],
+      sameName: false,
+      projects: [coderProject('p_1', 'bakery-site', '/w/bakery')],
+    },
+    {
+      key: '/w/lab',
+      name: 'home-lab',
+      path: '/w/lab',
+      alsoCalled: [],
+      sameName: false,
+      projects: [coderProject('p_2', 'home-lab', '/w/lab')],
+    },
+  ],
+  chats: [
+    chat('s-fix', 'Fix the menu', '/w/bakery', 'cli'),
+    chat('s-pin', 'Price list', '/w/bakery', 'local', true),
+    chat('s-hole', 'Pi-hole on the old laptop', '/w/lab', 'cli'),
+    chat('s-tg', 'Regex for postcodes', null, 'telegram'),
+    chat('s-acp', 'What is ACP?', null, 'local'),
+    { ...chat('s-other', 'Not coder’s', null, 'cli'), profile: 'writer' },
+  ],
+  errors: [],
+};
+
+interface Bridge {
+  snapshot?: ProjectsSnapshot;
+  failProjects?: unknown;
+  failNew?: unknown;
+}
+
+function fakeBridge(state: Bridge) {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  desktop.isTauri = true;
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    switch (cmd) {
+      case 'projects':
+        return state.failProjects ? reject(state.failProjects) : (state.snapshot ?? SNAPSHOT);
+      case 'acp_new_session':
+        return state.failNew ? reject(state.failNew) : 'sess-new-1';
+      case 'plugin:path|resolve_directory':
+        return '/Users/someone';
+      case 'session_pin':
+      case 'session_rename':
+        return 'ok\n';
+      default:
+        return null;
+    }
+  });
+  return calls;
+}
+
+function OpenAgent() {
+  const { openApp } = useWindowManager();
+  useEffect(
+    () =>
+      openApp('agent', {
+        title: 'coder',
+        key: 'this-mac/coder',
+        params: { profile: 'coder', model: 'claude-sonnet-5' },
+      }),
+    [openApp],
+  );
+  return null;
+}
+
+async function renderAgent() {
+  render(
+    <ErrorDialogProvider>
+      <WindowManager apps={apps}>
+        <OpenAgent />
+      </WindowManager>
+    </ErrorDialogProvider>,
+  );
+  const win = screen.getAllByRole('region', { name: 'coder' })[0] as HTMLElement;
+  await within(win).findByText('Fix the menu');
+  return win;
+}
+
+const groupTitles = (win: HTMLElement) =>
+  [...win.querySelectorAll('.agent-window__group-title')].map((h) => h.textContent);
+
+const row = (win: HTMLElement, title: string) =>
+  within(win).getByText(title).closest('button') as HTMLButtonElement;
+
+describe('agent window', () => {
+  it('shows only this agent’s chats grouped by project, Pinned and No project', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    expect(groupTitles(win)).toEqual([
+      'Pinned · 1 chat',
+      'bakery-site · 1 chat',
+      'home-lab · 1 chat',
+      'No project · 2 chats',
+    ]);
+    expect(within(win).queryByText('Not coder’s')).toBeNull();
+    expect(within(win).getByText('claude-sonnet-5 · Hermes profile “coder”')).toBeTruthy();
+    expect(within(win).getByRole('status').textContent).toBe(
+      '5 chats · double-click a chat to open it in its own window',
+    );
+  });
+
+  it('the project filter narrows the list to one group', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    const show = within(win).getByLabelText<HTMLSelectElement>('Show');
+    expect([...show.options].map((o) => o.textContent)).toEqual([
+      'All projects',
+      'bakery-site (2)',
+      'home-lab (1)',
+      'No project (2)',
+    ]);
+    fireEvent.change(show, { target: { value: '1' } });
+    expect(groupTitles(win)).toEqual(['bakery-site · 2 chats']);
+    expect(within(win).queryByText('Regex for postcodes')).toBeNull();
+    fireEvent.change(show, { target: { value: '3' } });
+    expect(groupTitles(win)).toEqual(['No project · 2 chats']);
+  });
+
+  it('New chat calls session/new in the project folder and opens its chat window', async () => {
+    const calls = fakeBridge({});
+    const win = await renderAgent();
+    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    const menu = within(win).getByRole('menu', { name: 'New chat' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual(['New chat (no project)', 'New chat in bakery-site', 'New chat in home-lab']);
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'New chat in home-lab' }));
+      await Promise.resolve();
+    });
+    const created = await screen.findAllByRole('region', { name: 'New chat · coder' });
+    expect(created).toHaveLength(1);
+    expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
+      connectionId: 'this-mac',
+      profile: 'coder',
+      cwd: '/w/lab',
+    });
+    expect(within(created[0] as HTMLElement).getByText('Chat sess-new-1')).toBeTruthy();
+  });
+
+  it('New chat without a project starts in the home folder', async () => {
+    const calls = fakeBridge({});
+    const win = await renderAgent();
+    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat (no project)' }));
+    await screen.findAllByRole('region', { name: 'New chat · coder' });
+    expect(calls.find((c) => c.cmd === 'acp_new_session')?.args.cwd).toBe('/Users/someone');
+  });
+
+  it('double-click (or Enter) on a chat opens its own chat window, once per chat', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    fireEvent.doubleClick(row(win, 'Fix the menu'));
+    const chatWin = screen.getAllByRole('region', { name: 'Fix the menu' });
+    expect(chatWin).toHaveLength(1);
+    expect(within(chatWin[0] as HTMLElement).getByText('Chat s-fix')).toBeTruthy();
+    fireEvent.doubleClick(row(win, 'Fix the menu'));
+    expect(screen.getAllByRole('region', { name: 'Fix the menu' })).toHaveLength(1);
+    fireEvent.keyDown(row(win, 'What is ACP?'), { key: 'Enter' });
+    expect(screen.getAllByRole('region', { name: 'What is ACP?' })).toHaveLength(1);
+    // Never a chat pane inside the agent window.
+    expect(within(win).queryByText(/Chat s-/)).toBeNull();
+  });
+
+  it('marks chats Hermes was not seen to resume, without hiding them', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    const telegram = row(win, 'Regex for postcodes');
+    expect(telegram.classList.contains('agent-window__chat--unchecked')).toBe(true);
+    expect(telegram.getAttribute('title')).toMatch(
+      /^Regex for postcodes\nNot checked: Hermes may not resume telegram chats/,
+    );
+    const acp = row(win, 'What is ACP?');
+    expect(acp.classList.contains('agent-window__chat--unchecked')).toBe(false);
+    // The full title as tooltip (long titles are cut with an ellipsis).
+    expect(acp.getAttribute('title')).toBe('What is ACP?');
+    // Selected, the reason shows in the status bar too (keyboard users never hover).
+    const status = within(win).getByRole('status');
+    fireEvent.focus(telegram);
+    expect(status.textContent).toMatch(/^Not checked: Hermes may not resume telegram chats/);
+    fireEvent.focus(acp);
+    expect(status.textContent).toBe('5 chats · double-click a chat to open it in its own window');
+  });
+
+  it('the New chat menu: first item focused, arrows move, Esc and outside click close it', async () => {
+    fakeBridge({});
+    const win = await renderAgent();
+    const button = within(win).getByRole('button', { name: '+ New chat ▾' });
+    fireEvent.click(button);
+    const items = within(win).getAllByRole('menuitem');
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1] as HTMLElement, { key: 'ArrowUp' });
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[2]);
+    // Esc closes it and gives focus back to the button.
+    fireEvent.keyDown(items[2] as HTMLElement, { key: 'Escape' });
+    expect(within(win).queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    // A mousedown outside closes it; one inside does not.
+    fireEvent.click(button);
+    fireEvent.mouseDown(within(win).getAllByRole('menuitem')[1] as HTMLElement);
+    expect(within(win).getByRole('menu')).toBeTruthy();
+    fireEvent.mouseDown(row(win, 'Fix the menu'));
+    expect(within(win).queryByRole('menu')).toBeNull();
+  });
+
+  it('Pin and Rename run Hermes’s commands for the selected chat, then read again', async () => {
+    const calls = fakeBridge({});
+    const win = await renderAgent();
+    expect(within(win).getByRole('button', { name: 'Pin' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(row(win, 'Fix the menu'));
+    await act(async () => {
+      fireEvent.click(within(win).getByRole('button', { name: 'Pin' }));
+      await Promise.resolve();
+    });
+    expect(calls.find((c) => c.cmd === 'session_pin')?.args).toEqual({
+      connectionId: 'this-mac',
+      profile: 'coder',
+      sessionId: 's-fix',
+      pinned: true,
+    });
+
+    fireEvent.click(row(win, 'Price list'));
+    expect(within(win).getByRole('button', { name: 'Unpin' })).toBeTruthy();
+    fireEvent.click(within(win).getByRole('button', { name: 'Rename…' }));
+    const input = within(win).getByLabelText('New title');
+    fireEvent.change(input, { target: { value: '-Prices 2027' } });
+    await act(async () => {
+      fireEvent.click(within(win).getByRole('button', { name: 'OK' }));
+      await Promise.resolve();
+    });
+    expect(calls.find((c) => c.cmd === 'session_rename')?.args).toEqual({
+      connectionId: 'this-mac',
+      profile: 'coder',
+      sessionId: 's-pin',
+      title: '-Prices 2027',
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls.filter((c) => c.cmd === 'projects').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Hermes failures go to the error dialog as Hermes wrote them', async () => {
+    fakeBridge({
+      snapshot: {
+        ...SNAPSHOT,
+        errors: [
+          {
+            profile: 'coder',
+            error: {
+              kind: 'exit',
+              command: 'hermes sessions export',
+              code: 1,
+              stdout: 'Error: export is over sessions.max_export_messages\n',
+              stderr: '',
+            },
+          },
+        ],
+      },
+      failNew: {
+        kind: 'acp',
+        command: 'session/new',
+        message: 'Hermes refused',
+        output: '{"code":-32603}',
+      },
+    });
+    const win = await renderAgent();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('Error: export is over sessions.max_export_messages');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+
+    fireEvent.click(within(win).getByRole('button', { name: '+ New chat ▾' }));
+    fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat in bakery-site' }));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('Hermes refused');
+    expect(screen.queryAllByRole('region', { name: 'New chat · coder' })).toHaveLength(0);
+  });
+
+  it('a failed read shows the dialog and an empty window', async () => {
+    fakeBridge({
+      failProjects: {
+        kind: 'exit',
+        command: 'hermes profile list',
+        code: 1,
+        stdout: '',
+        stderr: 'Error: profiles directory is not readable\n',
+      },
+    });
+    render(
+      <ErrorDialogProvider>
+        <WindowManager apps={apps}>
+          <OpenAgent />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(
+      'Error: profiles directory is not readable',
+    );
+  });
+});

@@ -1,5 +1,6 @@
 import { About } from './About';
-import { AgentWindow } from './AgentWindow';
+import { AgentWindow } from './agent/AgentWindow';
+import { ChatWindow } from './ChatWindow';
 import { Chats } from './chats/Chats';
 import { Notepad } from './Notepad';
 import { ProjectFolder } from './ProjectFolder';
@@ -26,7 +27,17 @@ export const apps: readonly AppDefinition[] = [
     name: 'Agent',
     icon: 'agent',
     component: AgentWindow,
-    defaultSize: { width: 480, height: 380 },
+    defaultSize: { width: 600, height: 520 },
+    minSize: { width: 420, height: 300 },
+    launcher: false,
+  },
+  {
+    // Opened from an agent window: one window per chat (`key` holds the session id).
+    id: 'chat',
+    name: 'Chat',
+    icon: 'chat',
+    component: ChatWindow,
+    defaultSize: { width: 440, height: 400 },
     launcher: false,
   },
   {

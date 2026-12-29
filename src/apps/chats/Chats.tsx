@@ -86,7 +86,7 @@ function ContactList({ windowId }: { windowId: string }) {
     openApp('agent', {
       title: profile.name,
       key: `${THIS_MAC}/${profile.name}`,
-      params: { profile: profile.name },
+      params: { profile: profile.name, model: profile.model },
     });
   }
 

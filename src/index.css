@@ -434,12 +434,30 @@ body {
   padding: 6px 4px 4px;
 }
 
+/* ---------- Agent window (#22) and the chat placeholder ---------- */
+
 .agent-window {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.chat-window {
   padding: 8px;
   font-size: 12px;
 }
 
+.chat-window__session {
+  color: #555;
+  overflow-wrap: anywhere;
+}
+
 .agent-window__head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -449,6 +467,174 @@ body {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
+}
+
+.agent-window__detail {
+  margin: 2px 0 0;
+  color: #555;
+}
+
+.agent-window__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-window__filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.agent-window select {
+  max-width: 220px;
+}
+
+.agent-window__new {
+  position: relative;
+}
+
+.agent-window__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  min-width: 200px;
+  margin: 2px 0 0;
+  padding: 2px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #808080;
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 30%);
+}
+
+.agent-window__menu .xp-plain {
+  display: block;
+  width: 100%;
+  padding: 4px 18px;
+  text-align: left;
+  white-space: nowrap;
+  --btn-bg: transparent;
+}
+
+.agent-window__menu .xp-plain:hover,
+.agent-window__menu .xp-plain:focus {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.agent-window__rename {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-window__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #7f9db9;
+}
+
+.agent-window__cols,
+.agent-window__chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 80px;
+  gap: 8px;
+  align-items: center;
+}
+
+.agent-window__cols {
+  position: sticky;
+  top: 0;
+  padding: 2px 6px;
+  background: #ece9d8;
+  border-bottom: 1px solid #aca899;
+}
+
+.agent-window__group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-window__group-title {
+  margin: 6px 6px 2px;
+  padding-bottom: 2px;
+  font-size: 12px;
+  border-bottom: 1px solid #c0c0c0;
+}
+
+.agent-window__count,
+.agent-window__path,
+.agent-window__pin {
+  font-weight: 400;
+  color: #555;
+}
+
+.agent-window__chat {
+  --btn-focus: #000;
+  --btn-focus-offset: -2px;
+  width: 100%;
+  text-align: left;
+}
+
+/* Higher specificity: shell.css's .xp-plain reset loads later and would zero the padding. */
+.agent-window .agent-window__chat {
+  padding: 2px 6px 2px 18px;
+}
+
+.agent-window__chat-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.agent-window__chat-name img,
+.agent-window__pin {
+  flex: none;
+}
+
+.agent-window__chat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-window__chat--selected {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.agent-window__chat--selected .agent-window__pin {
+  color: #fff;
+}
+
+/* Not seen to resume over ACP (#17): greyed (5.0:1 on white), reason in the tooltip and,
+   when selected, the status bar; never hidden. */
+.agent-window__chat--unchecked:not(.agent-window__chat--selected) {
+  color: #6f6f6f;
+}
+
+.agent-window__empty {
+  margin: 8px;
+  color: #555;
+}
+
+.agent-window__status {
+  flex: none;
+  margin: 0;
+  padding: 2px 4px;
+  color: #333;
+  border-top: 1px solid #aca899;
 }
 
 /* ---------- Hermes error dialog (#18) ---------- */
