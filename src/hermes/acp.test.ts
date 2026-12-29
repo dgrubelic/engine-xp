@@ -44,6 +44,7 @@ describe('acp client', () => {
     await agent.listSessions();
     await agent.loadSession('local-abc', '/tmp/xp17test');
     await agent.cancel('local-abc');
+    await agent.closeSession('local-abc');
     await agent.close();
     const at = { connectionId: THIS_MAC, profile: 'xptest' };
     expect(calls).toEqual([
@@ -52,6 +53,7 @@ describe('acp client', () => {
       ['acp_list_sessions', { ...at, cwd: null, cursor: null }],
       ['acp_load_session', { ...at, sessionId: 'local-abc', cwd: '/tmp/xp17test' }],
       ['acp_cancel', { ...at, sessionId: 'local-abc' }],
+      ['acp_close_session', { ...at, sessionId: 'local-abc' }],
       ['acp_close', at],
     ]);
   });

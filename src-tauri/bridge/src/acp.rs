@@ -578,6 +578,28 @@ impl AcpAgent {
         }
     }
 
+    /// `session/close` (the user closed the chat's window): Hermes stops its turn in that chat
+    /// and lets go of it; the transcript stays and a later `session/load` opens it again. The
+    /// chat is forgotten here first, so a crash restart no longer reloads it. With no process
+    /// running there is nothing open in Hermes: it only forgets the chat and never starts one.
+    pub fn close_session(&self, session_id: &str) -> Result<(), HermesError> {
+        let client = {
+            let mut st = lock(&self.inner.state);
+            st.sessions.remove(session_id);
+            st.client.clone()
+        };
+        match client {
+            Some(c) => c
+                .request(
+                    "session/close",
+                    json!({"sessionId": session_id}),
+                    Some(SESSION_TIMEOUT),
+                )
+                .map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
     /// The user's click on a permission request. Refused when that request belongs to an
     /// earlier acp process or was already answered: never sent to the wrong question.
     pub fn answer_permission(
@@ -1138,6 +1160,46 @@ exit 1"#,
         agent.cancel("s1").unwrap();
         thread::sleep(Duration::from_millis(300));
         assert_eq!(starts(&dir), 2, "cancel started an acp");
+    }
+
+    /// Closing a chat window: `session/close` to the running acp, and the chat leaves the
+    /// reload list. Before any process exists it starts none.
+    #[test]
+    fn close_session_tells_hermes_and_drops_the_chat_from_reloads() {
+        let dir = tmp("close-session");
+        let state = dir.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_acp_close.py");
+        let h = fake_hermes(
+            &dir.join("bin"),
+            &format!(
+                "exec python3 -I '{}' '{}' \"$@\"",
+                fake.display(),
+                state.display()
+            ),
+        );
+        let (agent, _) = agent(h);
+        let starts = || {
+            std::fs::read_to_string(state.join("starts"))
+                .map(|s| s.lines().count())
+                .unwrap_or(0)
+        };
+        agent.close_session("never-opened").unwrap();
+        assert_eq!(starts(), 0, "close started an acp");
+
+        let a = agent.new_session(CWD).unwrap();
+        agent.load_session("loaded-1", CWD).unwrap();
+        agent.close_session(&a).unwrap();
+        let sent: Vec<Value> = std::fs::read_to_string(state.join("close.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(sent, vec![json!({"sessionId": a})]);
+        let open: Vec<String> = lock(&agent.inner.state).sessions.keys().cloned().collect();
+        assert_eq!(open, vec!["loaded-1".to_string()]);
+        assert_eq!(starts(), 1);
+        agent.stop();
     }
 
     /// Hermes answers 50 rows plus `nextCursor`; it goes back unchanged as `cursor`, and we

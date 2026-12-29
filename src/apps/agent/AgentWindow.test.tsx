@@ -198,7 +198,9 @@ describe('agent window', () => {
       profile: 'coder',
       cwd: '/w/lab',
     });
-    expect(within(created[0] as HTMLElement).getByText('Chat sess-new-1')).toBeTruthy();
+    // A new chat has nothing to replay: no session/load.
+    expect(within(created[0] as HTMLElement).getByText('home-lab · new chat')).toBeTruthy();
+    expect(calls.some((c) => c.cmd === 'acp_load_session')).toBe(false);
   });
 
   it('New chat without a project starts in the home folder', async () => {
@@ -211,18 +213,26 @@ describe('agent window', () => {
   });
 
   it('double-click (or Enter) on a chat opens its own chat window, once per chat', async () => {
-    fakeBridge({});
+    const calls = fakeBridge({});
     const win = await renderAgent();
     fireEvent.doubleClick(row(win, 'Fix the menu'));
-    const chatWin = screen.getAllByRole('region', { name: 'Fix the menu' });
+    const chatWin = screen.getAllByRole('region', { name: 'Fix the menu · coder' });
     expect(chatWin).toHaveLength(1);
-    expect(within(chatWin[0] as HTMLElement).getByText('Chat s-fix')).toBeTruthy();
+    expect(
+      within(chatWin[0] as HTMLElement).getByText('bakery-site · started in cli'),
+    ).toBeTruthy();
     fireEvent.doubleClick(row(win, 'Fix the menu'));
-    expect(screen.getAllByRole('region', { name: 'Fix the menu' })).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'Fix the menu · coder' })).toHaveLength(1);
     fireEvent.keyDown(row(win, 'What is ACP?'), { key: 'Enter' });
-    expect(screen.getAllByRole('region', { name: 'What is ACP?' })).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'What is ACP? · coder' })).toHaveLength(1);
+    // Each window replays its own chat.
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c.cmd === 'acp_load_session').map((c) => c.args.sessionId)).toEqual([
+      's-fix',
+      's-acp',
+    ]);
     // Never a chat pane inside the agent window.
-    expect(within(win).queryByText(/Chat s-/)).toBeNull();
+    expect(within(win).queryByRole('log')).toBeNull();
   });
 
   it('marks chats Hermes was not seen to resume, without hiding them', async () => {

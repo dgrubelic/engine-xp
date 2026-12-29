@@ -5,6 +5,8 @@ import type { WmAction, WmState } from './windowStore';
 /** Per-window choices when opening an app; any left out come from the registry entry. */
 export interface OpenOptions {
   title?: string;
+  /** See `WindowSpec.titleTail`. */
+  titleTail?: string;
   key?: string;
   params?: Readonly<Record<string, string>>;
 }

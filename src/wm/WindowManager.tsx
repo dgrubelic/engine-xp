@@ -57,6 +57,7 @@ export function WindowManager({ apps, children }: Props) {
         spec: {
           appId: app.id,
           title: options.title ?? app.name,
+          titleTail: options.titleTail,
           key: options.key,
           params: options.params,
           defaultSize: app.defaultSize,

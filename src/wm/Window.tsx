@@ -127,7 +127,14 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
             height={16}
           />
           <h2 className="title-bar-text" id={titleId}>
-            {win.title}
+            {win.titleTail ? (
+              <>
+                <span className="wm-window__title-main">{win.title}</span>
+                <span className="wm-window__title-tail">{win.titleTail}</span>
+              </>
+            ) : (
+              win.title
+            )}
           </h2>
         </div>
         <div className="title-bar-controls">

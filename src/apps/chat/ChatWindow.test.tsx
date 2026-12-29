@@ -1,0 +1,309 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { emit } from '@tauri-apps/api/event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { useEffect } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AcpEvent, AcpPayload } from '../../hermes/acp';
+import { THIS_MAC } from '../../hermes/bridge';
+import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
+import { useWindowManager } from '../../wm/context';
+import { WindowManager } from '../../wm/WindowManager';
+import { apps } from '../registry';
+import recorded from './fixtures/acp-events.json';
+import { openChatWindow, type ChatToOpen } from './openChatWindow';
+
+const desktop = globalThis as { isTauri?: boolean };
+
+afterEach(async () => {
+  cleanup();
+  await tick(); // let closed windows send session/close before the mocks go
+  clearMocks();
+  delete desktop.isTauri;
+});
+
+const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+// Recorded from a throwaway Hermes profile `xptest` (see the fixture's "about").
+interface Turn {
+  prompt: string;
+  events: AcpEvent[];
+  result: { stopReason: string };
+}
+const SID = recorded.sessionId;
+const [streamTurn, toolTurn] = recorded.turns as unknown as [Turn, Turn];
+const reloadEvents = recorded.reload.events as unknown as AcpEvent[];
+
+/** Tauri rejects with the Rust error value as is (an object or a string), not an Error. */
+function reject(value: unknown) {
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  return Promise.reject(value);
+}
+
+interface Call {
+  cmd: string;
+  args: Record<string, unknown>;
+}
+
+/** The desktop app's commands; `acp_prompt` waits until the test ends the turn. */
+function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown } = {}) {
+  const calls: Call[] = [];
+  const turns: ((result: unknown) => void)[] = [];
+  desktop.isTauri = true;
+  mockIPC(
+    (cmd, args) => {
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      switch (cmd) {
+        case 'acp_prompt':
+          if (opts.failPrompt) return reject(opts.failPrompt);
+          return new Promise((resolve) => turns.push(resolve));
+        case 'acp_load_session':
+          if (opts.failLoad) return reject(opts.failLoad);
+          return {};
+        case 'plugin:path|resolve_directory':
+          return '/Users/someone';
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  return { calls, endTurn: (result: unknown) => turns.shift()?.(result) };
+}
+
+const xptest = (over: Partial<ChatToOpen> = {}): ChatToOpen => ({
+  profile: 'xptest',
+  sessionId: SID,
+  title: 'xp17-stream hi',
+  cwd: recorded.cwd,
+  place: 'No project',
+  source: 'local',
+  ...over,
+});
+
+function Open({ chats }: { chats: ChatToOpen[] }) {
+  const { openApp } = useWindowManager();
+  useEffect(() => {
+    for (const c of chats) openChatWindow(openApp, c);
+  }, [openApp, chats]);
+  return null;
+}
+
+async function renderChats(chats: ChatToOpen[]) {
+  render(
+    <ErrorDialogProvider>
+      <WindowManager apps={apps}>
+        <Open chats={chats} />
+      </WindowManager>
+    </ErrorDialogProvider>,
+  );
+  await tick();
+}
+
+async function hermesSends(events: AcpEvent[], profile = 'xptest') {
+  await act(async () => {
+    for (const event of events) {
+      await emit('acp', { connectionId: THIS_MAC, profile, event } satisfies AcpPayload);
+    }
+  });
+}
+
+const windowOf = (name: string) => screen.getByRole('region', { name });
+const log = (win: HTMLElement) => within(win).getByRole('log');
+const bubbles = (win: HTMLElement) =>
+  [...log(win).querySelectorAll('.chat-msg, .chat-tool__title, .chat-note')].map(
+    (el) => el.textContent,
+  );
+
+describe('chat window', () => {
+  it('replays the history on open (session/load) and shows who and where', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest()]);
+    const win = windowOf('xp17-stream hi · xptest');
+    expect(calls.find((c) => c.cmd === 'acp_load_session')?.args).toEqual({
+      connectionId: THIS_MAC,
+      profile: 'xptest',
+      sessionId: SID,
+      cwd: '/tmp/xp17test',
+    });
+    expect(within(win).getByText('To: xptest')).toBeTruthy();
+    expect(within(win).getByText('No project · started in local')).toBeTruthy();
+    // The replay as Hermes sends it during session/load (recorded after a restart).
+    await hermesSends(reloadEvents.slice(1, 7));
+    expect(bubbles(win)).toEqual([
+      'xp17-stream hi',
+      'Hello from the xp17 mock model. Streaming works.',
+      'xp17-tool please',
+      'terminal: echo xp17',
+      'The command printed xp17.',
+    ]);
+  });
+
+  it('Enter sends, Shift+Enter does not; the reply streams in by messageId', async () => {
+    const { calls, endTurn } = fakeBridge();
+    await renderChats([xptest({ fresh: true, source: null, title: 'New chat' })]);
+    const win = windowOf('New chat · xptest');
+    expect(calls.some((c) => c.cmd === 'acp_load_session')).toBe(false);
+    const box = within(win).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message xptest' });
+    // The window opens ready to type.
+    expect(document.activeElement).toBe(box);
+
+    fireEvent.change(box, { target: { value: 'xp17-stream hi' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(calls.some((c) => c.cmd === 'acp_prompt')).toBe(false);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await tick();
+    expect(calls.find((c) => c.cmd === 'acp_prompt')?.args).toMatchObject({
+      sessionId: SID,
+      text: 'xp17-stream hi',
+    });
+    expect(box.value).toBe('');
+    expect(within(win).getByRole('status').textContent).toBe('replying…');
+    // Stop reply is there while the reply runs, disabled until #26 wires it.
+    const stop = within(win).getByRole<HTMLButtonElement>('button', { name: '■ Stop reply' });
+    expect(stop.disabled).toBe(true);
+
+    await hermesSends(streamTurn.events);
+    expect(bubbles(win)).toEqual([
+      'xp17-stream hi',
+      'Hello from the xp17 mock model. Streaming works. ',
+    ]);
+    // Hermes titled the chat: the title bar follows (agent + chat title).
+    expect(screen.getByRole('region', { name: 'ESCALATE #4 · xptest' })).toBe(win);
+    // Only the chat title shortens; the agent part is its own span (wireframe "… · agent").
+    expect(win.querySelector('.wm-window__title-main')?.textContent).toBe('ESCALATE #4');
+    expect(win.querySelector('.wm-window__title-tail')?.textContent).toBe(' · xptest');
+
+    await act(async () => {
+      endTurn(streamTurn.result);
+      await Promise.resolve();
+    });
+    expect(within(win).getByRole('status').textContent).toBe('');
+    expect(within(win).queryByRole('button', { name: '■ Stop reply' })).toBeNull();
+  });
+
+  it('shows one tool card per tool call with its details collapsed', async () => {
+    fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(toolTurn.events);
+    const cards = log(win).querySelectorAll('.chat-tool');
+    expect(cards).toHaveLength(1);
+    const card = cards[0] as HTMLElement;
+    expect(within(card).getByRole('img', { name: 'completed' }).textContent).toBe('✓');
+    const details = card.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('- **exit_code:** 0');
+    // The title line itself opens the details: one line, "details" at its end.
+    const summary = details.querySelector('summary') as HTMLElement;
+    expect(summary.querySelector('.chat-tool__title')?.textContent).toBe('terminal: echo xp17');
+    expect(summary.querySelector('.chat-tool__more')?.textContent).toBe('details ▸');
+  });
+
+  it('sending after scrolling up brings the view back to the bottom', async () => {
+    fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    const el = log(win);
+    // jsdom has no layout: give the transcript a scrolled-up position.
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 100 });
+    Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: 200 });
+    fireEvent.scroll(el);
+    await hermesSends(toolTurn.events);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(el.scrollTop).toBe(200); // scrolled up: the reply does not pull the view down
+
+    const box = within(win).getByRole('textbox', { name: 'Message xptest' });
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(el.scrollTop).toBe(1000);
+  });
+
+  it('closing a chat that could not be opened sends no session/close', async () => {
+    const { calls } = fakeBridge({
+      failLoad: { kind: 'acp', command: 'session/load', message: 'Session not found', output: '' },
+    });
+    await renderChats([xptest()]);
+    const win = windowOf('xp17-stream hi · xptest');
+    expect(await screen.findAllByRole('alertdialog')).toHaveLength(1);
+    fireEvent.click(within(win).getByRole('button', { name: 'Close' }));
+    await tick();
+    expect(calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  });
+
+  it('two chat windows at once each show only their own chat', async () => {
+    fakeBridge();
+    await renderChats([
+      xptest({ fresh: true, title: 'First' }),
+      xptest({ fresh: true, title: 'Second', sessionId: 'other-session' }),
+    ]);
+    const first = windowOf('First · xptest');
+    const second = windowOf('Second · xptest');
+    await hermesSends(toolTurn.events);
+    await hermesSends(
+      streamTurn.events
+        .filter((e) => e.type === 'message_chunk')
+        .map((e) => ({ ...e, sessionId: 'other-session' })),
+    );
+    expect(bubbles(first)).toEqual(['terminal: echo xp17', 'The command printed xp17. ']);
+    expect(bubbles(second)).toEqual(['Hello from the xp17 mock model. Streaming works. ']);
+  });
+
+  it('closing the window sends session/close for that chat only', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([
+      xptest({ fresh: true, title: 'First' }),
+      xptest({ fresh: true, title: 'Second', sessionId: 'other-session' }),
+    ]);
+    const first = windowOf('First · xptest');
+    fireEvent.click(within(first).getByRole('button', { name: 'Close' }));
+    await tick();
+    expect(calls.filter((c) => c.cmd === 'acp_close_session').map((c) => c.args)).toEqual([
+      { connectionId: THIS_MAC, profile: 'xptest', sessionId: SID },
+    ]);
+    expect(screen.getByRole('region', { name: 'Second · xptest' })).toBeTruthy();
+  });
+
+  it('after an acp restart: cleared, "Reconnecting…", then the replayed chat', async () => {
+    fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(streamTurn.events);
+    await hermesSends([
+      { type: 'exited', generation: 1, code: null, stderr: '', restarting: true },
+      { type: 'restarted', generation: 2 },
+    ]);
+    expect(bubbles(win)).toEqual([]);
+    expect(within(win).getByRole('status').textContent).toBe('Reconnecting…');
+    expect(within(win).getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(
+      true,
+    );
+    await hermesSends(reloadEvents.slice(1));
+    expect(bubbles(win)).toHaveLength(12);
+    // The approval asked again waits for #24's card; nothing answered it.
+    expect(within(win).getByRole('status').textContent).toBe('Waiting for your approval');
+  });
+
+  it('a failed prompt shows Hermes’s error text verbatim', async () => {
+    fakeBridge({
+      failPrompt: {
+        kind: 'acp',
+        command: 'session/prompt',
+        message: 'Internal error',
+        output: '{"code":-32603,"message":"Claude login expired: run hermes model"}',
+      },
+    });
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    const box = within(win).getByRole('textbox', { name: 'Message xptest' });
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.click(within(win).getByRole('button', { name: 'Send' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('session/prompt: Internal error');
+    expect(dialog.textContent).toContain(
+      '{"code":-32603,"message":"Claude login expired: run hermes model"}',
+    );
+  });
+});

@@ -91,6 +91,22 @@ body {
   white-space: nowrap;
 }
 
+/* A title with a tail ("… · agent"): only the title part shortens. */
+.wm-window__bar .title-bar-text:has(.wm-window__title-tail) {
+  display: flex;
+  min-width: 0;
+}
+
+.wm-window__title-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-window__title-tail {
+  flex: none;
+  white-space: pre;
+}
+
 .wm-window__bar .title-bar-controls {
   flex: none;
 }
@@ -454,14 +470,178 @@ body {
   box-sizing: border-box;
 }
 
+/* Chat window (#23, wireframe 05): head, bar, transcript, send box. */
 .chat-window {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 8px;
   font-size: 12px;
+  box-sizing: border-box;
 }
 
-.chat-window__session {
+.chat-window__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-window__to {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.chat-window__where {
+  margin: 2px 0 0;
   color: #555;
+}
+
+.chat-window__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 23px;
+  border-bottom: 1px solid #c8c4b4;
+  padding-bottom: 4px;
+}
+
+.chat-window__status {
+  margin-left: auto;
+  color: #555;
+}
+
+.chat-window__transcript {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #7f9db9;
+}
+
+.chat-msg {
+  max-width: 85%;
+  padding: 6px 8px;
+  border: 1px solid #c8c4b4;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.chat-msg--user {
+  align-self: flex-end;
+  background: #ecf2fb;
+  border-color: #b9c9e3;
+}
+
+.chat-msg--agent {
+  align-self: flex-start;
+  background: #fff;
+}
+
+.chat-msg--thought {
+  align-self: flex-start;
+  color: #666;
+  font-style: italic;
+  border-style: dashed;
+}
+
+.chat-note {
+  margin: 0;
+  align-self: center;
+  color: #666;
+}
+
+.chat-tool {
+  align-self: flex-start;
+  max-width: 85%;
+  margin-left: 12px;
+  padding: 3px 6px;
+  border: 1px dashed #9a9a9a;
+  background: #fafaf7;
+}
+
+.chat-tool__line {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.chat-tool__mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+}
+
+.chat-tool--completed .chat-tool__mark {
+  color: #2e7d32;
+}
+
+.chat-tool--failed .chat-tool__mark {
+  color: #c62828;
+}
+
+.chat-tool__title {
+  overflow-wrap: anywhere;
+}
+
+/* The summary is the whole title line; "details ▸" sits at its right end. */
+.chat-tool__details summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.chat-tool__details summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-tool__more {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  color: #555;
+}
+
+.chat-tool__details[open] .chat-tool__more [aria-hidden] {
+  display: inline-block;
+  transform: rotate(90deg);
+}
+
+.chat-tool__details pre {
+  margin: 4px 0 0;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.chat-window__send {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.chat-window__send textarea {
+  flex: 1;
+  height: 48px;
+  resize: none;
+  font: inherit;
+  /* XP.css resets textareas to no border and no focus mark. */
+  border: 1px solid #7f9db9;
+}
+
+.chat-window__send textarea:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -3px;
 }
 
 .agent-window__head {

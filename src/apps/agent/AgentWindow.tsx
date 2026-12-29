@@ -19,6 +19,7 @@ import {
 } from '../../hermes/projects';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
+import { openChatWindow } from '../chat/openChatWindow';
 import type { AppProps } from '../types';
 import {
   ALL,
@@ -118,21 +119,33 @@ export function AgentWindow({ windowId, params }: AppProps) {
     apply(await load());
   }
 
-  function openChat(sessionId: string, title: string, cwd: string | null) {
-    openApp('chat', {
-      title,
-      key: `${THIS_MAC}/${profile}/${sessionId}`,
-      params: { profile, sessionId, ...(cwd ? { cwd } : {}) },
+  /** An existing chat: its window replays it with `session/load`. */
+  function openChat(chat: Chat) {
+    const place = snapshot?.folders.find((f) => f.key === chat.folder)?.name ?? 'No project';
+    openChatWindow(openApp, {
+      profile,
+      sessionId: chat.id,
+      title: chat.title ?? 'Untitled chat',
+      cwd: chat.cwd,
+      place,
+      source: chat.source,
     });
   }
 
   /** ACP `session/new` in a project's primary folder, or the home folder for No project. */
-  async function newChat(cwd: string | null) {
+  async function newChat(target: { cwd: string; label: string } | null) {
     setMenuOpen(false);
     try {
-      const folder = cwd ?? (await homeDir());
+      const folder = target?.cwd ?? (await homeDir());
       const id = await acpAgent(THIS_MAC, profile).newSession(folder);
-      openChat(id, `New chat · ${profile}`, folder);
+      openChatWindow(openApp, {
+        profile,
+        sessionId: id,
+        title: 'New chat',
+        cwd: folder,
+        place: target?.label ?? 'No project',
+        fresh: true,
+      });
     } catch (e) {
       showError(e);
     }
@@ -216,7 +229,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
                     tabIndex={-1}
                     className="xp-plain"
                     title={t.cwd}
-                    onClick={() => void newChat(t.cwd)}
+                    onClick={() => void newChat(t)}
                   >
                     New chat in {t.label}
                   </button>
@@ -293,7 +306,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
                     chat={chat}
                     selected={selected === chat.id}
                     onSelect={() => setSelected(chat.id)}
-                    onOpen={() => openChat(chat.id, chat.title ?? 'Untitled chat', chat.cwd)}
+                    onOpen={() => openChat(chat)}
                   />
                 ))}
               </ul>

@@ -339,6 +339,41 @@ describe('close', () => {
   });
 });
 
+describe('set title', () => {
+  test('renames one window and keeps its label unique', () => {
+    const state = run(
+      { type: 'open', spec: { ...notepad, title: 'Plan · coder' } },
+      { type: 'open', spec: { ...notepad, title: 'New chat · coder' } },
+      { type: 'setTitle', id: 'w2', title: 'Plan · coder' },
+    );
+
+    expect(win(state, 'w2')).toMatchObject({ title: 'Plan · coder', label: 'Plan · coder (2)' });
+    expect(win(state, 'w1').label).toBe('Plan · coder');
+  });
+
+  test('a title tail is part of the label and kept when only the title changes', () => {
+    const state = run(
+      { type: 'open', spec: { ...notepad, title: 'New chat', titleTail: ' · coder' } },
+      { type: 'setTitle', id: 'w1', title: 'Plan' },
+    );
+
+    expect(win(state, 'w1')).toMatchObject({
+      title: 'Plan',
+      titleTail: ' · coder',
+      label: 'Plan · coder',
+    });
+    expect(
+      wmReducer(state, { type: 'setTitle', id: 'w1', title: 'Plan', titleTail: ' · coder' }),
+    ).toBe(state);
+  });
+
+  test('the same title or an unknown window changes nothing', () => {
+    const before = run({ type: 'open', spec: notepad });
+    expect(wmReducer(before, { type: 'setTitle', id: 'w1', title: 'Notepad' })).toBe(before);
+    expect(wmReducer(before, { type: 'setTitle', id: 'w9', title: 'X' })).toBe(before);
+  });
+});
+
 describe('viewport changes', () => {
   test('a smaller viewport pulls windows back so they stay reachable', () => {
     const state = run(

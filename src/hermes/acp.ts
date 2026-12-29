@@ -121,6 +121,11 @@ export function acpAgent(connectionId: string, profile: string) {
       call<PromptResult>('acp_prompt', { ...at, sessionId, text }),
     /** The user's Stop. */
     cancel: (sessionId: string) => call<null>('acp_cancel', { ...at, sessionId }),
+    /**
+     * Hermes's `session/close`: the chat's window closed. Hermes stops its turn there and lets
+     * go of it (the transcript stays; `loadSession` opens it again); no reload after a crash.
+     */
+    closeSession: (sessionId: string) => call<null>('acp_close_session', { ...at, sessionId }),
     /** Only from the user's click on an approval card. */
     answerPermission: (
       request: Extract<AcpEvent, { type: 'permission_request' }>,

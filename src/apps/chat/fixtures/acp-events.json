@@ -1,0 +1,493 @@
+{
+  "about": "Recorded from hermes -p xptest acp (Hermes 1.1.0, throwaway HOME and profile, mock model; #17). Built by mapping each Hermes line to the bridge's acp event; command and config updates left out.",
+  "cwd": "/tmp/xp17test",
+  "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+  "turns": [
+    {
+      "prompt": "xp17-stream hi",
+      "events": [
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "session_info_update",
+          "update": {
+            "title": "xp17-stream hi",
+            "updatedAt": "2026-12-29T01:07:27.563031+00:00",
+            "sessionUpdate": "session_info_update"
+          }
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "Hello "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "from "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "the "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "xp17 "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "mock "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "model. "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "Streaming "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "931e650e-84d4-4d26-9e54-b82483a68978",
+          "text": "works. "
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "usage_update",
+          "update": {
+            "size": 256000,
+            "used": 2,
+            "sessionUpdate": "usage_update"
+          }
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "session_info_update",
+          "update": {
+            "title": "ESCALATE #4",
+            "updatedAt": "2026-12-29T01:07:28.380065+00:00",
+            "sessionUpdate": "session_info_update"
+          }
+        }
+      ],
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 1,
+          "outputTokens": 1,
+          "totalTokens": 2
+        }
+      }
+    },
+    {
+      "prompt": "xp17-tool please",
+      "events": [
+        {
+          "type": "tool_call",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCallId": "call_t0",
+          "title": "terminal: echo xp17",
+          "kind": "execute",
+          "status": null,
+          "content": [
+            {
+              "content": {
+                "text": "$ echo xp17",
+                "type": "text"
+              },
+              "type": "content"
+            }
+          ]
+        },
+        {
+          "type": "tool_call_update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCallId": "call_t0",
+          "title": null,
+          "status": "completed",
+          "content": [
+            {
+              "content": {
+                "text": "terminal result\n- **output:** xp17\n- **exit_code:** 0",
+                "type": "text"
+              },
+              "type": "content"
+            }
+          ]
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "usage_update",
+          "update": {
+            "size": 256000,
+            "used": 46,
+            "sessionUpdate": "usage_update"
+          }
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "cbe11668-e1cc-4aac-8768-038147da2f7b",
+          "text": "\n\nThe "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "cbe11668-e1cc-4aac-8768-038147da2f7b",
+          "text": "command "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "cbe11668-e1cc-4aac-8768-038147da2f7b",
+          "text": "printed "
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "cbe11668-e1cc-4aac-8768-038147da2f7b",
+          "text": "xp17. "
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "usage_update",
+          "update": {
+            "size": 256000,
+            "used": 78,
+            "sessionUpdate": "usage_update"
+          }
+        }
+      ],
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 3,
+          "outputTokens": 3,
+          "totalTokens": 6
+        }
+      }
+    },
+    {
+      "prompt": "xp17-perm please",
+      "events": [
+        {
+          "type": "tool_call",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCallId": "call_p0",
+          "title": "write_file: /tmp/xp17test/note.txt",
+          "kind": "edit",
+          "status": null,
+          "content": [
+            {
+              "content": {
+                "text": "Preparing write to /tmp/xp17test/note.txt. Approval prompt shows the diff.",
+                "type": "text"
+              },
+              "type": "content"
+            }
+          ]
+        },
+        {
+          "type": "permission_request",
+          "generation": 1,
+          "requestId": 0,
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCall": {
+            "content": [
+              {
+                "newText": "hello\n",
+                "path": "/tmp/xp17test/note.txt",
+                "type": "diff"
+              }
+            ],
+            "kind": "edit",
+            "rawInput": {
+              "tool": "write_file",
+              "arguments": {
+                "path": "/tmp/xp17test/note.txt",
+                "content": "hello\n"
+              }
+            },
+            "status": "pending",
+            "title": "Approve edit: /tmp/xp17test/note.txt",
+            "toolCallId": "edit-approval-1"
+          },
+          "options": [
+            {
+              "optionId": "allow_once",
+              "name": "Allow once",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "deny",
+              "name": "Deny",
+              "kind": "reject_once"
+            }
+          ]
+        },
+        {
+          "type": "tool_call_update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCallId": "edit-approval-1",
+          "title": null,
+          "status": "completed",
+          "content": null
+        },
+        {
+          "type": "tool_call_update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "toolCallId": "call_p0",
+          "title": null,
+          "status": "completed",
+          "content": [
+            {
+              "content": {
+                "text": "✅ write_file completed for `/tmp/xp17test/note.txt`\nFiles: `/tmp/xp17test/note.txt`",
+                "type": "text"
+              },
+              "type": "content"
+            }
+          ]
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "usage_update",
+          "update": {
+            "size": 256000,
+            "used": 90,
+            "sessionUpdate": "usage_update"
+          }
+        },
+        {
+          "type": "message_chunk",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "messageId": "487729fd-7502-43d2-9c8f-6c58d666de87",
+          "text": "\n\ndone "
+        },
+        {
+          "type": "update",
+          "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+          "kind": "usage_update",
+          "update": {
+            "size": 256000,
+            "used": 117,
+            "sessionUpdate": "usage_update"
+          }
+        }
+      ],
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 5,
+          "outputTokens": 5,
+          "totalTokens": 10
+        }
+      }
+    }
+  ],
+  "reload": {
+    "events": [
+      {
+        "type": "restarted",
+        "generation": 2
+      },
+      {
+        "type": "user_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "xp17-stream hi"
+      },
+      {
+        "type": "message_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "Hello from the xp17 mock model. Streaming works."
+      },
+      {
+        "type": "user_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "xp17-tool please"
+      },
+      {
+        "type": "tool_call",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCallId": "call_t0",
+        "title": "terminal: echo xp17",
+        "kind": "execute",
+        "status": null,
+        "content": [
+          {
+            "content": {
+              "text": "$ echo xp17",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ]
+      },
+      {
+        "type": "tool_call_update",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCallId": "call_t0",
+        "title": null,
+        "status": "completed",
+        "content": [
+          {
+            "content": {
+              "text": "terminal result\n- **output:** xp17\n- **exit_code:** 0",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ]
+      },
+      {
+        "type": "message_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "The command printed xp17."
+      },
+      {
+        "type": "user_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "xp17-perm please"
+      },
+      {
+        "type": "tool_call",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCallId": "call_p0",
+        "title": "write_file: /tmp/xp17test/note.txt",
+        "kind": "edit",
+        "status": null,
+        "content": [
+          {
+            "content": {
+              "text": "Preparing write to /tmp/xp17test/note.txt. Approval prompt shows the diff.",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ]
+      },
+      {
+        "type": "tool_call_update",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCallId": "call_p0",
+        "title": null,
+        "status": "completed",
+        "content": [
+          {
+            "content": {
+              "text": "✅ write_file completed for `/tmp/xp17test/note.txt`\nFiles: `/tmp/xp17test/note.txt`",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ]
+      },
+      {
+        "type": "message_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "done"
+      },
+      {
+        "type": "user_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "xp17-slow please"
+      },
+      {
+        "type": "message_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "word0 word1 word2"
+      },
+      {
+        "type": "user_chunk",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "messageId": null,
+        "text": "xp17-perm again"
+      },
+      {
+        "type": "tool_call",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCallId": "call_p0_d2",
+        "title": "write_file: /tmp/xp17test/note.txt",
+        "kind": "edit",
+        "status": null,
+        "content": [
+          {
+            "content": {
+              "text": "Preparing write to /tmp/xp17test/note.txt. Approval prompt shows the diff.",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ]
+      },
+      {
+        "type": "permission_request",
+        "generation": 2,
+        "requestId": 0,
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5",
+        "toolCall": {
+          "content": [
+            {
+              "newText": "hello\n",
+              "path": "/tmp/xp17test/note.txt",
+              "type": "diff"
+            }
+          ],
+          "kind": "edit",
+          "rawInput": {
+            "tool": "write_file",
+            "arguments": {
+              "path": "/tmp/xp17test/note.txt",
+              "content": "hello\n"
+            }
+          },
+          "status": "pending",
+          "title": "Approve edit: /tmp/xp17test/note.txt",
+          "toolCallId": "edit-approval-1"
+        },
+        "options": [
+          {
+            "optionId": "allow_once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      },
+      {
+        "type": "reloaded",
+        "sessionId": "local-0c20fe1c2c9d1dbe1deb28e0dfc235327f4e612367c5b4ed64d269ae9e416af5"
+      }
+    ]
+  }
+}

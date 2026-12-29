@@ -17,6 +17,9 @@ export interface Rect extends Size {
 export interface WindowSpec {
   appId: string;
   title: string;
+  /** Shown after the title and never cut off by a long one (e.g. " · coder" after a chat
+   * title, wireframe 05). Part of the accessible name. */
+  titleTail?: string;
   defaultSize: Size;
   minSize?: Size;
   singleInstance?: boolean;
@@ -31,6 +34,7 @@ export interface WindowState {
   id: string;
   appId: string;
   title: string;
+  titleTail?: string;
   key?: string;
   params: Readonly<Record<string, string>>;
   /** Unique accessible name: the title, plus " (2)", " (3)"... for repeat instances. */
@@ -61,6 +65,8 @@ export type WmAction =
   | { type: 'minimize'; id: string }
   | { type: 'toggleMaximize'; id: string }
   | { type: 'close'; id: string }
+  /** The app's content changed its name (e.g. Hermes titled a new chat). */
+  | { type: 'setTitle'; id: string; title: string; titleTail?: string }
   /** Taskbar button: focus the window, or minimise it if it is already the active one. */
   | { type: 'taskbarClick'; id: string }
   | { type: 'setViewport'; viewport: Size };
@@ -210,9 +216,10 @@ function open(state: WmState, spec: WindowSpec): WmState {
     id: `w${state.nextId}`,
     appId: spec.appId,
     title: spec.title,
+    ...(spec.titleTail ? { titleTail: spec.titleTail } : {}),
     key: spec.key,
     params: spec.params ?? {},
-    label: uniqueLabel(state.windows, spec.title),
+    label: uniqueLabel(state.windows, spec.title + (spec.titleTail ?? '')),
     rect,
     minSize,
     minimized: false,
@@ -253,6 +260,18 @@ export function wmReducer(state: WmState, action: WmAction): WmState {
     case 'toggleMaximize': {
       const next = update(state, action.id, (w) => ({ ...w, maximized: !w.maximized }));
       return focus(next, action.id);
+    }
+    case 'setTitle': {
+      const win = state.windows.find((w) => w.id === action.id);
+      const tail = action.titleTail ?? win?.titleTail;
+      if (!win || (win.title === action.title && win.titleTail === tail)) return state;
+      const others = state.windows.filter((w) => w.id !== action.id);
+      return update(state, action.id, (w) => ({
+        ...w,
+        title: action.title,
+        ...(tail ? { titleTail: tail } : {}),
+        label: uniqueLabel(others, action.title + (tail ?? '')),
+      }));
     }
     case 'close': {
       const windows = state.windows.filter((w) => w.id !== action.id);

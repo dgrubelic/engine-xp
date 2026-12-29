@@ -324,6 +324,20 @@ async fn acp_cancel(
     with_agent(app, connection_id, profile, move |a| a.cancel(&session_id)).await
 }
 
+/// The user closed a chat's window: Hermes's `session/close`; no reload after a crash.
+#[tauri::command]
+async fn acp_close_session(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    session_id: String,
+) -> Result<(), HermesError> {
+    with_agent(app, connection_id, profile, move |a| {
+        a.close_session(&session_id)
+    })
+    .await
+}
+
 /// Only ever from the user's click on an approval card.
 #[tauri::command]
 async fn acp_answer_permission(
@@ -384,6 +398,7 @@ fn main() {
             acp_load_session,
             acp_prompt,
             acp_cancel,
+            acp_close_session,
             acp_answer_permission,
             acp_close
         ])
