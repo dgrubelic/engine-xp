@@ -2,6 +2,8 @@
 name = "engine-xp"
 version = "0.0.0"
 edition = "2021"
+authors = ["Hamon"]
+license = "MIT"
 publish = false
 description = "Engine XP desktop app: the Tauri shell around the React desktop, talking to the user's Hermes."
 

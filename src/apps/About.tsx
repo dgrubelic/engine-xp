@@ -22,6 +22,12 @@ export function About({ windowId }: AppProps) {
         font files are used.
       </p>
 
+      <p>
+        Copyright &copy; 2026 Hamon. {APP_TITLE} is licensed under the MIT License (the LICENSE file
+        that comes with it). The items below that name another licence are not covered by it; the
+        NOTICE file lists them.
+      </p>
+
       <h2 className="about__heading" id={credits}>
         Credits and licences
       </h2>
@@ -37,9 +43,10 @@ export function About({ windowId }: AppProps) {
           by Jordan Scales. MIT licence. Window, title bar and control styles.
         </li>
         <li>
-          Pixel fonts bundled with XP.css: &ldquo;Pixelated MS Sans Serif&rdquo; and &ldquo;Perfect
-          DOS VGA 437&rdquo;. XP.css does not state their licences; we are checking them before the
-          project goes public.
+          Pixel fonts bundled with XP.css: &ldquo;Pixelated MS Sans Serif&rdquo; (regular and bold),
+          from the FontStructions &ldquo;MS Sans Serif&rdquo; and &ldquo;MS Sans Serif Bold&rdquo;
+          by lou, Creative Commons Attribution-ShareAlike 3.0; &ldquo;Perfect DOS VGA 437&rdquo; by
+          Zeh Fernando, free to use in whatever you want (the author&rsquo;s words).
         </li>
         <li>
           Title bars use the Trebuchet MS font if your system has it; no file for it is shipped.
