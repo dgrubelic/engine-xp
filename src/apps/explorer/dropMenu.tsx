@@ -5,9 +5,10 @@
 import { useCallback, useRef, useState, type PointerEvent } from 'react';
 import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 
-/** Where a drop-down opens: under `anchor`, relative to its Explorer window. */
+/** Where a drop-down opens: under `anchor`, relative to its Explorer window (or the agent
+ * window, whose menu bar is the same `MenuBar`, #62). */
 function below(anchor: HTMLElement): { x: number; y: number } {
-  const box = anchor.closest('.explorer')?.getBoundingClientRect();
+  const box = anchor.closest('.explorer, .agent-window')?.getBoundingClientRect();
   const r = anchor.getBoundingClientRect();
   return { x: r.left - (box?.left ?? 0), y: r.bottom - (box?.top ?? 0) };
 }

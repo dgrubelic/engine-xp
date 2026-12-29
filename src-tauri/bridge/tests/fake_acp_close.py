@@ -23,7 +23,15 @@ for line in sys.stdin:
         result = {"agentCapabilities": {"loadSession": True, "sessionCapabilities": {"close": {}}}}
     elif method == "session/new":
         created += 1
-        result = {"sessionId": f"new-{created}"}
+        # `models` as Hermes 1.1.0 sends it (live, engine-xp #62; acp_adapter/model_catalog.py).
+        result = {"sessionId": f"new-{created}", "models": {
+            "availableModels": [
+                {"modelId": "custom:mock-a1", "name": "Custom endpoint · mock-a1",
+                 "description": "Provider: Custom endpoint • current"},
+                {"modelId": "custom:mockb:mock-b1", "name": "mock-b1", "description": "Provider: Mock B"},
+            ],
+            "currentModelId": "custom:mock-a1",
+        }}
     elif method == "session/load":
         result = {}
     elif method == "session/close":

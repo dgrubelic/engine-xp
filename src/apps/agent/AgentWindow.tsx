@@ -16,7 +16,9 @@ import { iconUrl } from '../../icons';
 import { ContextMenu } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { openChatWindow } from '../chat/openChatWindow';
+import { MenuBar } from '../explorer/Explorer';
 import type { AppProps } from '../types';
+import { ChangeModelDialog } from './ChangeModelDialog';
 import {
   ALL,
   filterOptions,
@@ -52,6 +54,11 @@ export function AgentWindow({ windowId, params }: AppProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const [renaming, setRenaming] = useState<Chat | null>(null);
+  const [changingModel, setChangingModel] = useState(false);
+  // The profile list's model, until Change model sets another (#62).
+  const [model, setModel] = useState(params.model ?? '');
+  const [notice, setNotice] = useState<string | null>(null);
+  const closeChangeModel = useCallback(() => setChangingModel(false), []);
   const windowRef = useRef<HTMLDivElement>(null);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
 
@@ -151,21 +158,43 @@ export function AgentWindow({ windowId, params }: AppProps) {
     busy && snapshot
       ? 'Refreshing…'
       : (currentNote ??
+        notice ??
         `${shown} ${shown === 1 ? 'chat' : 'chats'} · double-click a chat to open it in its own window`);
   const filterId = `${windowId}-filter`;
 
   return (
     <div className="agent-window" ref={windowRef}>
+      <MenuBar
+        menus={[
+          {
+            label: 'File',
+            items: [{ label: 'Change model…', onSelect: () => setChangingModel(true) }],
+          },
+        ]}
+      />
       <div className="agent-window__head">
         <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
         <div>
           <p className="agent-window__name">{profile}</p>
           <p className="agent-window__detail">
-            {params.model && params.model !== '—' ? `${params.model} · ` : ''}Hermes profile &ldquo;
+            {model && model !== '—' ? `${model} · ` : ''}Hermes profile &ldquo;
             {profile}&rdquo;
           </p>
         </div>
       </div>
+
+      {changingModel && (
+        <ChangeModelDialog
+          connectionId={THIS_MAC}
+          profile={profile}
+          onClose={closeChangeModel}
+          onChanged={(choice) => {
+            setChangingModel(false);
+            setModel(choice.model);
+            setNotice(`New chats use ${choice.model}. Chats already open keep their model.`);
+          }}
+        />
+      )}
 
       <div className="agent-window__bar">
         <div className="agent-window__new" ref={newRef}>

@@ -182,6 +182,134 @@ fn create_args(
     Ok(args)
 }
 
+/// An agent's default model, Hermes's own non-interactive way (#62): `hermes -p <profile>
+/// config set model.default <model>`, then `config set model.provider <provider>`. Only from
+/// the user's OK in Change model; the values are the ones Hermes listed (ACP `availableModels`).
+/// New chats use it; chats already open keep theirs (checked live on Hermes 1.1.0).
+///
+/// Never half-written silently: `model.default` is read first (`config get`), and when the
+/// provider write fails it is set back. Hermes's error comes back as it wrote it, its command
+/// line saying what happened to `model.default`.
+pub fn set_default_model(
+    hermes: &Path,
+    profile: &str,
+    model: &str,
+    provider: &str,
+) -> Result<String, HermesError> {
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command: "hermes config set".into(),
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if let Some(bad) = [model, provider]
+        .into_iter()
+        .find(|v| !valid_model_value(v))
+    {
+        return Err(HermesError::Spawn {
+            command: "hermes config set".into(),
+            message: format!("not a model or provider Hermes listed: {bad:?}"),
+        });
+    }
+    let set = |key: &str, value: &str| {
+        // `--`: a value that starts with `-` is still the value (checked on Hermes 1.1.0).
+        let args = ["-p", profile, "config", "set", "--", key, value];
+        spawn_hermes(hermes, &args, QUICK).map(|out| out.stdout)
+    };
+    // `config get` exits 1 with "Config key not set" when there is none: nothing to restore.
+    let before = spawn_hermes(
+        hermes,
+        &["-p", profile, "config", "get", "model.default"],
+        QUICK,
+    )
+    .ok()
+    .and_then(|out| {
+        let value = out.stdout.trim().to_string();
+        (valid_model_value(&value) && !value.contains('\n')).then_some(value)
+    });
+    let mut printed = set("model.default", model)?;
+    match set("model.provider", provider) {
+        Ok(out) => {
+            printed.push_str(&out);
+            Ok(printed)
+        }
+        Err(err) => {
+            let note = match &before {
+                Some(old) => match set("model.default", old) {
+                    Ok(_) => format!("model.default was set back to {old}"),
+                    Err(e) => format!(
+                        "model.default is now {model}; setting it back to {old} failed too: {e}"
+                    ),
+                },
+                None => format!(
+                    "model.default is now {model}; it had no value before, so nothing was set back"
+                ),
+            };
+            Err(with_note(err, &note))
+        }
+    }
+}
+
+/// A model id or provider as Hermes lists them: one line, not empty, no control characters.
+fn valid_model_value(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
+}
+
+/// Hermes's error unchanged, with `(note)` after its command line.
+fn with_note(err: HermesError, note: &str) -> HermesError {
+    match err {
+        HermesError::NotFound { message } => HermesError::NotFound {
+            message: format!("{message} ({note})"),
+        },
+        HermesError::Spawn { command, message } => HermesError::Spawn {
+            command: format!("{command} ({note})"),
+            message,
+        },
+        HermesError::Timeout {
+            command,
+            seconds,
+            stderr,
+        } => HermesError::Timeout {
+            command: format!("{command} ({note})"),
+            seconds,
+            stderr,
+        },
+        HermesError::Exit {
+            command,
+            code,
+            stdout,
+            stderr,
+        } => HermesError::Exit {
+            command: format!("{command} ({note})"),
+            code,
+            stdout,
+            stderr,
+        },
+        HermesError::Parse {
+            command,
+            message,
+            output,
+        } => HermesError::Parse {
+            command: format!("{command} ({note})"),
+            message,
+            output,
+        },
+        HermesError::Acp {
+            command,
+            message,
+            output,
+        } => HermesError::Acp {
+            command: format!("{command} ({note})"),
+            message,
+            output,
+        },
+        HermesError::File { command, message } => HermesError::File {
+            command: format!("{command} ({note})"),
+            message,
+        },
+    }
+}
+
 /// `hermes pause`: Hermes's global stop for NEW work (running turns finish). Only ever called
 /// from a user's click. Returns what Hermes printed.
 pub fn pause(hermes: &Path) -> Result<String, HermesError> {
@@ -422,6 +550,148 @@ printf "Profile '%s' created\n" "$1""#,
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A fake Hermes for `config get/set`: one arg per line in `$0.argv`; `config get` prints
+    /// `$0.old` (exit 1 "Config key not set" without it); `config set` of a key listed in
+    /// `$0.fail` fails like Hermes does (its text on stdout, exit 1).
+    fn fake_config(name: &str, old: Option<&str>, fail: &[&str]) -> std::path::PathBuf {
+        let h = fake_hermes(
+            &tmp(name),
+            r#"printf '%s\n' "$@" --end-- >> "$0.argv"
+if [ "$4" = get ]; then
+  if [ -f "$0.old" ]; then cat "$0.old"; else echo "Config key not set: $5"; exit 1; fi
+  exit 0
+fi
+if grep -qx -- "$6" "$0.fail" 2>/dev/null; then echo "✗ cannot write $6"; exit 1; fi
+echo "✓ Set $6 = $7 in config.yaml""#,
+        );
+        if let Some(old) = old {
+            std::fs::write(h.with_extension("old"), format!("{old}\n")).unwrap();
+        }
+        std::fs::write(h.with_extension("fail"), fail.join("\n")).unwrap();
+        h
+    }
+
+    fn config_calls(h: &Path) -> Vec<String> {
+        argv(h)
+            .split("--end--\n")
+            .filter(|c| !c.is_empty())
+            .map(|c| c.trim_end().replace('\n', " | "))
+            .collect()
+    }
+
+    #[test]
+    fn set_default_model_runs_the_two_config_sets_with_each_value_as_one_arg() {
+        let h = fake_config("model-ok", Some("mock-a1"), &[]);
+        let out = set_default_model(&h, "xptest", "-odd model; $(id)", "custom:mock b").unwrap();
+        assert_eq!(
+            out,
+            "✓ Set model.default = -odd model; $(id) in config.yaml\n\
+             ✓ Set model.provider = custom:mock b in config.yaml\n"
+        );
+        assert_eq!(
+            config_calls(&h),
+            [
+                "-p | xptest | config | get | model.default",
+                "-p | xptest | config | set | -- | model.default | -odd model; $(id)",
+                "-p | xptest | config | set | -- | model.provider | custom:mock b",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_model_write_stops_before_the_provider() {
+        let h = fake_config("model-fail", Some("mock-a1"), &["model.default"]);
+        match set_default_model(&h, "xptest", "mock-b1", "custom:mockb") {
+            Err(HermesError::Exit {
+                command, stdout, ..
+            }) => {
+                assert!(!command.contains('('), "{command}");
+                assert_eq!(stdout, "✗ cannot write model.default\n");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(config_calls(&h).len(), 2);
+    }
+
+    #[test]
+    fn a_failed_provider_write_sets_the_model_back_and_says_so() {
+        let h = fake_config("provider-fail", Some("mock-a1"), &["model.provider"]);
+        match set_default_model(&h, "xptest", "mock-b1", "custom:mockb") {
+            Err(HermesError::Exit {
+                command, stdout, ..
+            }) => {
+                assert!(
+                    command.ends_with(
+                        "model.provider custom:mockb (model.default was set back to mock-a1)"
+                    ),
+                    "{command}"
+                );
+                assert_eq!(stdout, "✗ cannot write model.provider\n");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            config_calls(&h)[3],
+            "-p | xptest | config | set | -- | model.default | mock-a1"
+        );
+    }
+
+    #[test]
+    fn a_failed_provider_write_with_no_earlier_model_says_nothing_was_set_back() {
+        let h = fake_config("provider-fail-new", None, &["model.provider"]);
+        match set_default_model(&h, "xptest", "mock-b1", "custom:mockb") {
+            Err(HermesError::Exit { command, .. }) => assert!(
+                command.ends_with(
+                    "(model.default is now mock-b1; it had no value before, so nothing was set back)"
+                ),
+                "{command}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(config_calls(&h).len(), 3);
+    }
+
+    #[test]
+    fn a_failed_set_back_is_said_too() {
+        let h = fake_config("provider-fail-twice", Some("mock-a1"), &["model.provider"]);
+        // Only the write back (model.default = mock-a1) fails.
+        let script = std::fs::read_to_string(&h).unwrap().replace(
+            "if grep -qx",
+            "if [ \"$6\" = model.default ] && [ \"$7\" = mock-a1 ]; then echo '✗ locked'; exit 1; fi\nif grep -qx",
+        );
+        std::fs::write(&h, script).unwrap();
+        match set_default_model(&h, "xptest", "mock-b1", "custom:mockb") {
+            Err(HermesError::Exit { command, .. }) => assert!(
+                command.contains(
+                    "model.default is now mock-b1; setting it back to mock-a1 failed too:"
+                ),
+                "{command}"
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn values_hermes_would_not_list_never_reach_the_cli() {
+        let h = fake_config("model-bad", Some("mock-a1"), &[]);
+        for (profile, model, provider) in [
+            ("-x", "m", "p"),
+            ("xptest", "", "p"),
+            ("xptest", "m", "  "),
+            ("xptest", "m\n--force", "p"),
+            ("xptest", "m", "p\u{0}"),
+        ] {
+            assert!(
+                matches!(
+                    set_default_model(&h, profile, model, provider),
+                    Err(HermesError::Spawn { .. })
+                ),
+                "{profile:?} {model:?} {provider:?}"
+            );
+        }
+        assert_eq!(argv(&h), "");
     }
 
     #[test]

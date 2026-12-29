@@ -270,7 +270,10 @@ describe('agent window', () => {
     const win = await renderAgent();
     const button = within(win).getByRole('button', { name: '+ New chat ▾' });
     fireEvent.click(button);
-    const items = within(win).getAllByRole('menuitem');
+    // Scoped to the menu: the menu bar's File is a menuitem too (#62).
+    const items = within(within(win).getByRole('menu', { name: 'New chat' })).getAllByRole(
+      'menuitem',
+    );
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(items[1]);
@@ -284,7 +287,9 @@ describe('agent window', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
     // A mousedown outside closes it; one inside does not.
     fireEvent.click(button);
-    fireEvent.mouseDown(within(win).getAllByRole('menuitem')[1] as HTMLElement);
+    fireEvent.mouseDown(
+      within(within(win).getByRole('menu')).getAllByRole('menuitem')[1] as HTMLElement,
+    );
     expect(within(win).getByRole('menu')).toBeTruthy();
     fireEvent.mouseDown(row(win, 'Fix the menu'));
     expect(within(win).queryByRole('menu')).toBeNull();
@@ -325,7 +330,9 @@ describe('agent window', () => {
     const fix = row(win, 'Fix the menu');
     fix.focus();
     fireEvent.keyDown(fix, { key: 'F10', shiftKey: true });
-    const items = within(win).getAllByRole('menuitem');
+    const items = within(within(win).getByRole('menu', { name: 'Fix the menu' })).getAllByRole(
+      'menuitem',
+    );
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(items[1]);

@@ -528,6 +528,30 @@ impl AcpAgent {
         Ok(id)
     }
 
+    /// The models Hermes offers this agent (#62): `models` of a `session/new` answer
+    /// (`availableModels` with `provider:model` ids, `currentModelId`), unchanged; `null` when
+    /// Hermes sends none. The throwaway chat is closed at once and never reloaded; Hermes keeps
+    /// it as an empty session that its `sessions list` (and so Chats) does not show (1.1.0).
+    /// Only reads: applying a model is `calls::set_default_model` (a per-chat switch would be
+    /// ACP `session/set_model`, not built).
+    pub fn model_choices(&self, cwd: &str) -> Result<Value, HermesError> {
+        let client = self.inner.client()?;
+        let res = client.request(
+            "session/new",
+            json!({"cwd": cwd, "mcpServers": []}),
+            Some(SESSION_TIMEOUT),
+        )?;
+        if let Some(id) = res.get("sessionId").and_then(Value::as_str) {
+            // Best effort: a failed close leaves only an empty, hidden chat in Hermes.
+            let _ = client.request(
+                "session/close",
+                json!({"sessionId": id}),
+                Some(SESSION_TIMEOUT),
+            );
+        }
+        Ok(res.get("models").cloned().unwrap_or(Value::Null))
+    }
+
     /// `session/list` (optionally only chats in `cwd`), one page: Hermes's JSON unchanged,
     /// including its `nextCursor`. Pass that back as `cursor` for the next page.
     pub fn list_sessions(
@@ -1199,6 +1223,35 @@ exit 1"#,
         let open: Vec<String> = lock(&agent.inner.state).sessions.keys().cloned().collect();
         assert_eq!(open, vec!["loaded-1".to_string()]);
         assert_eq!(starts(), 1);
+        agent.stop();
+    }
+
+    /// Change model (#62) reads `models` of a `session/new` and closes that chat at once; it is
+    /// never kept for a reload.
+    #[test]
+    fn model_choices_passes_hermes_models_through_and_closes_the_chat() {
+        let dir = tmp("model-choices");
+        let state = dir.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake_acp_close.py");
+        let h = fake_hermes(
+            &dir.join("bin"),
+            &format!(
+                "exec python3 -I '{}' '{}' \"$@\"",
+                fake.display(),
+                state.display()
+            ),
+        );
+        let (agent, _) = agent(h);
+        let models = agent.model_choices(CWD).unwrap();
+        assert_eq!(models["currentModelId"], "custom:mock-a1");
+        assert_eq!(
+            models["availableModels"][1]["modelId"],
+            "custom:mockb:mock-b1"
+        );
+        let closed = std::fs::read_to_string(state.join("close.jsonl")).unwrap();
+        assert_eq!(closed.trim(), r#"{"sessionId": "new-1"}"#);
+        assert!(lock(&agent.inner.state).sessions.is_empty());
         agent.stop();
     }
 

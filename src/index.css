@@ -597,6 +597,69 @@ body {
   box-sizing: border-box;
 }
 
+/* The Explorer menu bar (File > Change model…, #62), edge to edge above the head. */
+.agent-window > .explorer__menubar {
+  margin: -8px -8px 0;
+}
+
+.agent-window .explorer__menubar-item {
+  --btn-focus: transparent;
+  padding: 2px 7px;
+}
+
+.agent-window .explorer__menubar-item:hover,
+.agent-window .explorer__menubar-item:focus-visible,
+.agent-window .explorer__menubar-item--open {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+/* Change model (#62): window-owned modal like Add agent, a scrolling list of radios. */
+.change-model {
+  width: min(360px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.change-model__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.change-model__list {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.change-model__row {
+  display: flex;
+  align-items: flex-start;
+  padding: 2px 0;
+}
+
+/* XP.css makes every label inline-flex; here name and "(current)" wrap as text, one line per
+   model when it fits. The radio circle is the label's absolutely placed ::before. */
+.change-model__row label {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* Dialog text is black in XP (grey means disabled); the body's 6px gap spaces the notes. */
+.change-model__note {
+  margin: 0;
+}
+
+.change-model__empty {
+  margin: 0;
+  padding: 4px 0;
+  color: #555;
+}
+
 /* Chat window (#23, wireframe 05): head, bar, transcript, send box. */
 .chat-window {
   height: 100%;

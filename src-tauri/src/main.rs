@@ -277,6 +277,22 @@ async fn profile_create(
     .await
 }
 
+/// Change model (#62): the agent's default model and provider via `config set`; only from the
+/// user's OK. Returns what Hermes printed.
+#[tauri::command]
+async fn set_default_model(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    model: String,
+    provider: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::set_default_model(&h, &profile, &model, &provider)
+    })
+    .await
+}
+
 /// Hermes's global pause (new work only). The UI calls this only on the user's click.
 #[tauri::command]
 async fn hermes_pause(
@@ -421,6 +437,17 @@ async fn acp_new_session(
     with_agent(app, connection_id, profile, move |a| a.new_session(&cwd)).await
 }
 
+/// The models Hermes offers the agent (`models` of a throwaway `session/new`), unchanged.
+#[tauri::command]
+async fn acp_model_choices(
+    app: AppHandle,
+    connection_id: String,
+    profile: String,
+    cwd: String,
+) -> Result<Value, HermesError> {
+    with_agent(app, connection_id, profile, move |a| a.model_choices(&cwd)).await
+}
+
 /// One page of `session/list`; pass Hermes's `nextCursor` back as `cursor` for the next.
 #[tauri::command]
 async fn acp_list_sessions(
@@ -551,11 +578,13 @@ fn main() {
             session_rename,
             session_pin,
             profile_create,
+            set_default_model,
             hermes_pause,
             hermes_resume,
             hermes_pause_state,
             acp_open,
             acp_new_session,
+            acp_model_choices,
             acp_list_sessions,
             acp_load_session,
             acp_prompt,
