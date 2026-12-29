@@ -182,4 +182,32 @@ describe('Start menu', () => {
     });
     expect(windows('home-lab')).toHaveLength(1);
   });
+
+  test('My Computer in Places opens My Computer (#30)', async () => {
+    renderDesktop(true);
+    const places = within(screen.getByRole('menu', { name: 'Start menu' })).getByRole('group', {
+      name: 'Places',
+    });
+    const item = within(places).getByRole('menuitem', { name: 'My Computer' });
+    expect(item.getAttribute('aria-disabled')).toBe('false');
+    await act(async () => {
+      fireEvent.click(item);
+      await Promise.resolve();
+    });
+    expect(windows('My Computer')).toHaveLength(1);
+  });
+});
+
+describe('My Computer desktop icon (#30)', () => {
+  test('comes first and opens one My Computer window', async () => {
+    renderDesktop();
+    const first = within(icons()).getAllByRole('button')[0] as HTMLElement;
+    expect(first.textContent).toBe('My Computer');
+    await act(async () => {
+      fireEvent.doubleClick(first);
+      fireEvent.doubleClick(first);
+      await Promise.resolve();
+    });
+    expect(windows('My Computer')).toHaveLength(1);
+  });
 });

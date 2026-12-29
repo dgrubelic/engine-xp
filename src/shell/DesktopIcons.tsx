@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MY_COMPUTER_APP } from '../apps/MyComputer';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../apps/projectFolderWindow';
 import { isLauncher } from '../apps/types';
 import { useProjects } from '../hermes/projectsContext';
@@ -26,7 +27,19 @@ export function DesktopIcons() {
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
+  const myComputer = apps.find((app) => app.id === MY_COMPUTER_APP);
   const icons: Icon[] = [
+    // My Computer first, as in XP (wireframe 06); it has no Start menu app entry (Places has it).
+    ...(myComputer
+      ? [
+          {
+            id: `app:${myComputer.id}`,
+            label: myComputer.name,
+            icon: myComputer.icon,
+            open: () => openApp(myComputer.id),
+          },
+        ]
+      : []),
     ...apps.filter(isLauncher).map((app) => ({
       id: `app:${app.id}`,
       label: app.name,

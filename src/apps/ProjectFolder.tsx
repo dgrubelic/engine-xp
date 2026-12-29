@@ -6,7 +6,7 @@ import { listFiles, openPath, type FileEntry } from '../hermes/files';
 import type { Chat, ProjectFolder as Folder } from '../hermes/projects';
 import { useProjects } from '../hermes/projectsContext';
 import { useWindowManager } from '../wm/context';
-import { lastActiveText, resumeNote } from './agent/agentChats';
+import { lastActiveText } from './agent/agentChats';
 import { openChatWindow } from './chat/openChatWindow';
 import {
   DetailsView,
@@ -16,6 +16,7 @@ import {
   type DetailsGroup,
 } from './explorer/Explorer';
 import {
+  agentChatGroups,
   alsoCalledText,
   chatGroups,
   countText,
@@ -148,24 +149,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
     .join(' ▸ ');
 
   const top: DetailsGroup[] = [
-    ...groups.map((g) => ({
-      key: `agent-${g.profile}`,
-      title: g.profile,
-      note: countText(g.chats.length, 'chat', 'chats'),
-      rows: g.chats.map((chat) => {
-        const title = chat.title ?? 'Untitled chat';
-        const note = resumeNote(chat);
-        return {
-          key: chat.id,
-          icon: 'chat' as const,
-          name: title,
-          cells: [chat.profile, lastActiveText(chat.lastActive), chat.source ?? ''],
-          title: note ? `${title}\n${note}` : title,
-          dim: note !== null,
-          open: () => openChat(chat, folder),
-        };
-      }),
-    })),
+    ...agentChatGroups(groups, (chat) => openChat(chat, folder)),
     {
       key: 'files',
       title: 'Files in this project',

@@ -3,6 +3,7 @@ import { AgentWindow } from './agent/AgentWindow';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
+import { MY_COMPUTER_APP, MyComputer } from './MyComputer';
 import { Notepad } from './Notepad';
 import { ProjectFolder } from './ProjectFolder';
 import { PROJECT_FOLDER_APP } from './projectFolderWindow';
@@ -56,6 +57,17 @@ export const apps: readonly AppDefinition[] = [
     icon: 'notepad',
     component: Notepad,
     defaultSize: { width: 520, height: 360 },
+  },
+  {
+    // Its own desktop icon (first, as in XP) and the Start menu's Places column open it.
+    id: MY_COMPUTER_APP,
+    name: 'My Computer',
+    icon: 'my-computer',
+    component: MyComputer,
+    defaultSize: { width: 760, height: 480 },
+    minSize: { width: 520, height: 320 },
+    singleInstance: true,
+    launcher: false,
   },
   {
     // Opened from a desktop folder or the Start menu: one window per folder (`key`).

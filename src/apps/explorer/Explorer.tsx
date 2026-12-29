@@ -1,5 +1,5 @@
 /**
- * The Explorer-style window shared by the project folder (#29) and later My Computer (#30):
+ * The Explorer-style window shared by the project folder (#29) and My Computer (#30):
  * toolbar, address bar, task pane, a details view with XP "Show in Groups" headers and the
  * status bar with the connection's Hermes version.
  */

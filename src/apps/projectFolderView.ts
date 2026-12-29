@@ -5,6 +5,8 @@
  */
 import type { FileEntry } from '../hermes/files';
 import { chatsIn, type Chat, type ProjectFolder, type ProjectsSnapshot } from '../hermes/projects';
+import { lastActiveText, resumeNote } from './agent/agentChats';
+import type { DetailsGroup } from './explorer/Explorer';
 
 /** One "Show in Groups" header: an agent with chats in this folder. */
 export interface AgentGroup {
@@ -14,8 +16,9 @@ export interface AgentGroup {
 }
 
 /** The folder's chats grouped by agent, across every agent with chats there. Groups follow
- * their newest chat (the snapshot is newest first), chats keep that order. */
-export function chatGroups(snapshot: ProjectsSnapshot, folderKey: string): AgentGroup[] {
+ * their newest chat (the snapshot is newest first), chats keep that order. `null` = Hermes's
+ * "No project" chats (My Computer, #30). */
+export function chatGroups(snapshot: ProjectsSnapshot, folderKey: string | null): AgentGroup[] {
   const groups = new Map<string, Chat[]>();
   for (const chat of chatsIn(snapshot, folderKey)) {
     const list = groups.get(chat.profile) ?? [];
@@ -23,6 +26,29 @@ export function chatGroups(snapshot: ProjectsSnapshot, folderKey: string): Agent
     groups.set(chat.profile, list);
   }
   return [...groups].map(([profile, chats]) => ({ profile, chats }));
+}
+
+/** The details-view groups of `chatGroups`: one header per agent ("coder · 2 chats"), one row
+ * per chat (Name, Agent, Last active, Started in). Shared by project folders and My Computer. */
+export function agentChatGroups(groups: AgentGroup[], open: (chat: Chat) => void): DetailsGroup[] {
+  return groups.map((g) => ({
+    key: `agent-${g.profile}`,
+    title: g.profile,
+    note: countText(g.chats.length, 'chat', 'chats'),
+    rows: g.chats.map((chat) => {
+      const title = chat.title ?? 'Untitled chat';
+      const resume = resumeNote(chat);
+      return {
+        key: chat.id,
+        icon: 'chat' as const,
+        name: title,
+        cells: [chat.profile, lastActiveText(chat.lastActive), chat.source ?? ''],
+        title: resume ? `${title}\n${resume}` : title,
+        dim: resume !== null,
+        open: () => open(chat),
+      };
+    }),
+  }));
 }
 
 /** One of the project's real folders. */
