@@ -8,8 +8,9 @@
 .board {
   --ol-frame: #c3daf9;
   --ol-edge: #6593cf;
-  --ol-head-top: #7ba2e7;
-  --ol-head-bottom: #3d6bc9;
+  /* Darker than Outlook's own blue so white bold text passes AA: 4.9-6.4:1 (#96). */
+  --ol-head-top: #4a74c9;
+  --ol-head-bottom: #2b55b0;
   --ol-group: #15428b;
   /* The frame between the panes; the bands above it keep Explorer's beige. */
   background: var(--ol-frame);
@@ -37,6 +38,11 @@
   gap: 4px;
   font: inherit;
   white-space: nowrap;
+}
+
+/* About 10 px between one label + box pair and the next, against 4 px inside a pair (#96). */
+.board__field + .board__field {
+  margin-left: 6px;
 }
 
 .board__project {
@@ -196,15 +202,19 @@
   overflow: hidden;
 }
 
+/* With a filter (or two) the banner wraps onto a second line, so the folder name and every
+ * "Show all …" link stay whole (#96). */
 .board__banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
+  white-space: normal;
 }
 
 .board__banner-title {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  max-width: 100%;
   margin: 0;
   font: inherit;
   overflow: hidden;
@@ -213,6 +223,8 @@
 
 .board__banner-filter {
   display: flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
   align-items: baseline;
   gap: 6px;
   font-size: 11px;
@@ -238,6 +250,12 @@
   color: #0000ff;
 }
 
+/* XP's dotted focus rectangle: shell.css's white ring can't be seen on the white list (#96). */
+.board .board__more button.board__link:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
 .board__arranged,
 .board__cols {
   flex: none;
@@ -248,6 +266,23 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Outlook's Arranged By bar: the arrangement left, the sort order right-aligned (#96). */
+.board__arranged {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board__arranged > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board__arranged > span + span {
+  flex: none;
 }
 
 .board__cols,
@@ -321,8 +356,9 @@
   border: 1px solid #7f9db9;
 }
 
+/* One space after the name: "Status: blocked (5 items)" (#96). */
 .board__group-count {
-  margin-left: -6px;
+  margin-left: -3px;
   font-weight: 400;
 }
 
@@ -434,6 +470,7 @@
  * blocked task, then the body in Outlook's default 10 pt Arial. Text is selectable.
  */
 .board__reading {
+  container-type: inline-size;
   overflow: auto;
   padding: 0 0 10px;
   outline: none;
@@ -442,11 +479,19 @@
   cursor: auto;
 }
 
+/* XP's dotted focus rectangle, drawn in the 4 px frame round the pane so the header band
+ * can't paint over it (#96). */
 .board__reading:focus-visible {
-  box-shadow: inset 0 0 0 1px #316ac5;
+  box-shadow: none;
+  outline: 1px dotted #000;
+  outline-offset: 1px;
 }
 
+/* The header (subject, fields, Open chat) stays in view while the body scrolls (#96). */
 .board__rp-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 6px 10px 7px;
   background: linear-gradient(180deg, #fff, #e3ecf9);
   border-bottom: 1px solid #a5bfe1;
@@ -472,6 +517,18 @@
 .board__rp-fields dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A narrow reading pane stacks each label over its value (#96, 620x360 window). */
+@container (max-width: 260px) {
+  .board__rp-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .board__rp-fields dd {
+    margin: 0 0 3px;
+  }
 }
 
 /* #5f5f5f: 5.36:1 on the pale-blue end of the header band (#6d6d6d was 4.34:1). */
@@ -639,7 +696,7 @@
 
 .board .board__split button {
   min-width: 0;
-  min-height: 21px;
+  min-height: 23px; /* an XP push button's height (#96) */
   padding: 0 8px;
 }
 
@@ -649,7 +706,7 @@
 }
 
 .board .board__split .board__split-arrow {
-  width: 16px;
+  width: 18px;
   margin-left: -1px;
   padding: 0;
   border-top-left-radius: 0;

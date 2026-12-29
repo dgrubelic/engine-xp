@@ -246,6 +246,8 @@ describe('Board with every Hermes board (#128)', () => {
     await tick();
     expect((boardBox() as HTMLSelectElement).value).toBe('*');
     expect(within(banner).queryByRole('button', { name: 'Show all boards' })).toBeNull();
+    // Focus moved to the box the link reset, not to the page (#96).
+    expect(document.activeElement).toBe(boardBox());
   });
 
   it('opening a task on another board shows it with its own --board; Board: line in the pane', async () => {
@@ -291,8 +293,8 @@ describe('Board with every Hermes board (#128)', () => {
     fireEvent.click(board as HTMLElement);
     await tick();
     expect([...document.querySelectorAll('.board__group-head')].map((h) => h.textContent)).toEqual([
-      '−Board: Default: 1 item',
-      '−Board: Home lab: 1 item',
+      '−Board: Default (1 item)',
+      '−Board: Home lab (1 item)',
     ]);
   });
 

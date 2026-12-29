@@ -32,7 +32,7 @@ import {
 } from './paneModel';
 import { described } from '../../shell/described';
 
-const NOT_READ = 'Not in the board read (archived tasks show with View ▸ Show archived tasks)';
+const NOT_READ = 'Not in the board read (archived tasks show with View ▸ Show Archived Tasks)';
 
 type Shown = { id: string; detail: TaskDetail } | { id: string; error: ErrorText };
 

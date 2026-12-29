@@ -147,7 +147,7 @@ describe('chat window', () => {
   it('replays the history on open (session/load) and shows who and where', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest()]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     expect(calls.find((c) => c.cmd === 'acp_load_session')?.args).toEqual({
       connectionId: THIS_MAC,
       profile: 'xptest',
@@ -177,7 +177,7 @@ describe('chat window', () => {
   it('menu bar: Actions › Stop reply only while a reply runs; File › Close closes (G-3, #65)', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest({ fresh: true, source: null, title: 'New chat' })]);
-    const win = windowOf('New chat · xptest');
+    const win = windowOf('New chat - xptest');
     const bar = within(win).getByRole('menubar');
     const stopItem = () => {
       fireEvent.click(within(bar).getByRole('menuitem', { name: 'Actions' }));
@@ -199,13 +199,13 @@ describe('chat window', () => {
 
     fireEvent.click(within(bar).getByRole('menuitem', { name: 'File' }));
     fireEvent.click(within(within(win).getByRole('menu')).getByRole('menuitem', { name: 'Close' }));
-    expect(screen.queryByRole('region', { name: 'New chat · xptest' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'New chat - xptest' })).toBeNull();
   });
 
   it('Enter sends, Shift+Enter does not; the reply streams in by messageId', async () => {
     const { calls, endTurn } = fakeBridge();
     await renderChats([xptest({ fresh: true, source: null, title: 'New chat' })]);
-    const win = windowOf('New chat · xptest');
+    const win = windowOf('New chat - xptest');
     expect(calls.some((c) => c.cmd === 'acp_load_session')).toBe(false);
     const box = within(win).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message xptest' });
     // The window opens ready to type.
@@ -232,10 +232,10 @@ describe('chat window', () => {
       'Hello from the xp17 mock model. Streaming works. ',
     ]);
     // Hermes titled the chat: the title bar follows (agent + chat title).
-    expect(screen.getByRole('region', { name: 'ESCALATE #4 · xptest' })).toBe(win);
-    // Only the chat title shortens; the agent part is its own span (wireframe "… · agent").
+    expect(screen.getByRole('region', { name: 'ESCALATE #4 - xptest' })).toBe(win);
+    // Only the chat title shortens; the agent part is its own span (wireframe "… - agent").
     expect(win.querySelector('.wm-window__title-main')?.textContent).toBe('ESCALATE #4');
-    expect(win.querySelector('.wm-window__title-tail')?.textContent).toBe(' · xptest');
+    expect(win.querySelector('.wm-window__title-tail')?.textContent).toBe(' - xptest');
 
     await act(async () => {
       endTurn(streamTurn.result);
@@ -248,7 +248,7 @@ describe('chat window', () => {
   it('shows one tool card per tool call with its details collapsed', async () => {
     fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(toolTurn.events);
     const cards = log(win).querySelectorAll('.chat-tool');
     expect(cards).toHaveLength(1);
@@ -266,7 +266,7 @@ describe('chat window', () => {
   it('sending after scrolling up brings the view back to the bottom', async () => {
     fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     const el = log(win);
     // jsdom has no layout: the user scrolls up from the bottom.
     layout(el, 900);
@@ -287,7 +287,7 @@ describe('chat window', () => {
   it('a long history opens at the newest message once session/load ends (#74)', async () => {
     const { endLoad } = fakeBridge({ holdLoad: true });
     await renderChats([xptest()]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     const el = log(win);
     await hermesSends(reloadEvents.slice(1, 7));
     await frames();
@@ -327,7 +327,7 @@ describe('chat window', () => {
       );
       const { rerender } = render(ui([xptest()]));
       await tick();
-      const win = windowOf('xp17-stream hi · xptest');
+      const win = windowOf('xp17-stream hi - xptest');
       const el = log(win);
       layout(el, 0);
       await hermesSends(reloadEvents.slice(1, 7));
@@ -374,7 +374,7 @@ describe('chat window', () => {
       } as unknown as typeof ResizeObserver;
       const bridge = fakeBridge();
       await renderChats([xptest({ fresh: true })]);
-      const win = windowOf('xp17-stream hi · xptest');
+      const win = windowOf('xp17-stream hi - xptest');
       const el = log(win);
       const rows = el.querySelector('.chat-window__rows') as HTMLElement;
       const g = { client: 100, extra: 0, top: 0 };
@@ -567,7 +567,7 @@ describe('chat window', () => {
       } as unknown as typeof ResizeObserver;
       fakeBridge();
       await renderChats([xptest({ fresh: true })]);
-      const win = windowOf('xp17-stream hi · xptest');
+      const win = windowOf('xp17-stream hi - xptest');
       const chat = win.querySelector('.chat-window') as HTMLElement;
       Object.defineProperty(chat, 'clientHeight', { configurable: true, value: 600 });
       const box = within(win).getByRole<HTMLTextAreaElement>('textbox', {
@@ -671,14 +671,14 @@ describe('chat window', () => {
       failLoad: { kind: 'acp', command: 'session/load', message: 'Session not found', output: '' },
     });
     await renderChats([xptest()]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     expect(await screen.findAllByRole('alertdialog')).toHaveLength(1);
     // The window stays and says why, with Hermes's words and its own Close (#82).
     const failed = within(win).getByRole('alert');
     expect(failed.textContent).toContain('session/load: Session not found');
     fireEvent.click(within(failed).getByRole('button', { name: 'Close' }));
     await tick();
-    expect(screen.queryByRole('region', { name: 'xp17-stream hi · xptest' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'xp17-stream hi - xptest' })).toBeNull();
     expect(calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
     expect(calls.filter((c) => c.cmd === 'acp_load_session')).toHaveLength(1);
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
@@ -690,8 +690,8 @@ describe('chat window', () => {
       xptest({ fresh: true, title: 'First' }),
       xptest({ fresh: true, title: 'Second', sessionId: 'other-session' }),
     ]);
-    const first = windowOf('First · xptest');
-    const second = windowOf('Second · xptest');
+    const first = windowOf('First - xptest');
+    const second = windowOf('Second - xptest');
     await hermesSends(toolTurn.events);
     await hermesSends(
       streamTurn.events
@@ -708,19 +708,19 @@ describe('chat window', () => {
       xptest({ fresh: true, title: 'First' }),
       xptest({ fresh: true, title: 'Second', sessionId: 'other-session' }),
     ]);
-    const first = windowOf('First · xptest');
+    const first = windowOf('First - xptest');
     fireEvent.click(within(first).getByRole('button', { name: 'Close' }));
     await tick();
     expect(calls.filter((c) => c.cmd === 'acp_close_session').map((c) => c.args)).toEqual([
       { connectionId: THIS_MAC, profile: 'xptest', sessionId: SID },
     ]);
-    expect(screen.getByRole('region', { name: 'Second · xptest' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Second - xptest' })).toBeTruthy();
   });
 
   it('after an acp restart: cleared, "Reconnecting…", then the replayed chat', async () => {
     fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(streamTurn.events);
     await hermesSends([
       { type: 'exited', generation: 1, code: null, stderr: '', restarting: true },
@@ -746,7 +746,7 @@ describe('chat window', () => {
       },
     });
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     const box = within(win).getByRole('textbox', { name: 'Message xptest' });
     fireEvent.change(box, { target: { value: 'hi' } });
     fireEvent.click(within(win).getByRole('button', { name: 'Send' }));
@@ -762,7 +762,7 @@ describe('Stop reply (#26)', () => {
   async function replying(opts: { failCancel?: unknown } = {}) {
     const bridge = fakeBridge(opts);
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     const box = within(win).getByRole('textbox', { name: 'Message xptest' });
     fireEvent.change(box, { target: { value: 'xp17-stream hi' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -825,7 +825,7 @@ describe('approval card', () => {
   it('shows exactly Hermes’s options, verbatim, nothing preselected or sent', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     const box = within(win).getByRole('textbox', { name: 'Message xptest' });
     await hermesSends(permTurn.events);
     const c = card(win);
@@ -848,7 +848,7 @@ describe('approval card', () => {
   it('sends the clicked option only, then shows the answer instead of the buttons', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(permTurn.events);
     const ask = permTurn.events.find((e) => e.type === 'permission_request');
     fireEvent.click(within(card(win)).getByRole('button', { name: 'Deny' }));
@@ -878,7 +878,7 @@ describe('approval card', () => {
       },
     });
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(permTurn.events);
     fireEvent.click(within(card(win)).getByRole('button', { name: 'Allow once' }));
     const dialog = await screen.findByRole('alertdialog');
@@ -893,7 +893,7 @@ describe('approval card', () => {
   it('buttons are keyboard reachable native buttons; focus stays on the card after', async () => {
     fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(permTurn.events);
     const c = card(win);
     const allow = within(c).getByRole<HTMLButtonElement>('button', { name: 'Allow once' });
@@ -911,7 +911,7 @@ describe('approval card', () => {
   it('after a reconnect the open approval is shown again, unanswered', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     await hermesSends(permTurn.events);
     await hermesSends([
       { type: 'exited', generation: 1, code: null, stderr: '', restarting: true },
@@ -935,7 +935,7 @@ describe('approval card', () => {
   it('a question Hermes sends as a permission request gets the same card', async () => {
     const { calls } = fakeBridge();
     await renderChats([xptest({ fresh: true })]);
-    const win = windowOf('xp17-stream hi · xptest');
+    const win = windowOf('xp17-stream hi - xptest');
     // The shape Hermes's acp_adapter/elicitation.py would send (one option per choice + Skip).
     await hermesSends([
       {
@@ -1004,8 +1004,8 @@ describe('focusing a chat window puts the cursor in its message box (#77)', () =
       </ErrorDialogProvider>,
     );
     await tick();
-    const first = windowOf('First · xptest');
-    const second = windowOf('Second · xptest');
+    const first = windowOf('First - xptest');
+    const second = windowOf('Second - xptest');
     expect(inactive(first)).toBe(true);
     expect(document.activeElement).toBe(boxOf(second));
     return { ...bridge, first, second };

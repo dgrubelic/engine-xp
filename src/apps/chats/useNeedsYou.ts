@@ -19,7 +19,7 @@ import {
   type BoardTask,
   type NeedsYouItem,
 } from './contacts';
-import { useBoard } from './useBoard';
+import { useBoard, useBoardsPeek } from './useBoard';
 
 export interface NeedsYou {
   /** The shared Hermes board (null until its first answer). */
@@ -49,6 +49,12 @@ function errorLine(error: unknown): string {
 export function useNeedsYou(showError: ShowError): NeedsYou {
   const { state: wm, dispatch, openApp } = useWindowManager();
   const board = useBoard(THIS_MAC, showError);
+  // Board names from the same shared read (no read of its own), for same-title tasks (#96).
+  const boards = useBoardsPeek(THIS_MAC)?.boards;
+  const boardNames = useMemo(
+    () => new Map((boards ?? []).map((b) => [b.slug, b.name] as const)),
+    [boards],
+  );
   const allApprovals = useSyncExternalStore(subscribePendingApprovals, openApprovals);
   const allErrors = useSyncExternalStore(subscribePendingApprovals, openErrors);
   const approvals = useMemo(
@@ -82,7 +88,7 @@ export function useNeedsYou(showError: ShowError): NeedsYou {
           ...where(e.target.profile, e.target.sessionId),
         })),
     ),
-    ...(board ? blockedItems(board) : []),
+    ...(board ? blockedItems(board, boardNames) : []),
   ];
 
   function goToChat(chatKey: string) {

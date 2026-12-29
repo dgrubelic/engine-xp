@@ -57,10 +57,12 @@ import {
   filterOfFolder,
   folderLabel,
   folderTree,
+  groupCount,
   groupTasks,
   inFolder,
   isDated,
   isOpen,
+  itemCount,
   matchesFind,
   matchesProject,
   NEEDS_YOU,
@@ -124,7 +126,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLUListElement>(null);
   const paneRef = useRef<HTMLElement>(null);
+  const projectRef = useRef<HTMLSelectElement>(null);
+  const boardRef = useRef<HTMLSelectElement>(null);
   const focusPane = useRef(false);
+  // A row that gets focus once it renders (the first row the last "Show older" loaded, #96).
+  const focusRow = useRef<string | null>(null);
   const scrollToRow = useRef<string | null>(null);
 
   const jump = useSyncExternalStore(showTaskRequests.subscribe, showTaskRequests.get);
@@ -266,7 +272,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const inProjectFolder = current.startsWith('project:');
 
   useEffect(() => {
-    dispatch({ type: 'setTitle', id: windowId, title: `Board · ${currentLabel}` });
+    // XP's "Document - Application" title (#96).
+    dispatch({ type: 'setTitle', id: windowId, title: `${currentLabel} - Board` });
   }, [dispatch, windowId, currentLabel]);
 
   // Enter / double-click "opens" a task: the reading pane (turned on if it was off) gets focus.
@@ -274,6 +281,17 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (!focusPane.current) return;
     focusPane.current = false;
     paneRef.current?.focus();
+  });
+
+  // The last "Show older" goes away with its line: focus moves to the first row it loaded
+  // instead of dropping to the page (#96).
+  useEffect(() => {
+    const id = focusRow.current;
+    if (id === null) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
+    if (!row) return;
+    focusRow.current = null;
+    row.focus();
   });
 
   // A revealed task's row scrolls into the list's view once it renders (its group just opened,
@@ -431,6 +449,26 @@ function BoardWindow({ windowId }: { windowId: string }) {
     setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, !isOpenGroup(g)));
   }
 
+  // "Showing the newest 200 of N · Show older": only while the rows it pages are open, i.e.
+  // hidden while an agent's or project's "Status: done" group is closed (#96).
+  const doneGroup = groups.find((g) => g.key === DONE_GROUP);
+  const showMore =
+    donePart.length > doneLimit && (dated || (!!doneGroup && isOpenGroup(doneGroup)));
+
+  /** One more page of done rows. The last page removes the line (and its button): the first
+   * row it loaded is selected and gets focus, so focus never drops to the page (#96). */
+  function showOlder() {
+    const next = doneLimit + DONE_PAGE;
+    const first = donePart[doneLimit];
+    if (donePart.length <= next && first) {
+      const key = taskKey(first);
+      setSelected(key);
+      setRevealing(key);
+      focusRow.current = key;
+    }
+    setDoneLimit(next);
+  }
+
   // F5 reads the board now; Backspace / Option+← go back (Explorer's keys). F6 / Shift+F6 move
   // between the folder list, the task list and the reading pane (Outlook's keys).
   const keys = useRef({ refresh, goBack });
@@ -495,7 +533,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
           ],
         },
         {
-          label: 'Show archived tasks',
+          label: 'Show Archived Tasks',
           checked: showArchived,
           separatorBefore: true,
           onSelect: () => {
@@ -535,21 +573,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
     boardOptions.push({ value: boardFilter, label: boardFilter });
   }
 
-  const statusText = (() => {
-    if (!read) return 'Reading the board…';
-    const parts: string[] = [];
-    const n = shown.length;
-    const num = (x: number) => x.toLocaleString('en-US');
-    if (dated) {
-      const loaded = Math.min(n, doneLimit);
-      parts.push(n > loaded ? `${num(n)} tasks · newest ${num(loaded)} shown` : `${num(n)} tasks`);
-    } else if (split) {
-      parts.push(`${num(openPart.length)} open · ${num(donePart.length)} done`);
-    } else parts.push(`${num(n)} ${n === 1 ? 'task' : 'tasks'}`);
-    if (find.trim() !== '') parts.push(`Look for "${find.trim()}": ${n} found`);
-    if (filtered) parts.push(`${n} of ${inCurrent.length} shown`);
-    return parts.join(' · ');
-  })();
+  // Outlook's status bar: the view's item count only ("Filter Applied" sits on its left). The
+  // open/done split is in the group headers, "newest 200 of N" in the Show older line (#96).
+  const statusText = read ? itemCount(shown.length) : 'Reading the board…';
 
   return (
     <div className="explorer board" ref={rootRef}>
@@ -577,6 +603,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
           <label className="board__field">
             <span>Project:</span>
             <select
+              ref={projectRef}
               className="board__project"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -592,6 +619,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
             <label className="board__field">
               <span>Board:</span>
               <select
+                ref={boardRef}
                 className="board__board"
                 value={boardFilter}
                 onChange={(e) => {
@@ -656,7 +684,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
                   <button
                     type="button"
                     className="xp-plain board__link"
-                    onClick={() => setFilter(ALL_PROJECTS)}
+                    onClick={() => {
+                      // The link goes away: focus moves to the box it reset (#96).
+                      setFilter(ALL_PROJECTS);
+                      projectRef.current?.focus();
+                    }}
                   >
                     Show all projects
                   </button>
@@ -665,7 +697,10 @@ function BoardWindow({ windowId }: { windowId: string }) {
                   <button
                     type="button"
                     className="xp-plain board__link"
-                    onClick={() => setBoardPick(ALL_BOARDS)}
+                    onClick={() => {
+                      setBoardPick(ALL_BOARDS);
+                      boardRef.current?.focus();
+                    }}
                   >
                     Show all boards
                   </button>
@@ -673,10 +708,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
               </span>
             )}
           </div>
+          {/* Outlook's bar: arrangement left, sort order right (#96). Only Done / Archived say
+              "Newest on top": open groups keep Hermes's own order. */}
           <div className="board__arranged">
-            {dated
-              ? 'Arranged By: Completed · Newest on top'
-              : `Arranged By: ${GROUP_LABEL[grouping]}`}
+            <span>Arranged By: {dated ? 'Completed' : GROUP_LABEL[grouping]}</span>
+            {dated && <span>Newest on top</span>}
           </div>
           {!readingPane && (
             <div className={`board__cols${multi ? ' board__cols--boards' : ''}`} aria-hidden="true">
@@ -717,10 +753,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
                       <span className="board__box" aria-hidden="true">
                         {open ? '−' : '+'}
                       </span>
-                      <span className="board__group-name">{groupTitle(g, grouping, dated)}</span>
+                      <span className="board__group-name">{groupTitle(g, grouping, dated)}</span>{' '}
                       <span className="board__group-count">
-                        : {(g.total ?? g.tasks.length).toLocaleString('en-US')}{' '}
-                        {(g.total ?? g.tasks.length) === 1 ? 'item' : 'items'}
+                        {groupCount(g.total ?? g.tasks.length)}
                       </span>
                     </button>
                   )}
@@ -755,15 +790,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
                 </div>
               );
             })}
-            {donePart.length > doneLimit && (
+            {showMore && (
               <p className="board__more">
                 Showing the newest {doneLimit.toLocaleString('en-US')} of{' '}
                 {donePart.length.toLocaleString('en-US')} ·{' '}
-                <button
-                  type="button"
-                  className="xp-plain board__link"
-                  onClick={() => setDoneLimit((n) => n + DONE_PAGE)}
-                >
+                <button type="button" className="xp-plain board__link" onClick={showOlder}>
                   Show older
                 </button>
               </p>

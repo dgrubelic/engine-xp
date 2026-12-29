@@ -294,7 +294,7 @@ describe('Wingy', () => {
     expect(balloon()).toBeNull();
     expect(notifier.sent).toHaveLength(2);
     // Only Wingy keeps quiet: the card is in the chat and both wait in the Waiting tab.
-    expect(within(windowNamed('Fix it · coder')).getByText('Approve edit: note.txt')).toBeTruthy();
+    expect(within(windowNamed('Fix it - coder')).getByText('Approve edit: note.txt')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Wingy: 2 waiting/ }));
     expect(within(windowNamed('Wingy')).getByRole('tab', { name: 'Waiting (2)' })).toBeTruthy();
 
@@ -318,7 +318,7 @@ describe('Wingy', () => {
       />,
     );
     await tick();
-    const fixIt = windowNamed('Fix it · coder');
+    const fixIt = windowNamed('Fix it - coder');
     expect(fixIt.className).not.toContain('wm-window--inactive');
 
     await askApproval('tc-1', 'Approve edit: note.txt');
@@ -472,7 +472,7 @@ describe('Wingy', () => {
     // Typing in a chat: the "finished" balloon goes after 10 s and focus stays in the chat.
     // (The app is in the background, so the chat is not "in front" and Wingy speaks, #58.)
     notifier.background = true;
-    const chat = windowNamed('Fix it · coder');
+    const chat = windowNamed('Fix it - coder');
     const box = within(chat).getByRole('textbox');
     act(() => box.focus());
     fireEvent.change(box, { target: { value: 'hi' } });
@@ -534,8 +534,8 @@ describe('Wingy', () => {
     // Not in front: the same words as a macOS notification.
     expect(notifier.sent).toEqual([['coder asks a question.', 'Kaffee or Café on the menu?']]);
 
-    const fixIt = windowNamed('Fix it · coder');
-    const menu = windowNamed('Menu · coder');
+    const fixIt = windowNamed('Fix it - coder');
+    const menu = windowNamed('Menu - coder');
     expect(fixIt.className).toContain('wm-window--inactive'); // Menu opened last
     fireEvent.click(screen.getByRole('button', { name: 'Go to chat: Fix it' }));
     expect(fixIt.className).not.toContain('wm-window--inactive');
@@ -669,7 +669,7 @@ describe('Wingy', () => {
 
     // A chat opened here: its turn ends while the user looks at it (#58): log line only.
     notifier.background = false;
-    const chat = windowNamed('Fix it · coder');
+    const chat = windowNamed('Fix it - coder');
     const send = async (text: string) => {
       fireEvent.change(within(chat).getByRole('textbox'), { target: { value: text } });
       fireEvent.submit(within(chat).getByRole('textbox').closest('form') as HTMLFormElement);

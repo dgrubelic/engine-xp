@@ -140,7 +140,7 @@ async function renderDesktop(appIds: string[]) {
   for (let i = 0; i < 8; i += 1) await tick();
 }
 
-const boardWindows = () => screen.queryAllByRole('region', { name: /^Board · / });
+const boardWindows = () => screen.queryAllByRole('region', { name: / - Board$/ });
 const boardWindow = () => {
   const all = boardWindows();
   expect(all).toHaveLength(1);
@@ -152,7 +152,7 @@ const pane = () => screen.getByRole('region', { name: 'Reading pane' });
 /** Board shows `t` the way a jump must leave it. */
 function expectShown(t: KanbanTask, reason: string) {
   const win = boardWindow();
-  expect(win.getAttribute('aria-label')).toBe('Board · Needs you');
+  expect(win.getAttribute('aria-label')).toBe('Needs you - Board');
   expect(win.classList.contains('wm-window--inactive')).toBe(false);
   expect(
     within(win)
@@ -224,7 +224,7 @@ describe('Show task (#95)', () => {
       document.querySelector(`[data-task="${onDefault(RUNNING.id)}"]`) as HTMLElement,
     );
     await settle();
-    expect(boardWindow().getAttribute('aria-label')).toBe('Board · running');
+    expect(boardWindow().getAttribute('aria-label')).toBe('running - Board');
 
     // Chats opens in front of Board; Show task brings Board back.
     act(() => openApp?.('chats'));
@@ -240,6 +240,6 @@ describe('Show task (#95)', () => {
     // Back returns to the folder that was open before the jump.
     fireEvent.click(within(boardWindow()).getByRole('button', { name: 'Back' }));
     await tick();
-    expect(boardWindow().getAttribute('aria-label')).toBe('Board · running');
+    expect(boardWindow().getAttribute('aria-label')).toBe('running - Board');
   });
 });

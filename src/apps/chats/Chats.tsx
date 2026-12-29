@@ -1,4 +1,6 @@
+import { homeDir } from '@tauri-apps/api/path';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { acpAgent } from '../../hermes/acp';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
@@ -7,6 +9,7 @@ import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
 import { ContextMenu } from '../../shell/ContextMenu';
 import { showOnBoard } from '../board/boardLinks';
+import { openChatWindow } from '../chat/openChatWindow';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import { contactMenuItems } from './contactMenu';
 import { AddAgentDialog } from './AddAgentDialog';
@@ -153,6 +156,25 @@ function ContactList({ windowId }: { windowId: string }) {
     });
   }
 
+  /** "New Chat with <agent>" (#96): the agent window's New chat with no project, the same
+   * ACP `session/new` in the home folder, then the chat's window. */
+  async function newChat(profile: string) {
+    try {
+      const cwd = await homeDir();
+      const id = await acpAgent(THIS_MAC, profile).newSession(cwd);
+      openChatWindow(openApp, {
+        profile,
+        sessionId: id,
+        title: 'New chat',
+        cwd,
+        place: 'No project',
+        fresh: true,
+      });
+    } catch (e) {
+      showError(e);
+    }
+  }
+
   function toggle(status: ContactStatus) {
     setCollapsed((old) => {
       const next = new Set(old);
@@ -286,7 +308,9 @@ function ContactList({ windowId }: { windowId: string }) {
           const headId = `${windowId}-${section.status}`;
           const isNeeds = section.status === 'needs_you';
           const items = isNeeds ? needsYou : null;
-          const total = section.contacts.length;
+          // Needs you counts what waits (box items, else contacts): the number the status line
+          // announces, not the contacts above a longer box (#96).
+          const total = isNeeds ? waitingCount : section.contacts.length;
           return (
             <section
               key={section.status}
@@ -375,6 +399,7 @@ function ContactList({ windowId }: { windowId: string }) {
           onClose={closeContactMenu}
           items={contactMenuItems(contactMenu.profile.name, board, {
             openAgent: () => openAgent(contactMenu.profile),
+            newChat: () => void newChat(contactMenu.profile.name),
             showTasks: () =>
               showOnBoard(openApp, { kind: 'agent', agent: contactMenu.profile.name }),
             showTask: (task) => showOnBoard(openApp, { kind: 'task', task }),

@@ -211,7 +211,7 @@ describe('agent window', () => {
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'New chat in home-lab' }));
       await Promise.resolve();
     });
-    const created = await screen.findAllByRole('region', { name: 'New chat · coder' });
+    const created = await screen.findAllByRole('region', { name: 'New chat - coder' });
     expect(created).toHaveLength(1);
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
       connectionId: 'this-mac',
@@ -228,7 +228,7 @@ describe('agent window', () => {
     const win = await renderAgent();
     fireEvent.click(within(win).getByRole('button', { name: 'New chat menu' }));
     fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat (no project)' }));
-    await screen.findAllByRole('region', { name: 'New chat · coder' });
+    await screen.findAllByRole('region', { name: 'New chat - coder' });
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args.cwd).toBe('/Users/someone');
   });
 
@@ -236,15 +236,15 @@ describe('agent window', () => {
     const calls = fakeBridge({});
     const win = await renderAgent();
     fireEvent.doubleClick(row(win, 'Fix the menu'));
-    const chatWin = screen.getAllByRole('region', { name: 'Fix the menu · coder' });
+    const chatWin = screen.getAllByRole('region', { name: 'Fix the menu - coder' });
     expect(chatWin).toHaveLength(1);
     expect(
       within(chatWin[0] as HTMLElement).getByText('bakery-site · started in cli'),
     ).toBeTruthy();
     fireEvent.doubleClick(row(win, 'Fix the menu'));
-    expect(screen.getAllByRole('region', { name: 'Fix the menu · coder' })).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'Fix the menu - coder' })).toHaveLength(1);
     fireEvent.keyDown(row(win, 'What is ACP?'), { key: 'Enter' });
-    expect(screen.getAllByRole('region', { name: 'What is ACP? · coder' })).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'What is ACP? - coder' })).toHaveLength(1);
     // Each window replays its own chat, one after another on the agent's process, the window
     // in front first (#82).
     await act(() => new Promise((r) => setTimeout(r, 0)));
@@ -318,7 +318,7 @@ describe('agent window', () => {
     // The Show filter sits inside the toolbar band (fix 5).
     expect(within(bar).getByRole('combobox', { name: 'Show' })).toBeTruthy();
     fireEvent.click(main);
-    await screen.findAllByRole('region', { name: 'New chat · coder' });
+    await screen.findAllByRole('region', { name: 'New chat - coder' });
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args.cwd).toBe('/Users/someone');
   });
 
@@ -463,7 +463,7 @@ describe('agent window', () => {
     fireEvent.click(within(win).getByRole('button', { name: 'New chat menu' }));
     fireEvent.click(within(win).getByRole('menuitem', { name: 'New chat in bakery-site' }));
     expect((await screen.findByRole('alertdialog')).textContent).toContain('Hermes refused');
-    expect(screen.queryAllByRole('region', { name: 'New chat · coder' })).toHaveLength(0);
+    expect(screen.queryAllByRole('region', { name: 'New chat - coder' })).toHaveLength(0);
   });
 
   it('a failed read shows the dialog and an empty window', async () => {

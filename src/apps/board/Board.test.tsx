@@ -233,7 +233,7 @@ describe('Board window', () => {
     expect(folder(/^Needs you/).getAttribute('aria-selected')).toBe('true');
     expect(folder(/^Needs you/).textContent).toBe('Needs you (2)');
     expect(rowTitles()).toEqual(['Compare 3 till systems', 'Publish the winter menu']);
-    expect(screen.getByRole('region', { name: 'Board · Needs you' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Needs you - Board' })).toBeTruthy();
     // Line 2: agent · status · project (project last).
     expect(rows()[0]?.querySelector('.board__line2')?.textContent).toBe(
       'researcher · blocked · bakery-site',
@@ -337,7 +337,7 @@ describe('Board window', () => {
       'Compare 3 till systems',
       'Publish the winter menu',
     ]);
-    expect(screen.getByRole('region', { name: 'Board · bakery-site' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'bakery-site - Board' })).toBeTruthy();
     // The filter stays on another folder: Running shows only bakery-site's task.
     fireEvent.click(folder(/^running/));
     await tick();
@@ -345,10 +345,14 @@ describe('Board window', () => {
     expect(folder('running (1)')).toBeTruthy(); // counts follow the filter
     expect(document.querySelector('.board__banner')?.textContent).toContain('Filter Applied');
     expect(status()).toContain('Filter Applied');
-    expect(status()).toContain('1 of 2 shown');
+    // Outlook's status bar: the view's count only, singular for one (#96).
+    expect(status()).toBe('Filter Applied1 Item');
     fireEvent.click(screen.getByRole('button', { name: 'Show all projects' }));
     await tick();
     expect(box.value).toBe('*');
+    // The link went away: focus is on the box it reset, not on the page (#96).
+    expect(document.activeElement).toBe(box);
+    expect(status()).toBe('2 Items');
     expect(rowTitles()).toEqual(['Check deploy script', 'Check last night backup']);
     expect(document.querySelector('.board__banner')?.textContent).not.toContain('Filter Applied');
     expect(status()).not.toContain('Filter Applied');
@@ -377,19 +381,19 @@ describe('Board window', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
     const view = screen.getByRole('menu', { name: 'View' });
     expect(view.textContent).not.toContain('Show done tasks');
-    expect(view.textContent).toContain('Show archived tasks');
+    expect(view.textContent).toContain('Show Archived Tasks');
     fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
     await tick();
     fireEvent.click(folder('done (1)'));
     await tick();
     expect(document.querySelector('.board__group-head')?.textContent).toContain('Older');
     expect(reads(fake).every((c) => c.args.archived === false)).toBe(true);
-    await viewMenu('Show archived tasks');
+    await viewMenu('Show Archived Tasks');
     expect(reads(fake).at(-1)?.args.archived).toBe(true);
     fireEvent.click(folder('archived (1)'));
     await tick();
-    expect(screen.getByRole('region', { name: 'Board · archived' })).toBeTruthy();
-    await viewMenu('Show archived tasks');
+    expect(screen.getByRole('region', { name: 'archived - Board' })).toBeTruthy();
+    await viewMenu('Show Archived Tasks');
     expect(reads(fake).at(-1)?.args.archived).toBe(false);
     // The archived folder went away: back on Needs you.
     expect(within(tree()).queryByRole('treeitem', { name: /^archived/ })).toBeNull();
@@ -410,13 +414,17 @@ describe('Board window', () => {
     for (const h of heads) if (h.getAttribute('aria-expanded') === 'false') fireEvent.click(h);
     await tick();
     expect(rows()).toHaveLength(200);
-    expect(status()).toContain('3,000 tasks · newest 200 shown');
+    // The status bar counts the view; paging is the Show older line's job (#96).
+    expect(status()).toBe('3,000 Items');
+    expect(document.querySelector('.board__arranged')?.textContent).toBe(
+      'Arranged By: CompletedNewest on top',
+    );
     expect(document.querySelector('.board__more')?.textContent).toBe(
       'Showing the newest 200 of 3,000 · Show older',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
     await tick();
-    expect(status()).toContain('newest 400 shown');
+    expect(status()).toBe('3,000 Items');
     expect(document.querySelector('.board__more')?.textContent).toContain(
       'Showing the newest 400 of 3,000',
     );
@@ -425,7 +433,9 @@ describe('Board window', () => {
     await tick();
     fireEvent.click(folder('done (3,000)'));
     await tick();
-    expect(status()).toContain('newest 200 shown');
+    expect(document.querySelector('.board__more')?.textContent).toContain(
+      'Showing the newest 200 of 3,000',
+    );
   });
 
   it('a busy agent folder: open tasks, then its done ones below, newest first, one page', async () => {
@@ -436,7 +446,7 @@ describe('Board window', () => {
     fireEvent.click(folder('coder (8)'));
     await tick();
     const heads = [...document.querySelectorAll('.board__group-head')].map((h) => h.textContent);
-    expect(heads.at(-1)).toBe('−Status: done: 600 items');
+    expect(heads.at(-1)).toBe('−Status: done (600 items)');
     // Open groups first, in Hermes's status order, the done group last.
     expect(heads.slice(0, -1).every((h) => !h?.includes('done'))).toBe(true);
     const all = rows();
@@ -447,13 +457,32 @@ describe('Board window', () => {
     // Newest first: coder's newest done task is index 0 of the fixture (completed 20 min ago).
     expect(doneRows[0]?.dataset.task).toBe(onDefault(task(100_000).id));
     expect(doneRows[1]?.dataset.task).toBe(onDefault(task(100_005).id));
-    expect(status()).toContain('8 open · 600 done');
+    expect(status()).toBe('608 Items');
     expect(document.querySelector('.board__more')?.textContent).toBe(
       'Showing the newest 200 of 600 · Show older',
     );
+    // The line pages the done group: closed group, no line; open again, the line is back (#96).
+    const doneHead = () =>
+      [...document.querySelectorAll('.board__group-head')].at(-1) as HTMLElement;
+    fireEvent.click(doneHead());
+    await tick();
+    expect(document.querySelector('.board__more')).toBeNull();
+    fireEvent.click(doneHead());
+    await tick();
     fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
     await tick();
     expect(rows().filter((r) => r.classList.contains('board__row--done'))).toHaveLength(400);
+    const older = screen.getByRole('button', { name: 'Show older' });
+    older.focus();
+    fireEvent.click(older);
+    await tick();
+    // That was the last page: the line went away and focus is on the first row it loaded,
+    // selected, not on the page (#96).
+    expect(document.querySelector('.board__more')).toBeNull();
+    const done = rows().filter((r) => r.classList.contains('board__row--done'));
+    expect(done).toHaveLength(600);
+    expect(document.activeElement).toBe(done[400]);
+    expect(done[400]?.classList.contains('board__row--selected')).toBe(true);
   });
 
   it('a tick with the same read sorts and groups nothing again (big board, Done and agent)', async () => {
@@ -1037,7 +1066,9 @@ describe('Board reading pane', () => {
     const row = rows().find((r) => r.dataset.task === onDefault(child.id));
     expect(row?.classList.contains('board__row--selected')).toBe(true);
     expect(paneTitle()).toBe(child.title);
-    expect(status()).toContain('newest 600 shown');
+    expect(document.querySelector('.board__more')?.textContent).toContain(
+      'Showing the newest 600 of 3,000',
+    );
   });
 
   it('a link inside an agent folder stays there and loads that folder’s done part far enough', async () => {

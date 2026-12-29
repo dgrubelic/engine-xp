@@ -188,7 +188,7 @@ describe('agent window "Working on" (#94)', () => {
     );
     // Open tasks only (done is hidden on the Board too).
     fireEvent.click(within(line).getByRole('button', { name: "All coder's tasks (2)" }));
-    expect(await screen.findByRole('region', { name: 'Board · coder' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'coder - Board' })).toBeTruthy();
     fireEvent.click(within(line).getByRole('button', { name: 'Show task' }));
     await waitFor(() =>
       expect(document.querySelector('.board__row--selected')?.getAttribute('data-task')).toBe(
@@ -211,7 +211,7 @@ describe('agent window "Working on" (#94)', () => {
 });
 
 describe('project folder ↔ Board (#94)', () => {
-  it('"View board tasks (N)" in the task pane and View ▸ Board tasks open the Board on that project', async () => {
+  it('"View board tasks (N)" in the task pane and View ▸ Board Tasks open the Board on that project', async () => {
     fakeBridge();
     await renderWith(
       PROJECT_FOLDER_APP,
@@ -220,7 +220,7 @@ describe('project folder ↔ Board (#94)', () => {
     const win = screen.getAllByRole('region', { name: 'bakery-site' })[0] as HTMLElement;
     const link = await within(win).findByRole('button', { name: 'View board tasks (2)' });
     fireEvent.click(link);
-    expect(await screen.findByRole('region', { name: 'Board · bakery-site' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'bakery-site - Board' })).toBeTruthy();
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Project:' }).value).toBe(
       '/w/site',
     );
@@ -228,7 +228,7 @@ describe('project folder ↔ Board (#94)', () => {
     fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
     const view = screen.getByRole('menu', { name: 'View' });
     const item = [...view.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
-      (el) => el.textContent === 'Board tasks',
+      (el) => el.textContent === 'Board Tasks',
     );
     expect(item).toBeTruthy();
     fireEvent.click(item as HTMLElement);
@@ -246,7 +246,7 @@ describe('project folder ↔ Board (#94)', () => {
     const win = screen.getAllByRole('region', { name: 'bakery-site' })[0] as HTMLElement;
     expect(within(win).queryByRole('button', { name: /View board tasks/ })).toBeNull();
     fireEvent.click(within(win).getByRole('menuitem', { name: 'View' }));
-    expect(screen.getByRole('menu', { name: 'View' }).textContent).not.toContain('Board tasks');
+    expect(screen.getByRole('menu', { name: 'View' }).textContent).not.toContain('Board Tasks');
   });
 });
 

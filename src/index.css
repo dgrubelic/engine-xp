@@ -514,6 +514,14 @@ ul.tree-view,
   flex-direction: column;
 }
 
+/* "<agent> · blocked task" on one line, cut with an ellipsis (#96). */
+.chats__need .chats__name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .chats__go {
   flex: none;
 }

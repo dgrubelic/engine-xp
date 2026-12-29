@@ -71,9 +71,16 @@ const PAUSED_LINE = '⏸️  PAUSED (global emergency stop; `hermes resume` to l
 function fakeBridge(state: BridgeState) {
   const calls: string[] = [];
   desktop.isTauri = true;
-  mockIPC((cmd) => {
+  mockIPC((cmd, payload) => {
     calls.push(cmd);
     switch (cmd) {
+      case 'plugin:path|resolve_directory':
+        return '/Users/someone';
+      case 'acp_new_session': {
+        const args = payload as { profile: string; cwd: string };
+        calls.push(`new chat: ${args.profile} in ${args.cwd}`);
+        return 's-new';
+      }
       case 'kanban_boards':
         return ONE_BOARD;
       case 'kanban_list':
@@ -410,13 +417,16 @@ describe('Chats status from the Hermes board', () => {
         .getAllByRole('button')
         .map((r) => r.textContent),
     ).toEqual(['coder Fix the login page']);
-    const needsYou = screen.getByRole('list', { name: 'Needs you (1)' });
+    // The heading counts what waits: 2 box items (ops's task and one of a removed profile),
+    // over 1 contact (#96).
+    const needsYou = screen.getByRole('list', { name: 'Needs you (2)' });
     expect(
       within(needsYou)
         .getAllByRole('button')
         .map((r) => r.textContent),
     ).toEqual(['ops Blocked: Which colour for the logo?']);
     expect(screen.getByText('ops · blocked task')).toBeTruthy();
+    expect(document.querySelectorAll('.chats__need')).toHaveLength(2);
     const online = screen.getByRole('list', { name: 'Online (2)' });
     expect(
       within(online)
@@ -656,7 +666,7 @@ describe('Chats status from the Hermes board', () => {
 
     // The item leads to the chat (brings its window to the front) and answers nothing.
     const chats = windowNamed('Chats')[0] as HTMLElement;
-    const chatWindow = windowNamed('Fix it · coder')[0] as HTMLElement;
+    const chatWindow = windowNamed('Fix it - coder')[0] as HTMLElement;
     fireEvent.pointerDown(chats);
     expect(chatWindow.className).toContain('wm-window--inactive');
     fireEvent.click(within(chats).getByRole('button', { name: 'Go to chat: Fix it' }));
@@ -711,13 +721,17 @@ describe('Chats contact right-click menu (#94)', () => {
     renderChats();
     await screen.findByRole('list', { name: 'Working (1)' });
     fireEvent.contextMenu(await contact('coder'), { clientX: 40, clientY: 80 });
+    // Title Case for our commands, Hermes's names and ids as given; the default bold (#96).
     expect(menuItems('coder')).toEqual([
-      "Open coder's window",
-      "Show coder's board tasks",
-      'Show task t_a1b2c3d4',
+      "Open coder's Window",
+      'New Chat with coder',
+      "Show coder's Board Tasks",
+      'Show Task t_a1b2c3d4',
     ]);
-    fireEvent.click(screen.getByRole('menuitem', { name: "Show coder's board tasks" }));
-    expect(await screen.findByRole('region', { name: 'Board · coder' })).toBeTruthy();
+    const first = screen.getByRole('menuitem', { name: "Open coder's Window" });
+    expect(first.classList.contains('desktop-menu__item--default')).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: "Show coder's Board Tasks" }));
+    expect(await screen.findByRole('region', { name: 'coder - Board' })).toBeTruthy();
     expect(screen.queryByRole('menu', { name: 'coder' })).toBeNull();
   });
 
@@ -728,9 +742,22 @@ describe('Chats contact right-click menu (#94)', () => {
     const writer = await contact('writer');
     act(() => writer.focus());
     fireEvent.keyDown(writer, { key: 'F10', shiftKey: true });
-    expect(menuItems('writer')).toEqual(["Open writer's window"]);
-    fireEvent.click(screen.getByRole('menuitem', { name: "Open writer's window" }));
+    expect(menuItems('writer')).toEqual(["Open writer's Window", 'New Chat with writer']);
+    fireEvent.click(screen.getByRole('menuitem', { name: "Open writer's Window" }));
     expect(await screen.findByRole('region', { name: 'writer' })).toBeTruthy();
+  });
+
+  it('New Chat with <agent> starts a chat with no project in the home folder (#96)', async () => {
+    const calls = fakeBridge({ profiles: [profile('coder'), profile('writer')], board });
+    renderChats();
+    await screen.findByRole('list', { name: 'Working (1)' });
+    fireEvent.contextMenu(await contact('writer'), { clientX: 40, clientY: 80 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New Chat with writer' }));
+    expect(await screen.findByRole('region', { name: 'New chat - writer' })).toBeTruthy();
+    expect(calls.filter((c) => c.startsWith('new chat:'))).toEqual([
+      'new chat: writer in /Users/someone',
+    ]);
+    expect(screen.queryByRole('menu', { name: 'writer' })).toBeNull();
   });
 
   it('Show task t_… opens the Board with that task selected', async () => {
@@ -738,8 +765,8 @@ describe('Chats contact right-click menu (#94)', () => {
     renderChats();
     await screen.findByRole('list', { name: 'Working (1)' });
     fireEvent.contextMenu(await contact('coder'), { clientX: 40, clientY: 80 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Show task t_a1b2c3d4' }));
-    await screen.findByRole('region', { name: 'Board · coder' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Task t_a1b2c3d4' }));
+    await screen.findByRole('region', { name: 'coder - Board' });
     await waitFor(() =>
       expect(document.querySelector('.board__row--selected')?.getAttribute('data-task')).toBe(
         onDefault('t_a1b2c3d4'),

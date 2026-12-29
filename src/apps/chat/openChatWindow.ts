@@ -3,10 +3,11 @@ import type { OpenOptions } from '../../wm/context';
 
 export const CHAT_APP = 'chat';
 
-/** Window title of a chat: chat title, then the agent (wireframe 05). The agent part is the
- * window's title tail, so a long chat title shortens and the agent stays visible. */
+/** Window title of a chat: chat title, then the agent, in XP's "Document - Application" form
+ * ("New chat - coder", #96). The agent part is the window's title tail, so a long chat title
+ * shortens and the agent stays visible. */
 export function chatTitleTail(profile: string): string {
-  return ` · ${profile}`;
+  return ` - ${profile}`;
 }
 
 export interface ChatToOpen {

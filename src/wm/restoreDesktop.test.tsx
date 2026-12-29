@@ -127,7 +127,7 @@ function chat(profile: string, sessionId: string, z: number, over: Partial<Saved
   return {
     appId: 'chat',
     title: `Chat ${sessionId}`,
-    titleTail: ` · ${profile}`,
+    titleTail: ` - ${profile}`,
     key: `${THIS_MAC}/${profile}/${sessionId}`,
     params: { profile, sessionId, place: 'No project', cwd: '/tmp/xp82', source: 'local' },
     rect: { x: 100 + z * 10, y: 40 + z * 10, width: 480, height: 400 },
@@ -208,22 +208,22 @@ describe('restoring the desktop', () => {
     await start();
     const state = (wm as WindowManagerApi).state;
     expect(state.windows.map((w) => [w.label, w.minimized, w.maximized])).toEqual([
-      ['Chat a1 · coder', false, false],
+      ['Chat a1 - coder', false, false],
       ['Notepad', true, false],
-      ['Chat b1 · writer', false, true],
+      ['Chat b1 - writer', false, true],
     ]);
     expect(state.windows[0]?.rect).toEqual({ x: 300, y: 120, width: 500, height: 420 });
     // The focused chat is in front and active (z 1-3 renumbered, its own the highest).
     expect(state.windows.map((w) => w.z)).toEqual([3, 2, 1]);
     expect(state.activeId).toBe(state.windows[0]?.id);
-    expect(windowOf('Chat a1 · coder').classList.contains('wm-window--inactive')).toBe(false);
-    expect(windowOf('Chat b1 · writer').classList.contains('wm-window--inactive')).toBe(true);
+    expect(windowOf('Chat a1 - coder').classList.contains('wm-window--inactive')).toBe(false);
+    expect(windowOf('Chat b1 - writer').classList.contains('wm-window--inactive')).toBe(true);
     // Every chat shows Loading… until its load is done; typing is possible meanwhile.
-    expect(statusOf('Chat a1 · coder')).toBe('Loading…');
-    expect(statusOf('Chat b1 · writer')).toBe('Loading…');
+    expect(statusOf('Chat a1 - coder')).toBe('Loading…');
+    expect(statusOf('Chat b1 - writer')).toBe('Loading…');
     await finish('a1');
-    expect(statusOf('Chat a1 · coder')).toBe('');
-    expect(statusOf('Chat b1 · writer')).toBe('Loading…');
+    expect(statusOf('Chat a1 - coder')).toBe('');
+    expect(statusOf('Chat b1 - writer')).toBe('Loading…');
   });
 
   it("loads each agent's chats one at a time, top window first, agents side by side", async () => {
@@ -266,7 +266,7 @@ describe('restoring the desktop', () => {
     await finish('gone', notFound);
     // The next chat still loads.
     expect(b.running()).toEqual(['a3']);
-    const win = windowOf('Chat gone · coder');
+    const win = windowOf('Chat gone - coder');
     const failed = within(win).getByRole('alert');
     expect(failed.textContent).toContain('session/load: Internal error');
     expect(failed.textContent).toContain('{"details":"not_found"}');
@@ -278,7 +278,7 @@ describe('restoring the desktop', () => {
     // Close takes it away (and Hermes never had it open: no session/close).
     fireEvent.click(within(failed).getByRole('button', { name: 'Close' }));
     await tick();
-    expect(screen.queryByRole('region', { name: 'Chat gone · coder' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat gone - coder' })).toBeNull();
     expect(b.calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
     appGoesAway();
     expect(saved()?.windows.map((w) => w.params.sessionId)).toEqual(['a1', 'a3']);
@@ -290,12 +290,12 @@ describe('restoring the desktop', () => {
     save([{ ...noFolder, params: { profile: 'coder', sessionId: 'h1', place: 'No project' } }]);
     await start();
     await tick();
-    const win = windowOf('Chat h1 · coder');
+    const win = windowOf('Chat h1 - coder');
     const failed = within(win).getByRole('alert');
     // The system's text as it sent it, with Close; no dialog, nothing sent to Hermes.
     expect(failed.textContent).toContain('unknown path: home directory not found');
     expect(within(failed).getByRole('button', { name: 'Close' })).toBeTruthy();
-    expect(statusOf('Chat h1 · coder')).toBe(
+    expect(statusOf('Chat h1 - coder')).toBe(
       'The home folder was not found, so the chat was not opened.',
     );
     expect(screen.queryAllByRole('alertdialog')).toHaveLength(0);
@@ -321,11 +321,11 @@ describe('restoring the desktop', () => {
       ],
     });
     await finish('a1');
-    const win = windowOf('Chat a1 · coder');
+    const win = windowOf('Chat a1 - coder');
     const card = win.querySelector('.chat-approval') as HTMLElement;
     expect(card.classList.contains('chat-approval--open')).toBe(true);
     expect(within(card).getByRole('button', { name: 'Allow once' })).toBeTruthy();
-    expect(statusOf('Chat a1 · coder')).toBe('Waiting for your approval');
+    expect(statusOf('Chat a1 - coder')).toBe('Waiting for your approval');
     expect(b.calls.some((c) => c.cmd === 'acp_answer_permission')).toBe(false);
     expect(b.calls.some((c) => c.cmd === 'acp_prompt')).toBe(false);
   });
@@ -390,7 +390,7 @@ describe('saving the desktop', () => {
     fakeBridge();
     save([chat('coder', 'a1', 2), chat('coder', 'a2', 1)]);
     await start();
-    fireEvent.click(within(windowOf('Chat a2 · coder')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(windowOf('Chat a2 - coder')).getByRole('button', { name: 'Close' }));
     // Closing the desktop saves what is pending.
     cleanup();
     await tick();

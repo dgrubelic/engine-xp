@@ -340,6 +340,16 @@ export function doneTime(t: BoardItem): number {
   return t.completed_at ?? t.created_at ?? 0;
 }
 
+/** The status bar's count, as Outlook's: "1 Item", "2,903 Items" (#96). */
+export function itemCount(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'Item' : 'Items'}`;
+}
+
+/** A group header's count, as Outlook's "Status: blocked (5 items)" (#96). */
+export function groupCount(n: number): string {
+  return `(${n.toLocaleString('en-US')} ${n === 1 ? 'item' : 'items'})`;
+}
+
 /** Done / Archived: newest first, the first `limit` only (all without one). */
 export function newestFirst(tasks: readonly BoardItem[], limit = Infinity): BoardItem[] {
   return [...tasks].sort((a, b) => doneTime(b) - doneTime(a)).slice(0, limit);

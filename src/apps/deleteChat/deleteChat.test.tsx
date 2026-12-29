@@ -295,12 +295,12 @@ describe('Delete chat (#131)', () => {
     const win = await renderDesktop();
     fireEvent.doubleClick(row(win, 'Fix login bug'));
     await settle();
-    expect(screen.getByRole('region', { name: 'Fix login bug · coder' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Fix login bug - coder' })).toBeTruthy();
     menuDelete(win, 'Fix login bug');
     expect(confirm().textContent).toContain('Its window will be closed.');
     fireEvent.click(within(confirm()).getByRole('button', { name: 'Yes' }));
     await settle();
-    expect(screen.queryByRole('region', { name: 'Fix login bug · coder' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Fix login bug - coder' })).toBeNull();
     const order = calls
       .map((c) => c.cmd)
       .filter((c) => c === 'acp_close_session' || c === 'session_delete');
@@ -312,7 +312,7 @@ describe('Delete chat (#131)', () => {
     const win = await renderDesktop();
     fireEvent.doubleClick(row(win, 'Fix login bug'));
     await settle();
-    const chatWin = screen.getByRole('region', { name: 'Fix login bug · coder' });
+    const chatWin = screen.getByRole('region', { name: 'Fix login bug - coder' });
     fireEvent.change(within(chatWin).getByRole('textbox', { name: 'Message coder' }), {
       target: { value: 'hi' },
     });
@@ -325,7 +325,7 @@ describe('Delete chat (#131)', () => {
     await settle();
     expect(deletes(calls)).toHaveLength(0);
     expect(calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
-    expect(screen.getByRole('region', { name: 'Fix login bug · coder' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Fix login bug - coder' })).toBeTruthy();
   });
 
   it('a pending approval counts as working too', async () => {
@@ -360,7 +360,7 @@ describe('Delete chat (#131)', () => {
     const win = await renderDesktop();
     fireEvent.doubleClick(row(win, 'Price list'));
     await settle();
-    const chatWin = screen.getByRole('region', { name: 'Price list · coder' });
+    const chatWin = screen.getByRole('region', { name: 'Price list - coder' });
     fireEvent.click(within(chatWin).getByRole('menuitem', { name: 'File' }));
     const menu = within(chatWin).getByRole('menu');
     expect([...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)).toEqual([
@@ -373,7 +373,7 @@ describe('Delete chat (#131)', () => {
     fireEvent.click(within(confirm()).getByRole('button', { name: 'Yes' }));
     await settle();
     expect(deletes(calls).map((c) => c.args.sessionId)).toEqual(['s-pin']);
-    expect(screen.queryByRole('region', { name: 'Price list · coder' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Price list - coder' })).toBeNull();
   });
 
   it('My Computer rows: Open and Delete in the right-click menu, and the Delete key', async () => {
@@ -474,7 +474,7 @@ describe('Delete chat (#131)', () => {
 
     fireEvent.doubleClick(row(win, 'Price list'));
     await settle();
-    const chatWin = screen.getByRole('region', { name: 'Price list · coder' });
+    const chatWin = screen.getByRole('region', { name: 'Price list - coder' });
     fireEvent.click(within(chatWin).getByRole('menuitem', { name: 'File' }));
     fireEvent.click(
       within(within(chatWin).getByRole('menu')).getByRole('menuitem', { name: 'Delete' }),

@@ -106,14 +106,23 @@ export function isNeedsYou(t: Pick<BoardTask, 'status'>): boolean {
 
 /** Blocked board tasks as Needs-you items, in Hermes's order: every task `isNeedsYou` holds,
  * whoever it is assigned to (Board's Needs you folder lists the same ones). */
-export function blockedItems(tasks: readonly BoardTask[]): NeedsYouItem[] {
-  return tasks.filter(isNeedsYou).map((t) => ({
+export function blockedItems(
+  tasks: readonly BoardTask[],
+  boardNames: ReadonlyMap<string, string> = new Map(),
+): NeedsYouItem[] {
+  const blocked = tasks.filter(isNeedsYou);
+  // Two or more blocked tasks with one title get Hermes's board name (the slug when the read
+  // has no name) after it, so the detail and the "Show task: …" label tell them apart (#96).
+  const seen = new Map<string, number>();
+  for (const t of blocked) seen.set(t.title, (seen.get(t.title) ?? 0) + 1);
+  return blocked.map((t) => ({
     id: `task:${taskKey(t)}`,
     once: `task:${taskKey(t)}`,
     kind: 'task' as const,
     profile: t.assignee ?? NO_ASSIGNEE,
     title: 'blocked task',
-    detail: t.title,
+    detail:
+      (seen.get(t.title) ?? 0) > 1 ? `${t.title} (${boardNames.get(t.board) ?? t.board})` : t.title,
     taskId: taskKey(t),
   }));
 }

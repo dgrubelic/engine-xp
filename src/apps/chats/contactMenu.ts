@@ -23,28 +23,36 @@ export function openTaskCount(board: readonly BoardTask[] | null, agent: string)
 
 export interface ContactActions {
   openAgent: () => void;
+  /** A new chat with no project (the agent window's New chat ▸ No project). */
+  newChat: () => void;
   showTasks: () => void;
   showTask: (id: string) => void;
 }
 
+/** Our own commands in XP's Title Case; agent names and task ids stay as Hermes gives them
+ * (#96). The double-click action comes first, in bold, as XP draws it. */
 export function contactMenuItems(
   agent: string,
   board: readonly BoardTask[] | null,
   act: ContactActions,
 ): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [{ label: `Open ${agent}'s window`, onSelect: act.openAgent }];
+  const items: ContextMenuItem[] = [
+    { label: `Open ${agent}'s Window`, isDefault: true, onSelect: act.openAgent },
+    { label: `New Chat with ${agent}`, onSelect: act.newChat },
+  ];
+  const base = items.length;
   const task = workingOn(board, agent);
   if (openTaskCount(board, agent) > 0) {
     items.push({
-      label: `Show ${agent}'s board tasks`,
+      label: `Show ${agent}'s Board Tasks`,
       separatorBefore: true,
       onSelect: act.showTasks,
     });
   }
   if (task) {
     items.push({
-      label: `Show task ${task.id}`,
-      separatorBefore: items.length === 1,
+      label: `Show Task ${task.id}`,
+      separatorBefore: items.length === base,
       onSelect: () => act.showTask(taskKey(task)),
     });
   }

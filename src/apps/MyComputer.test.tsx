@@ -404,7 +404,7 @@ describe('My Computer', () => {
         .map((m) => m.textContent),
     ).toEqual(['Chat with default', 'Chat with newbie']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Chat with newbie' }));
-    expect(await screen.findAllByRole('region', { name: 'New chat · newbie' })).toHaveLength(1);
+    expect(await screen.findAllByRole('region', { name: 'New chat - newbie' })).toHaveLength(1);
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
       connectionId: 'this-mac',
       profile: 'newbie',

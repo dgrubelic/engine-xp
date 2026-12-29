@@ -244,7 +244,7 @@ describe('project folder window', () => {
     const calls = fakeBridge();
     const win = await renderFolder();
     fireEvent.doubleClick(row(win, 'Winter menu in English'));
-    const chatWin = screen.getAllByRole('region', { name: 'Winter menu in English · writer' });
+    const chatWin = screen.getAllByRole('region', { name: 'Winter menu in English - writer' });
     expect(chatWin).toHaveLength(1);
     expect(
       within(chatWin[0] as HTMLElement).getByText(/^bakery-site · started in telegram/),
@@ -355,7 +355,7 @@ describe('project folder window', () => {
         .map((m) => m.textContent),
     ).toEqual(['Chat with coder', 'Chat with writer']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Chat with writer' }));
-    const created = await screen.findAllByRole('region', { name: 'New chat · writer' });
+    const created = await screen.findAllByRole('region', { name: 'New chat - writer' });
     expect(created).toHaveLength(1);
     expect(calls.find((c) => c.cmd === 'acp_new_session')?.args).toEqual({
       connectionId: 'this-mac',

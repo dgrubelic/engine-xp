@@ -232,7 +232,7 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   }
   const boardTasksItem: ContextMenuItem[] =
     boardCount > 0
-      ? [{ label: 'Board tasks', separatorBefore: true, onSelect: viewBoardTasks }]
+      ? [{ label: 'Board Tasks', separatorBefore: true, onSelect: viewBoardTasks }]
       : [];
 
   const roots = folderRoots(here);

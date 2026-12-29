@@ -82,7 +82,7 @@ export function RunChat({ windowId, params }: AppProps) {
 
   const title = read && 'chat' in read ? read.chat.title : null;
   useEffect(() => {
-    if (title) dispatch({ type: 'setTitle', id: windowId, title, titleTail: ` · ${profile}` });
+    if (title) dispatch({ type: 'setTitle', id: windowId, title, titleTail: ` - ${profile}` });
   }, [dispatch, windowId, title, profile]);
 
   // F5 reads the chat now (Explorer's key).

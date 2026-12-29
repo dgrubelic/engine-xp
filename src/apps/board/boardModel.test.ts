@@ -11,8 +11,10 @@ import {
   dateGroups,
   donePage,
   folderTree,
+  groupCount,
   groupTasks,
   inFolder,
+  itemCount,
   matchesFind,
   matchesProject,
   NEEDS_YOU,
@@ -66,6 +68,19 @@ const count = (tree: ReturnType<typeof folderTree>, id: string) =>
   [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)].find((f) => f.id === id)?.count;
 const ids = (tree: ReturnType<typeof folderTree>) =>
   [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)].map((f) => f.id);
+
+describe('counts (#96)', () => {
+  test('status bar: Outlook\'s "N Items", singular for one, en-US digits', () => {
+    expect(itemCount(0)).toBe('0 Items');
+    expect(itemCount(1)).toBe('1 Item');
+    expect(itemCount(2903)).toBe('2,903 Items');
+  });
+
+  test('group header: "(N items)"', () => {
+    expect(groupCount(1)).toBe('(1 item)');
+    expect(groupCount(1200)).toBe('(1,200 items)');
+  });
+});
 
 describe('folder list', () => {
   test('Needs you first, then By status in Hermes order, By agent, By project', () => {

@@ -110,6 +110,27 @@ describe('status from the Hermes board', () => {
     ]);
   });
 
+  it('same-title blocked tasks get the board name after the title; unique titles stay (#96)', () => {
+    const lab = boardTasks(
+      [
+        { id: 't_0a', title: 'Replace the NAS fan', assignee: 'ops', status: 'blocked' },
+        { id: 't_0c', title: 'Only here', assignee: 'ops', status: 'blocked' },
+      ],
+      'lab',
+    );
+    const home = boardTasks(
+      [{ id: 't_0a', title: 'Replace the NAS fan', assignee: 'ops', status: 'blocked' }],
+      'home',
+    );
+    // Hermes's name from `boards list`; the slug when the read has no name for that board.
+    const items = blockedItems([...lab, ...home], new Map([['lab', 'Home lab']]));
+    expect(items.map((i) => i.detail)).toEqual([
+      'Replace the NAS fan (Home lab)',
+      'Only here',
+      'Replace the NAS fan (home)',
+    ]);
+  });
+
   it('every board (#128): the same id on two boards is two Needs-you items, a Working line from any board', () => {
     const lab = boardTasks(
       [
