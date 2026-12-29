@@ -9,6 +9,7 @@ use hermes_bridge::calls;
 use hermes_bridge::connections::{ConnectionInfo, Connections};
 use hermes_bridge::files::{self, Roots};
 use hermes_bridge::hermes::HermesError;
+use hermes_bridge::own_folder::{self, OwnFolder};
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
 use hermes_bridge::watch::{BoardWatch, WatchEvent};
@@ -17,6 +18,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -590,10 +592,88 @@ async fn acp_close(
     Ok(())
 }
 
+/// The user's own folder (#68), as a path, or null when none is chosen.
+#[tauri::command]
+fn own_folder(own: State<'_, Arc<OwnFolder>>) -> Option<PathBuf> {
+    own.get()
+}
+
+/// Only ever on the user's click: the Mac folder picker (opened here, not by the web view).
+/// Resolves with the chosen folder, or null when the user cancelled (the old choice stays).
+#[tauri::command]
+async fn own_folder_pick(
+    app: AppHandle,
+    own: State<'_, Arc<OwnFolder>>,
+) -> Result<Option<PathBuf>, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().set_title("Choose your icon folder");
+        if let Some(current) = own.get() {
+            dialog = dialog.set_directory(current);
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| HermesError::File {
+            command: "choose folder".into(),
+            message: e.to_string(),
+        })?;
+        own.set(&path).map(Some)
+    })
+    .await
+    .map_err(|e| HermesError::File {
+        command: "choose folder".into(),
+        message: e.to_string(),
+    })?
+}
+
+/// Reset: forget the folder, back to Engine XP's own icons.
+#[tauri::command]
+fn own_folder_reset(own: State<'_, Arc<OwnFolder>>) -> Result<(), HermesError> {
+    own.clear()
+}
+
+/// Which of the known `names` are present in the chosen folder (missing ones left out).
+#[tauri::command]
+async fn own_folder_probe(
+    own: State<'_, Arc<OwnFolder>>,
+    names: Vec<String>,
+) -> Result<Vec<own_folder::Found>, HermesError> {
+    let own = own.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || own.probe(&names))
+        .await
+        .map_err(|e| HermesError::File {
+            command: "read own folder".into(),
+            message: e.to_string(),
+        })
+}
+
+/// The bytes of one known file in the chosen folder, as a raw IPC response (no JSON array).
+#[tauri::command]
+async fn own_folder_read(
+    own: State<'_, Arc<OwnFolder>>,
+    name: String,
+) -> Result<Response, HermesError> {
+    let own = own.inner().clone();
+    let shown = name.clone();
+    tauri::async_runtime::spawn_blocking(move || own.read(&name))
+        .await
+        .map_err(|e| HermesError::File {
+            command: "read own folder".into(),
+            message: e.to_string(),
+        })?
+        .map(Response::new)
+        .map_err(|problem| HermesError::File {
+            command: format!("read {shown}"),
+            message: format!("{problem:?}"),
+        })
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // macOS notifications for Clippy (#31); the UI asks for permission first.
         .plugin(tauri_plugin_notification::init())
+        // Folder picker for New Project (#61) and the own icon folder (#68), used from Rust only.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("connections.json");
@@ -602,6 +682,8 @@ fn main() {
             app.manage(Arc::new(Agents::default()));
             app.manage(Arc::new(Roots::default()));
             app.manage(Arc::new(Watches::default()));
+            let own = app.path().app_config_dir()?.join("own-folder.json");
+            app.manage(Arc::new(OwnFolder::load(own)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -633,7 +715,12 @@ fn main() {
             acp_cancel,
             acp_close_session,
             acp_answer_permission,
-            acp_close
+            acp_close,
+            own_folder,
+            own_folder_pick,
+            own_folder_reset,
+            own_folder_probe,
+            own_folder_read
         ])
         .build(tauri::generate_context!())
         .expect("error while building Engine XP");

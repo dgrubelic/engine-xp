@@ -52,6 +52,11 @@ export function About({ windowId }: AppProps) {
           Hermes, is drawn for {APP_TITLE} too.
         </li>
         <li>
+          If you choose your own icon folder in Control Panel, icons from that folder on your Mac
+          are shown instead. {APP_TITLE} only reads them there; it never ships, downloads or copies
+          them.
+        </li>
+        <li>
           Desktop text uses Tahoma, Segoe UI or Verdana if your system has one of them; no font file
           is shipped.
         </li>

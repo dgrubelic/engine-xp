@@ -4,6 +4,7 @@
  * project folders open (or focus) their windows.
  */
 import { useWindowManager } from '../../wm/context';
+import { CONTROL_PANEL_APP } from '../controlPanel/ControlPanel';
 import { MY_COMPUTER_APP } from '../MyComputer';
 import { PROJECT_FOLDER_APP, projectFolderWindow } from '../projectFolderWindow';
 
@@ -16,6 +17,7 @@ export function usePlaces() {
       }
     },
     openMyComputer: () => openApp(MY_COMPUTER_APP),
+    openControlPanel: () => openApp(CONTROL_PANEL_APP),
     openProject: (folder: { key: string; name: string }) =>
       openApp(PROJECT_FOLDER_APP, projectFolderWindow(folder)),
   };

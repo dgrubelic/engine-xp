@@ -179,11 +179,11 @@ describe('Start menu', () => {
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
     ).toEqual(['My Computer', 'Control Panel']);
-    // Control Panel stays greyed until its app is registered (#68); no "later" badge, no
+    // Control Panel is live since its app is registered (#68); no "later" badge, no
     // My Network Places, no "Projects" subheading (#66).
     expect(
       within(places).getByRole('menuitem', { name: 'Control Panel' }).getAttribute('aria-disabled'),
-    ).toBe('true');
+    ).not.toBe('true');
     expect(menu.textContent).not.toMatch(/later|My Network Places|Projects/);
 
     await act(async () => {

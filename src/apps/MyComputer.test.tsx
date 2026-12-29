@@ -304,6 +304,10 @@ describe('My Computer', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['Desktop', 'Control Panel']);
+    // Control Panel has its window since #68.
+    expect(
+      within(places).getByRole<HTMLButtonElement>('button', { name: 'Control Panel' }).disabled,
+    ).toBe(false);
   });
 
   it('File › New ▸ Chat with …: any agent; the chat starts in the home folder', async () => {

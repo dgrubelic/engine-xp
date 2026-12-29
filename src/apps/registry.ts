@@ -6,6 +6,7 @@ import { CHAT_APP } from './chat/openChatWindow';
 import { Chats } from './chats/Chats';
 import { CLIPPY_APP } from './clippy/ClippyAgent';
 import { ClippyWindow } from './clippy/ClippyWindow';
+import { CONTROL_PANEL_APP, ControlPanel } from './controlPanel/ControlPanel';
 import { MY_COMPUTER_APP, MyComputer } from './MyComputer';
 import { Notepad } from './Notepad';
 import { ProjectFolder } from './ProjectFolder';
@@ -81,6 +82,17 @@ export const apps: readonly AppDefinition[] = [
     component: MyComputer,
     defaultSize: { width: 760, height: 480 },
     minSize: { width: 520, height: 320 },
+    singleInstance: true,
+    launcher: false,
+  },
+  {
+    // The Start menu's Places entry opens it (later also My Computer's Other Places, #64).
+    id: CONTROL_PANEL_APP,
+    name: 'Control Panel',
+    icon: 'control-panel',
+    component: ControlPanel,
+    defaultSize: { width: 760, height: 520 },
+    minSize: { width: 520, height: 340 },
     singleInstance: true,
     launcher: false,
   },

@@ -17,6 +17,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hermes-bridge = { path = "bridge" }
 tauri-plugin-notification = "2"
-# Folder picker for New Project (#61), used from Rust only (`pick_folder`): the web view gets
+# Folder picker for New Project (#61) and the own icon folder (#68), used from Rust only: the web view gets
 # no dialog permission (capabilities/default.json).
 tauri-plugin-dialog = "2"

@@ -1,5 +1,6 @@
-import { useCallback, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 import { APP_TITLE } from './config';
+import { ownIcons } from './icons/ownIcons';
 import { Boot } from './shell/Boot';
 import { Desktop } from './shell/Desktop';
 import { Goodbye } from './shell/Goodbye';
@@ -17,8 +18,15 @@ export function App() {
   const toggleStart = useCallback(() => dispatch({ type: 'toggleStart' }), []);
   const closeStart = useCallback(() => dispatch({ type: 'closeStart' }), []);
 
+  // Own icon folder (#68): read the saved choice once. Subscribing here re-renders the whole
+  // screen on a change, so every `iconUrl` call picks the new images up.
+  useEffect(() => {
+    void ownIcons.load();
+  }, []);
+  const icons = useSyncExternalStore(ownIcons.subscribe, ownIcons.getState);
+
   return (
-    <main className="desktop">
+    <main className="desktop" data-icons={icons.status}>
       <h1 className="visually-hidden">{APP_TITLE}</h1>
       {shell.phase === 'boot' && <Boot onDone={bootDone} />}
       {shell.phase === 'welcome' && <Welcome onLogIn={logIn} onTurnOff={turnOff} />}

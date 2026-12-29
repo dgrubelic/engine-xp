@@ -4,6 +4,8 @@
  * - `line/<name>-16.svg` and `line/<name>-32.svg`: our own line set, modelled on XP's
  *   generic system icons (1.5 px line at 32 px, 1 px at 16 px, one flat tint).
  * - `shell/<name>.svg`: one-size shell glyphs (Start orb, Log off, Turn off, user picture).
+ * - The user's own folder (#68, Control Panel) can replace any slot through `setIconOverride`;
+ *   our drawing stays the fallback per slot and size.
  *
  * Unknown names fall back to the generic file icon, so a missing icon never breaks a view.
  * All artwork is drawn for Engine XP; no Microsoft file is used (credited in About).
@@ -61,14 +63,31 @@ export const SHELL_ICONS = ['start', 'log-off', 'power', 'user-picture', 'clippy
 
 export type IconName =
   (typeof LINE_ICONS)[number] | (typeof TOOLBAR_ICONS)[number] | (typeof SHELL_ICONS)[number];
+
+/**
+ * Every icon the app draws today: the slots the own folder (#68) previews and fills. A new icon
+ * set joins this list, and its slots then appear in Control Panel.
+ */
+export const DRAWN_ICONS: readonly string[] = [...LINE_ICONS, ...TOOLBAR_ICONS, ...SHELL_ICONS];
+
 /** 16 and 32 for line icons, 16 and 24 for toolbar icons. */
 export type IconSize = 16 | 24 | 32;
 
 export const FALLBACK_ICON: IconName = 'file';
 
+/** The own-folder hook (#68, `ownIcons.ts`): the user's image for a slot and size, if any. */
+type IconOverride = (name: string, size: IconSize) => string | undefined;
+let override: IconOverride | null = null;
+
+/** Set (or clear with null) the own-folder images; our icons stay the per-slot fallback. */
+export function setIconOverride(next: IconOverride | null): void {
+  override = next;
+}
+
 /** URL of an icon. Line icons come in the asked size; shell glyphs have one size. */
 export function iconUrl(name: IconName | (string & {}), size: IconSize = 32): string {
   return (
+    override?.(name, size) ??
     byKey.get(`${name}-${size}`) ??
     byKey.get(name) ??
     (byKey.get(`${FALLBACK_ICON}-${size}`) as string)

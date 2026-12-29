@@ -94,6 +94,7 @@ describe('Start menu All Programs (#66)', () => {
       'About Engine XP',
       'Chats',
       'Clippy',
+      'Control Panel',
       'My Computer',
       'Notepad',
       'zebra-shop',

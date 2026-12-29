@@ -12,6 +12,7 @@ pub mod calls;
 pub mod connections;
 pub mod files;
 pub mod hermes;
+pub mod own_folder;
 pub mod profiles;
 pub mod projects;
 pub mod watch;

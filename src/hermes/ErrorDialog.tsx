@@ -111,7 +111,13 @@ export function ErrorDialog({ text, onClose, title = 'Hermes' }: Props) {
         </div>
         <div className="window-body error-dialog__body">
           <div className="error-dialog__message" id={bodyId}>
-            <img className="error-dialog__icon" src={iconUrl('error', 32)} alt="" />
+            <img
+              className="error-dialog__icon"
+              src={iconUrl('error', 32)}
+              alt=""
+              width={32}
+              height={32}
+            />
             <div className="error-dialog__text">
               <p className="error-dialog__summary">{text.summary}</p>
               {text.hermes !== '' && (

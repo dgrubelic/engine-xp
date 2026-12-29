@@ -113,3 +113,12 @@ There are no environment variables. The app title lives in one constant, `APP_TI
 ## Assets
 
 No original Microsoft assets (wallpaper, icons, logos, sounds, font files) belong in this repo. Use own or openly licensed look-alikes and credit them.
+
+### Own icon folder (Control Panel)
+
+Control Panel › Appearance and Themes › Icons lets a user point Engine XP at a folder of XP icon files on their own Mac. Nothing from that folder is copied into the app or this repo; only the folder's path is saved.
+
+- The mapping is `src/icons/own-folder.json`: each icon slot with its file in the layout of the [windows-ui-assets](https://github.com/bartekl1/windows-ui-assets) collection, `Icons/Windows XP/ico/<source file>/ICON<n>_1.ico` (for example Chats = `shell32.dll/ICON282_1.ico`), as a path from the collection's root. The paths were checked against that repo at commit `21970f4` (2026-02-05); a test pins them to the recorded file list in `src/icons/fixtures/`.
+- Either folder works as the pick: the collection's root (the whole repo, downloaded or cloned) or its `Icons/Windows XP` folder. Engine XP tells them apart by looking for the mapped file names; it never reads above the picked folder.
+- Any slot also takes `<slot>.png|.ico` or `<slot>-16|-24|-32.png|.ico` in the picked folder, for people with their own files.
+- The Control Panel text names no collection on purpose. Whether this README keeps naming it before the repo goes public is on the founder's go-public list.
