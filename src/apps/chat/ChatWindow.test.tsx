@@ -268,10 +268,10 @@ describe('chat window', () => {
     await renderChats([xptest({ fresh: true })]);
     const win = windowOf('xp17-stream hi · xptest');
     const el = log(win);
-    // jsdom has no layout: give the transcript a scrolled-up position.
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 });
-    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 100 });
-    Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: 200 });
+    // jsdom has no layout: the user scrolls up from the bottom.
+    layout(el, 900);
+    fireEvent.scroll(el);
+    el.scrollTop = 200;
     fireEvent.scroll(el);
     await hermesSends(toolTurn.events);
     await act(() => new Promise((r) => setTimeout(r, 50)));
@@ -336,17 +336,217 @@ describe('chat window', () => {
 
       fireEvent.click(within(win).getByRole('button', { name: 'Minimize' }));
       expect(win.hidden).toBe(true);
-      // WebKit drops the scroll position of a display: none box.
+      // A display: none box has no size (its observer fires), and WebKit drops its scroll position.
+      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 0 });
       el.scrollTop = 0;
+      act(() => observed.get(el)?.());
       // Opening the chat again (agent window, Needs you, ...) restores its window.
       rerender(ui([xptest()]));
       await tick();
       expect(win.hidden).toBe(false);
+      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 100 });
       act(() => observed.get(el)?.());
       expect(el.scrollTop).toBe(1000);
     } finally {
       globalThis.ResizeObserver = real;
     }
+  });
+
+  describe('the history follows every addition while at the bottom (#121)', () => {
+    // jsdom has no layout or ResizeObserver: the content is 1 px per character plus `extra`
+    // (an opened details box), the box is `client` px tall, scrollTop is clamped like a
+    // browser's, and the test fires the observers where a browser would after layout.
+    const observed = new Map<Element, () => void>();
+    const real = globalThis.ResizeObserver;
+    afterEach(() => {
+      globalThis.ResizeObserver = real;
+      observed.clear();
+    });
+
+    async function open() {
+      globalThis.ResizeObserver = class {
+        constructor(private readonly cb: () => void) {}
+        observe(target: Element) {
+          observed.set(target, this.cb);
+        }
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      const bridge = fakeBridge();
+      await renderChats([xptest({ fresh: true })]);
+      const win = windowOf('xp17-stream hi · xptest');
+      const el = log(win);
+      const rows = el.querySelector('.chat-window__rows') as HTMLElement;
+      const g = { client: 100, extra: 0, top: 0 };
+      const height = () => Math.max(g.client, 100 + (rows.textContent?.length ?? 0) + g.extra);
+      const max = () => height() - g.client;
+      Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => g.client });
+      Object.defineProperty(el, 'scrollHeight', { configurable: true, get: height });
+      Object.defineProperty(el, 'scrollTop', {
+        configurable: true,
+        get: () => Math.min(g.top, max()),
+        set: (v: number) => {
+          g.top = Math.max(0, Math.min(v, max()));
+        },
+      });
+      /** Layout ran: the observers of what changed size fire, then a frame passes. */
+      const laidOut = async (...targets: Element[]) => {
+        act(() => {
+          for (const t of targets.length ? targets : [el, rows]) observed.get(t)?.();
+        });
+        await frames();
+      };
+      const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+      const box = within(win).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message xptest' });
+      return { ...bridge, win, el, rows, g, laidOut, gap, box };
+    }
+
+    const thought = (text: string): AcpEvent => ({
+      type: 'thought_chunk',
+      sessionId: SID,
+      messageId: 'th-1',
+      text,
+    });
+    const reply = (text: string): AcpEvent => ({
+      type: 'message_chunk',
+      sessionId: SID,
+      messageId: 'm-1',
+      text,
+    });
+    const LONG = 'The postcode check only accepted five digits, so four-digit codes failed. ';
+
+    it('reply, thinking, tool cards (also growing later), approval, end of turn, send box', async () => {
+      const { win, el, g, laidOut, gap, box, endTurn } = await open();
+      fireEvent.change(box, { target: { value: 'fix the postcode check' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await laidOut();
+      expect(gap()).toBe(0);
+
+      await hermesSends([thought(LONG), thought(LONG), thought(LONG)]);
+      await laidOut();
+      expect(gap()).toBe(0); // thinking
+
+      await hermesSends([
+        {
+          type: 'tool_call',
+          sessionId: SID,
+          toolCallId: 't1',
+          title: 'read_file',
+          kind: 'read',
+          status: 'pending',
+          content: null,
+        },
+      ]);
+      await laidOut();
+      expect(gap()).toBe(0); // a new tool card
+
+      await hermesSends([
+        {
+          type: 'tool_call_update',
+          sessionId: SID,
+          toolCallId: 't1',
+          title:
+            'read_file: /Users/dana/Sites/bakery-site/src/checkout/validation/postcode-helpers.ts',
+          status: 'completed',
+          content: [
+            {
+              type: 'content',
+              content: { type: 'text', text: 'export function checkPostcode() {}' },
+            },
+          ],
+        },
+      ]);
+      await laidOut();
+      expect(gap()).toBe(0); // the card grew: status and a long title
+
+      // The card's details open: it grows with no store update at all; only the content's
+      // observer sees it (the box keeps its size).
+      const details = el.querySelector('.chat-tool details') as HTMLDetailsElement;
+      details.open = true;
+      g.extra += 200;
+      await laidOut(el.querySelector('.chat-window__rows') as Element);
+      expect(gap()).toBe(0);
+
+      await hermesSends([
+        {
+          type: 'permission_request',
+          generation: 1,
+          requestId: 0,
+          sessionId: SID,
+          toolCall: { title: 'patch: src/checkout/validation/postcode-helpers.ts' },
+          options: [
+            { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      ]);
+      await laidOut();
+      expect(win.querySelector('.chat-approval')).not.toBeNull();
+      expect(gap()).toBe(0); // approval card
+
+      await hermesSends([reply(LONG)]);
+      await laidOut();
+      expect(gap()).toBe(0); // reply text
+
+      // The scroll event of our own follow arrives late, after more text made the history
+      // taller: far from the bottom, but the view did not move up. Following stays on.
+      await hermesSends([reply(LONG)]);
+      fireEvent.scroll(el);
+      await laidOut();
+      expect(gap()).toBe(0);
+
+      await act(async () => {
+        endTurn({ stopReason: 'max_tokens' });
+        await Promise.resolve();
+      });
+      await laidOut();
+      expect(within(win).getByText('Reply ended: max_tokens')).toBeTruthy();
+      expect(gap()).toBe(0); // end-of-turn line
+
+      // The send box grows (the history gets shorter), then shrinks (taller again; the browser
+      // clamps the position and sends a scroll event).
+      g.client = 60;
+      await laidOut(el);
+      expect(gap()).toBe(0);
+      g.client = 100;
+      fireEvent.scroll(el);
+      await laidOut(el);
+      expect(gap()).toBe(0);
+    });
+
+    it('scrolled up it stays put; back at the bottom it follows again', async () => {
+      const { el, laidOut, gap, box } = await open();
+      fireEvent.change(box, { target: { value: 'fix it' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await hermesSends([reply(LONG), reply(LONG), reply(LONG)]);
+      await laidOut();
+      expect(gap()).toBe(0);
+
+      // The user scrolls up to read.
+      el.scrollTop -= 100;
+      fireEvent.scroll(el);
+      const top = el.scrollTop;
+      await hermesSends([thought(LONG), reply(LONG)]);
+      await laidOut();
+      expect(el.scrollTop).toBe(top);
+      expect(gap()).toBeGreaterThan(100);
+
+      // A move up that the browser has not reported yet when the content grows still counts.
+      el.scrollTop = el.scrollHeight;
+      fireEvent.scroll(el);
+      await laidOut();
+      el.scrollTop -= 80;
+      await hermesSends([reply(LONG)]);
+      await laidOut();
+      expect(gap()).toBeGreaterThan(80);
+
+      // Back at the bottom: following again.
+      el.scrollTop = el.scrollHeight;
+      fireEvent.scroll(el);
+      await hermesSends([reply(LONG), reply(LONG)]);
+      await laidOut();
+      expect(gap()).toBe(0);
+    });
   });
 
   describe('the message box grows as you type (#100)', () => {
@@ -455,7 +655,7 @@ describe('chat window', () => {
       expect(transcript.scrollTop).toBe(1000);
 
       // Scrolled up to read: growing and shrinking leave the view where it is.
-      layout(transcript, 200);
+      transcript.scrollTop = 200;
       fireEvent.scroll(transcript);
       type('1\n2\n3\n4\n5\n6');
       act(() => observed.get(transcript)?.());

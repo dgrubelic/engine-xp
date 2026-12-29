@@ -226,32 +226,46 @@ function statusText(s: Status): string {
   return '';
 }
 
-/** The messages. Subscribes to the list of ids only; each row to its own item. */
+/** How close to the bottom still counts as "at the bottom" (px). */
+const BOTTOM_SLACK = 24;
+
+/**
+ * The messages. Subscribes to the list of ids only; each row to its own item.
+ *
+ * While the view is at the bottom it follows everything added or grown (#74, #121), like
+ * Messenger's history: reply text, thinking, tool cards (also when one grows later), approval
+ * cards, notes, the send box taking or giving back room. Only the user moving the view UP
+ * stops the follow; getting back to the bottom starts it again. Scroll events our own follow
+ * causes arrive a frame later, when newer text may already have made the history taller, so
+ * "far from the bottom" alone never switches it off (#121).
+ */
 function Transcript({ session, profile }: { session: ChatSession; profile: string }) {
   const order = useSyncExternalStore(session.subscribe, session.getOrder);
   const ref = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // The scroll position at the last look, to tell a move up (the user) from content growth.
+  const lastTop = useRef(0);
 
   // An opened chat starts at its newest message (#74): history already here when the window
-  // mounts lands at the bottom at once. A minimised window is `hidden` (display: none), which
-  // drops the scroll position: when the box gets its size again (restore, reopen, resize), a
-  // view that was at the bottom goes back there.
+  // mounts lands at the bottom at once. One observer on the box (window resized, send box
+  // grown, minimised and shown again) and one on the content (anything added or grown inside).
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    const inner = rows.current;
+    if (!el || !inner) return;
     el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-    });
+    const observer = new ResizeObserver(() => follow(el, stick, lastTop));
     observer.observe(el);
+    observer.observe(inner);
     return () => observer.disconnect();
   }, [session]);
 
-  // Follow the reply while the view is at the bottom; leave it alone once the user scrolls up.
   // Sending a message brings the view back down, so the message and its reply are in view.
   // When `session/load` ends, the view goes to the newest message, whatever scroll events the
-  // replay caused on the way.
+  // replay caused on the way. The next frame follows (also covers updates that change no size).
   useEffect(() => {
     let count = session.getOrder().length;
     let loading = session.getStatus().phase === 'loading';
@@ -266,7 +280,7 @@ function Transcript({ session, profile }: { session: ChatSession; profile: strin
       loading = nowLoading;
       requestAnimationFrame(() => {
         const el = ref.current;
-        if (el && stick.current) el.scrollTop = el.scrollHeight;
+        if (el) follow(el, stick, lastTop);
       });
     });
   }, [session]);
@@ -280,16 +294,38 @@ function Transcript({ session, profile }: { session: ChatSession; profile: strin
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       ref={ref}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
+      onScroll={(e) => noteScroll(e.currentTarget, stick, lastTop)}
     >
-      {order.map((id) => (
-        <Row key={id} session={session} id={id} profile={profile} />
-      ))}
+      <div className="chat-window__rows" ref={rows}>
+        {order.map((id) => (
+          <Row key={id} session={session} id={id} profile={profile} />
+        ))}
+      </div>
     </div>
   );
+}
+
+type Flag<T> = { current: T };
+
+/** Reads where the view is: back at the bottom = follow; moved up and not there = stop. */
+function noteScroll(el: HTMLElement, stick: Flag<boolean>, lastTop: Flag<number>) {
+  // A hidden (minimised) box has no size and WebKit drops its scroll position: not a move.
+  if (el.clientHeight === 0) {
+    lastTop.current = 0;
+    return;
+  }
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK) stick.current = true;
+  // 1 px of slack: Retina scroll positions are fractional.
+  else if (el.scrollTop < lastTop.current - 1) stick.current = false;
+  lastTop.current = el.scrollTop;
+}
+
+/** Keeps a view that is at the bottom there. A move up not yet reported counts first. */
+function follow(el: HTMLElement, stick: Flag<boolean>, lastTop: Flag<number>) {
+  noteScroll(el, stick, lastTop);
+  if (!stick.current || el.clientHeight === 0) return;
+  el.scrollTop = el.scrollHeight;
+  lastTop.current = el.scrollTop;
 }
 
 const Row = memo(function Row({

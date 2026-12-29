@@ -898,10 +898,17 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 6px;
   background: #fff;
   border: 1px solid #7f9db9;
+}
+
+/* The lines themselves, one box the history watches for growth (#121). */
+.chat-window__rows {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* Messenger lines (G-1, #65): grey "<name> says:", then the message indented 8 px, black
