@@ -517,6 +517,58 @@ body {
   margin-top: 6px;
 }
 
+/* Pause all (#26): the confirm, and the paused bar over the list (Hermes's own line). */
+.pause-all {
+  width: min(340px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.pause-all__body {
+  overflow: auto;
+}
+
+.pause-all__body p {
+  margin: 0 0 6px;
+}
+
+.pause-all__source {
+  color: #555;
+}
+
+.pause-all__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chats__paused {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px;
+  padding: 4px 6px;
+  border: 1px solid #c8a000;
+  background: #fff8d0;
+}
+
+.chats__paused-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.chats__paused p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Hermes's own `hermes status` line, quieter, as `.pause-all__source`. */
+.chats__paused-source {
+  color: #555;
+}
+
 /* Help line: what the status reads and how often. */
 .chats__source {
   flex: 1 0 100%;

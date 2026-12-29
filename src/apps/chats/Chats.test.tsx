@@ -57,7 +57,13 @@ interface BridgeState {
   /** What `hermes kanban list --json` answers (an empty board if left out). */
   board?: unknown;
   boardFail?: boolean;
+  /** Hermes's pause line from `hermes status` (null = not paused). */
+  paused?: string | null;
+  /** What `hermes pause` fails with, if it fails. */
+  pauseFail?: unknown;
 }
+
+const PAUSED_LINE = '⏸️  PAUSED (global emergency stop; `hermes resume` to lift)';
 
 /** A fake bridge (the Rust commands behind the one spawn function). The state is read on
  * every call, so a test can change what Hermes answers before a refresh or the next poll. */
@@ -79,6 +85,15 @@ function fakeBridge(state: BridgeState) {
         return state.fail ? reject(FAILED) : state.profiles;
       case 'projects':
         return { folders: [], chats: [], errors: [] };
+      case 'hermes_pause_state':
+        return state.paused ?? null;
+      case 'hermes_pause':
+        if (state.pauseFail) return reject(state.pauseFail);
+        state.paused = PAUSED_LINE;
+        return '⏸️  Hermes paused\n';
+      case 'hermes_resume':
+        state.paused = null;
+        return '▶️  Hermes resumed — dispatch picks up on the next tick.\n';
       default:
         return null;
     }
@@ -209,6 +224,109 @@ describe('Chats contact list', () => {
     renderChats();
     expect(await screen.findByRole('alertdialog')).toBeTruthy();
     expect(screen.getByText('No answer from Hermes')).toBeTruthy();
+  });
+});
+
+describe('Pause all (#26)', () => {
+  const pauseButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Pause all…' });
+  const banner = () => document.querySelector('.chats__paused');
+
+  it('asks first in Hermes’s words, runs hermes pause, then shows Hermes is paused', async () => {
+    const state: BridgeState = { profiles: [profile('default')] };
+    const calls = fakeBridge(state);
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (1)' });
+    expect(calls).toContain('hermes_pause_state');
+    expect(banner()).toBeNull();
+
+    fireEvent.click(pauseButton());
+    const confirm = screen.getByRole('alertdialog', { name: 'Pause all of Hermes?' });
+    // Plain words first, in bold; Hermes's help text below, quieter.
+    const lead = within(confirm).getByText('New work stops. Work already running finishes.');
+    expect(lead.tagName).toBe('STRONG');
+    const help = within(confirm).getByText(/^Engage the global emergency stop\./);
+    expect(help.className).toBe('pause-all__source');
+    expect(lead.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(confirm.textContent).toContain('Text from hermes pause --help.');
+    expect(confirm.textContent).toContain(
+      'Halts NEW work only — cron dispatch, kanban dispatch, and new gateway turns — until `hermes resume`.',
+    );
+    expect(confirm.textContent).toContain(
+      'Turns already running finish; in-flight work is never killed.',
+    );
+    // Nothing runs until the click; focus starts on Cancel.
+    expect(calls).not.toContain('hermes_pause');
+    expect(document.activeElement?.textContent).toBe('Cancel');
+
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Pause all' }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c === 'hermes_pause')).toHaveLength(1);
+    // Line 1: plain words; line 2: Hermes's own line unchanged, quieter. Nothing parsed.
+    const lines = [...(banner()?.querySelectorAll('p') ?? [])];
+    expect(lines.map((p) => p.textContent)).toEqual([
+      'Hermes is paused. New work waits until you resume. Work already running finishes.',
+      PAUSED_LINE,
+    ]);
+    expect(lines[1]?.className).toBe('chats__paused-source');
+    expect(pauseButton().disabled).toBe(true);
+    // Focus does not fall to the page: it moves to Resume once the bar shows.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Resume' }));
+  });
+
+  it('Cancel or Esc pauses nothing', async () => {
+    const calls = fakeBridge({ profiles: [profile('default')] });
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (1)' });
+    fireEvent.click(pauseButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(pauseButton());
+    fireEvent.keyDown(screen.getByRole('alertdialog', { name: 'Pause all of Hermes?' }), {
+      key: 'Escape',
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls).not.toContain('hermes_pause');
+  });
+
+  it('a pause made outside Chats shows; Resume runs hermes resume and clears it', async () => {
+    const state: BridgeState = { profiles: [profile('default')], paused: PAUSED_LINE };
+    const calls = fakeBridge(state);
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (1)' });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(banner()?.textContent).toContain(PAUSED_LINE);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.filter((c) => c === 'hermes_resume')).toHaveLength(1);
+    expect(banner()).toBeNull();
+    expect(pauseButton().disabled).toBe(false);
+    // Resume is gone: focus moves to Pause all…, not to the page.
+    expect(document.activeElement).toBe(pauseButton());
+
+    // Paused again elsewhere: Refresh reads it from Hermes.
+    state.paused = PAUSED_LINE;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(banner()?.textContent).toContain(PAUSED_LINE);
+  });
+
+  it('a failed pause shows Hermes’s error as is and no paused state', async () => {
+    const fail = {
+      kind: 'exit',
+      command: 'hermes pause',
+      code: 1,
+      stdout: '',
+      stderr: 'PermissionError: [Errno 13] Permission denied: ESTOP\n',
+    };
+    fakeBridge({ profiles: [profile('default')], pauseFail: fail });
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (1)' });
+    fireEvent.click(pauseButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('hermes pause failed (exit code 1).');
+    expect(dialog.querySelector('pre')?.textContent).toBe(fail.stderr);
+    expect(banner()).toBeNull();
   });
 });
 

@@ -45,7 +45,14 @@ interface Call {
 }
 
 /** The desktop app's commands; `acp_prompt` waits until the test ends the turn. */
-function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown; failAnswer?: unknown } = {}) {
+function fakeBridge(
+  opts: {
+    failPrompt?: unknown;
+    failLoad?: unknown;
+    failAnswer?: unknown;
+    failCancel?: unknown;
+  } = {},
+) {
   const calls: Call[] = [];
   const turns: ((result: unknown) => void)[] = [];
   desktop.isTauri = true;
@@ -58,6 +65,8 @@ function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown; failAnswer
           return new Promise((resolve) => turns.push(resolve));
         case 'acp_answer_permission':
           return opts.failAnswer ? reject(opts.failAnswer) : null;
+        case 'acp_cancel':
+          return opts.failCancel ? reject(opts.failCancel) : null;
         case 'acp_load_session':
           if (opts.failLoad) return reject(opts.failLoad);
           return {};
@@ -160,9 +169,9 @@ describe('chat window', () => {
     });
     expect(box.value).toBe('');
     expect(within(win).getByRole('status').textContent).toBe('replying…');
-    // Stop reply is there while the reply runs, disabled until #26 wires it.
+    // Stop reply is there while the reply runs.
     const stop = within(win).getByRole<HTMLButtonElement>('button', { name: '■ Stop reply' });
-    expect(stop.disabled).toBe(true);
+    expect(stop.disabled).toBe(false);
 
     await hermesSends(streamTurn.events);
     expect(bubbles(win)).toEqual([
@@ -306,6 +315,63 @@ describe('chat window', () => {
     expect(dialog.textContent).toContain(
       '{"code":-32603,"message":"Claude login expired: run hermes model"}',
     );
+  });
+});
+
+describe('Stop reply (#26)', () => {
+  async function replying(opts: { failCancel?: unknown } = {}) {
+    const bridge = fakeBridge(opts);
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    const box = within(win).getByRole('textbox', { name: 'Message xptest' });
+    fireEvent.change(box, { target: { value: 'xp17-stream hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await tick();
+    return { ...bridge, win };
+  }
+
+  it('sends session/cancel for this chat, then shows how Hermes ended the turn', async () => {
+    const { calls, endTurn, win } = await replying();
+    const stop = within(win).getByRole<HTMLButtonElement>('button', { name: '■ Stop reply' });
+    fireEvent.click(stop);
+    await tick();
+    expect(calls.filter((c) => c.cmd === 'acp_cancel').map((c) => c.args)).toEqual([
+      { connectionId: THIS_MAC, profile: 'xptest', sessionId: SID },
+    ]);
+    // Until Hermes ends the turn: "Stopping…", and a second click sends nothing more.
+    expect(within(win).getByRole('status').textContent).toBe('Stopping…');
+    expect(stop.disabled).toBe(true);
+    fireEvent.click(stop);
+    await tick();
+    expect(calls.filter((c) => c.cmd === 'acp_cancel')).toHaveLength(1);
+
+    await act(async () => {
+      endTurn({ stopReason: 'cancelled' });
+      await Promise.resolve();
+    });
+    expect(bubbles(win)).toEqual(['xp17-stream hi', 'Reply ended: cancelled']);
+    expect(within(win).queryByRole('button', { name: '■ Stop reply' })).toBeNull();
+    expect(within(win).getByRole('status').textContent).toBe('');
+    // The chat stays open: the user can write again.
+    expect(calls.some((c) => c.cmd === 'acp_close_session')).toBe(false);
+  });
+
+  it('a refused cancel shows Hermes’s error as is and the reply goes on', async () => {
+    const { win } = await replying({
+      failCancel: {
+        kind: 'acp',
+        command: 'session/cancel',
+        message: 'hermes acp is not running',
+        output: '',
+      },
+    });
+    fireEvent.click(within(win).getByRole('button', { name: '■ Stop reply' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('session/cancel: hermes acp is not running');
+    expect(within(win).getByRole('status').textContent).toBe('replying…');
+    expect(
+      within(win).getByRole<HTMLButtonElement>('button', { name: '■ Stop reply' }).disabled,
+    ).toBe(false);
   });
 });
 

@@ -71,8 +71,8 @@ export function ChatWindow({ windowId, params }: AppProps) {
       </div>
       <div className="chat-window__bar">
         {status.replying > 0 && (
-          // Stop reply (ACP session/cancel) is wired in #26; until then it is shown disabled.
-          <button type="button" disabled>
+          // Stop reply = ACP `session/cancel` (#26): only this reply; the chat stays open.
+          <button type="button" disabled={status.stopping} onClick={() => void session.stop()}>
             ■ Stop reply
           </button>
         )}
@@ -94,6 +94,7 @@ function statusText(s: Status): string {
   if (s.phase === 'loading') return 'Opening the chat…';
   if (s.phase === 'reconnecting') return 'Reconnecting…';
   if (s.phase === 'ended') return s.ended ?? '';
+  if (s.stopping) return 'Stopping…';
   if (s.waiting > 0) return 'Waiting for your approval';
   if (s.replying > 0) return 'replying…';
   return '';

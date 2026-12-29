@@ -185,6 +185,31 @@ describe('chat session', () => {
     expect(session.getStatus().waiting).toBe(0);
   });
 
+  it('Stop reply: stopping ends with the cancelled turn, so a later turn can be stopped', async () => {
+    const ends: ((r: unknown) => void)[] = [];
+    const agent = fakeAgent({
+      prompt: vi.fn(() => new Promise((r) => ends.push(r))),
+      cancel: vi.fn(() => Promise.resolve(null)),
+    });
+    const { session } = chat(agent);
+    const first = session.send('one');
+    const second = session.send('two');
+    await session.stop();
+    expect(session.getStatus().stopping).toBe(true);
+    await session.stop();
+    expect(agent.cancel).toHaveBeenCalledTimes(1);
+
+    ends[0]?.({ stopReason: 'cancelled' });
+    await first;
+    expect(session.getStatus()).toMatchObject({ replying: 1, stopping: false });
+    await session.stop();
+    expect(agent.cancel).toHaveBeenCalledTimes(2);
+
+    ends[1]?.({ stopReason: 'cancelled' });
+    await second;
+    expect(session.getStatus()).toMatchObject({ replying: 0, stopping: false });
+  });
+
   it('a turn that ends with the card unanswered marks it gone, nothing sent', async () => {
     let end: (r: unknown) => void = () => {};
     const agent = fakeAgent({ prompt: vi.fn(() => new Promise((r) => (end = r))) });

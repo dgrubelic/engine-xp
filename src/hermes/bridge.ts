@@ -94,4 +94,6 @@ export const hermes = {
   /** Only ever on the user's click: Hermes's global pause for new work. */
   pause: (connectionId: string) => call<string>('hermes_pause', { connectionId }),
   resume: (connectionId: string) => call<string>('hermes_resume', { connectionId }),
+  /** Hermes's pause banner line from `hermes status`, or null when Hermes is not paused. */
+  pauseState: (connectionId: string) => call<string | null>('hermes_pause_state', { connectionId }),
 };

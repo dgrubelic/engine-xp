@@ -87,9 +87,15 @@ CI (`.github/workflows/ci.yml`, Linux only) runs install, audit, lint, typecheck
 
 - `src-tauri/bridge/` (`hermes-bridge`, plain Rust, no Tauri) is the only code that runs Hermes. Every one-shot call goes through `hermes::spawn_hermes(path, args, timeout)`: args as an array (never a shell string), a timeout per call, Hermes's stdout and stderr passed up unchanged. Only CLI output is used; Hermes's files are never read.
 - Where Hermes is lives in `connections.rs`: a list with one "This Mac" entry. The `hermes` path is probed (a Mac app started from Finder does not get your shell's PATH: PATH, `~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then one login-shell lookup) or entered by the user (saved in the app's config folder as `connections.json`). The `hermes --version` text is kept per connection.
-- `calls.rs` has the calls: `--version`, `profile list` (Hermes has no JSON for it, so the text table is parsed; it fails visibly when the table changes), `kanban list --json`, `pause`, `resume`.
+- `calls.rs` has the calls: `--version`, `profile list` (Hermes has no JSON for it, so the text table is parsed; it fails visibly when the table changes), `kanban list --json`, `pause`, `resume`, and `status` (read only for its pause line, so a pause made outside Engine XP shows too).
 - `acp.rs` is the live chat: one `hermes -p <profile> acp` per open agent, started through `hermes::start_hermes` (same spawn site, no timeout; stopped by closing its stdin, killed after 3 s if still there; a crash restarts it and reloads open chats with `session/load`). Approvals go to the UI with Hermes's exact options and are answered only by the user's click. Its tests replay a recorded transcript (`bridge/tests/fixtures/acp-transcript.jsonl`, throwaway profile + mock model) through `bridge/tests/fake_acp.py` (needs `python3`).
 - `src-tauri/src/main.rs` exposes them as Tauri commands (live chat: `acp_*` commands plus the `acp` event), and `src/hermes/bridge.ts` / `src/hermes/acp.ts` are the typed clients the UI uses.
+
+## Stopping work
+
+- **Stop reply** (chat window, shown while the agent replies) sends Hermes's ACP `session/cancel` for that chat: only the reply in progress stops, the chat stays open. How Hermes ended the turn shows as the reply's last line.
+- **Closing a chat window while the agent is still replying also stops Hermes's turn for that chat** (the window sends `session/close`). Closing a window is not the same as leaving the agent working in the background.
+- **Pause all…** (Chats, at the bottom of the contact list) runs `hermes pause` after a confirm in Hermes's own words (from `hermes pause --help`): new work stops, turns already running finish. While Hermes is paused, Chats says so with Hermes's status line and a **Resume** button (`hermes resume`). Chats reads the state from `hermes status` when it opens and on Refresh.
 
 ## Apps and windows
 

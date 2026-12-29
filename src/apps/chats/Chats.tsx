@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
@@ -8,6 +8,8 @@ import { openApprovals, subscribePendingApprovals } from '../chat/openChats';
 import { CHAT_APP } from '../chat/openChatWindow';
 import type { AppProps } from '../types';
 import { AddAgentDialog } from './AddAgentDialog';
+import { PauseAllDialog } from './PauseAllDialog';
+import { usePause } from './usePause';
 import {
   approvalItems,
   blockedItems,
@@ -60,6 +62,18 @@ function ContactList({ windowId }: { windowId: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<ContactStatus>>(new Set());
   const [adding, setAdding] = useState(false);
+  const [confirmPause, setConfirmPause] = useState(false);
+  const pause = usePause(THIS_MAC, showError);
+  const pauseRef = useRef<HTMLButtonElement>(null);
+  const resumeRef = useRef<HTMLButtonElement>(null);
+  // After a pause or resume (WCAG 2.4.3), focus goes to the button that is there once it
+  // ends: Resume while the paused bar shows, else Pause all…. The clicked one is gone/disabled.
+  const focusAfterPause = useRef(false);
+  useEffect(() => {
+    if (pause.busy || !focusAfterPause.current) return;
+    focusAfterPause.current = false;
+    (pause.paused !== null ? resumeRef : pauseRef).current?.focus();
+  }, [pause.busy, pause.paused]);
   const board = useBoard(THIS_MAC, showError);
   const approvals = useSyncExternalStore(subscribePendingApprovals, openApprovals);
   // Approvals of this connection waiting in an open chat window, and their agents.
@@ -91,6 +105,7 @@ function ContactList({ windowId }: { windowId: string }) {
 
   async function refresh() {
     setBusy(true);
+    pause.reread();
     apply(await load(THIS_MAC));
   }
 
@@ -158,6 +173,28 @@ function ContactList({ windowId }: { windowId: string }) {
       <p className="chats__busy" role="status">
         {busy && snapshot ? 'Refreshing…' : ''}
       </p>
+      {pause.paused !== null && (
+        <div className="chats__paused" role="status">
+          <div className="chats__paused-text">
+            <p>
+              <strong>Hermes is paused.</strong> New work waits until you resume. Work already
+              running finishes.
+            </p>
+            <p className="chats__paused-source">{pause.paused}</p>
+          </div>
+          <button
+            type="button"
+            ref={resumeRef}
+            disabled={pause.busy}
+            onClick={() => {
+              focusAfterPause.current = true;
+              pause.resume();
+            }}
+          >
+            Resume
+          </button>
+        </div>
+      )}
 
       <div className="chats__list">
         {sections.map((section) => {
@@ -206,7 +243,25 @@ function ContactList({ windowId }: { windowId: string }) {
         <button type="button" disabled={!snapshot} onClick={() => setAdding(true)}>
           + Add an agent
         </button>
+        <button
+          type="button"
+          ref={pauseRef}
+          disabled={pause.busy || pause.paused !== null}
+          onClick={() => setConfirmPause(true)}
+        >
+          Pause all…
+        </button>
       </div>
+      {confirmPause && (
+        <PauseAllDialog
+          onClose={() => setConfirmPause(false)}
+          onConfirm={() => {
+            setConfirmPause(false);
+            focusAfterPause.current = true;
+            pause.pause();
+          }}
+        />
+      )}
       {adding && snapshot && (
         <AddAgentDialog
           connectionId={THIS_MAC}

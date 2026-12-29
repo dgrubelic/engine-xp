@@ -12,7 +12,7 @@ use std::time::Duration;
 /// `--version`, `profile list`, `project list/show` are quick; a cold first run can still
 /// prepare Hermes's runtime, so leave room.
 const QUICK: Duration = Duration::from_secs(30);
-/// `kanban list`, `pause`, `resume`.
+/// `kanban list`, `pause`, `resume`, `status`.
 const BOARD: Duration = Duration::from_secs(30);
 /// `sessions export`: every chat with its whole transcript; size unknown on real profiles.
 const EXPORT: Duration = Duration::from_secs(120);
@@ -165,6 +165,22 @@ pub fn resume(hermes: &Path) -> Result<String, HermesError> {
     Ok(spawn_hermes(hermes, &["resume"], BOARD)?.stdout)
 }
 
+/// Whether Hermes is paused, as `hermes status` says it: its pause banner line
+/// (`⏸️  PAUSED (global emergency stop …)`, Hermes 1.1.0 `hermes_cli/status.py`), or `None`
+/// when the output has no such line. Read-only; nothing else of the status output is kept.
+pub fn pause_state(hermes: &Path) -> Result<Option<String>, HermesError> {
+    let out = spawn_hermes(hermes, &["status"], BOARD)?.stdout;
+    Ok(paused_line(&out))
+}
+
+fn paused_line(status: &str) -> Option<String> {
+    status
+        .lines()
+        .map(str::trim)
+        .find(|line| line.contains("PAUSED (global emergency stop"))
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +264,26 @@ esac"#,
         assert_eq!(pause(&h).unwrap(), "Hermes paused.\n");
         assert_eq!(resume(&h).unwrap(), "Hermes resumed.\n");
         assert_eq!(argv(&h), "pause\nresume\n");
+    }
+
+    #[test]
+    fn pause_state_reads_the_banner_of_hermes_status() {
+        // Hermes 1.1.0 `hermes status` header while paused (hermes_cli/status.py).
+        let paused = "┌──┐\n│ ☤ Hermes Agent Status │\n└──┘\n\n⏸️  PAUSED (global emergency stop — reason: lunch; `hermes resume` to lift)\n\n  Model:  x\n";
+        let h = fake_hermes(
+            &tmp("status-paused"),
+            &format!("echo \"$*\" >> \"$0.argv\"\nprintf '%s' '{paused}'"),
+        );
+        assert_eq!(
+            pause_state(&h).unwrap().as_deref(),
+            Some("⏸️  PAUSED (global emergency stop — reason: lunch; `hermes resume` to lift)")
+        );
+        assert_eq!(argv(&h), "status\n");
+        let h = fake_hermes(
+            &tmp("status-running"),
+            "printf '  Model:  x\\n  Jobs:  0\\n'",
+        );
+        assert_eq!(pause_state(&h).unwrap(), None);
     }
 
     #[test]

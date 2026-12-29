@@ -225,6 +225,18 @@ async fn hermes_resume(
     with_hermes(&connections, connection_id, |_, _, h| calls::resume(&h)).await
 }
 
+/// Hermes's pause banner from `hermes status`, or null when Hermes is not paused.
+#[tauri::command]
+async fn hermes_pause_state(
+    connections: State<'_, Shared>,
+    connection_id: String,
+) -> Result<Option<String>, HermesError> {
+    with_hermes(&connections, connection_id, |_, _, h| {
+        calls::pause_state(&h)
+    })
+    .await
+}
+
 // ---- Live chat (ACP, #17): one `hermes -p <profile> acp` per open agent ------------------
 
 /// The Tauri event every ACP event goes out on (`AcpPayload`).
@@ -467,6 +479,7 @@ fn main() {
             profile_create,
             hermes_pause,
             hermes_resume,
+            hermes_pause_state,
             acp_open,
             acp_new_session,
             acp_list_sessions,

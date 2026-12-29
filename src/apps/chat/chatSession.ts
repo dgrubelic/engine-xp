@@ -63,6 +63,8 @@ export interface Status {
   replying: number;
   /** Open permission requests (approval cards not answered yet). */
   waiting: number;
+  /** The user clicked Stop reply; Hermes has not ended the turn yet. */
+  stopping: boolean;
   /** Hermes's title for the chat, once it sends one (`session_info_update`). */
   title: string | null;
   /** Why the chat ended, when `phase` is `ended`. */
@@ -111,7 +113,7 @@ export class ChatSession {
   constructor(target: ChatTarget, agent: Agent, phase: Phase) {
     this.target = target;
     this.agent = agent;
-    this.status = { phase, replying: 0, waiting: 0, title: null, ended: null };
+    this.status = { phase, replying: 0, waiting: 0, stopping: false, title: null, ended: null };
     this.opened = phase === 'ready';
   }
 
@@ -174,7 +176,28 @@ export class ChatSession {
       // A finished turn leaves no question of Hermes's open. (After a restart the old turn's
       // end says nothing about the questions the new `hermes acp` asked again.)
       if (this.inFlight === 0 && this.restarts === restarts) this.dropOpenApprovals();
-      this.setStatus({ replying: this.inFlight, waiting: this.permissions.length });
+      this.setStatus({
+        replying: this.inFlight,
+        waiting: this.permissions.length,
+        // The cancelled turn has ended: Stop reply can be used again for a later turn.
+        stopping: false,
+      });
+    }
+  }
+
+  /**
+   * Stop reply (#26): Hermes's ACP `session/cancel` for this chat, nothing else. Hermes then
+   * ends the turn; how it ended (its `stopReason`) shows as the reply's last line. If Hermes
+   * refuses the cancel, its error is shown and the reply goes on.
+   */
+  async stop(): Promise<void> {
+    if (this.inFlight === 0 || this.status.stopping) return;
+    this.setStatus({ stopping: true });
+    try {
+      await this.agent.cancel(this.target.sessionId);
+    } catch (e) {
+      this.setStatus({ stopping: false });
+      this.onError(e);
     }
   }
 
