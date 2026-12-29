@@ -10,6 +10,13 @@ body {
   overflow: hidden;
 }
 
+/* XP.css styles every start/end scrollbar button, so WebKit also draws the second
+   pair (start:increment, end:decrement) and shows two arrows at each end (#49). */
+::-webkit-scrollbar-button:start:increment,
+::-webkit-scrollbar-button:end:decrement {
+  display: none;
+}
+
 /* Fills the page today; the shell inside sizes from this box, never from `window`. */
 .desktop {
   --taskbar-height: 30px;
