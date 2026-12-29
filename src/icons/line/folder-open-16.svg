@@ -1,5 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="#24406e" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <path d="M1.5 13.5v-10h4L7 5h6v2H4.5z" fill="#ffffff"/>
-  <path d="M1.5 13.5L4 7h11l-2.5 6.5z" fill="#f6d67a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d468"/><stop offset="1" stop-color="#d99e22"/></linearGradient>
+    <linearGradient id="ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffeb9c"/><stop offset="0.5" stop-color="#fbd25e"/><stop offset="1" stop-color="#eeb031"/></linearGradient>
+  </defs>
+  <path d="M.5 3.5Q.5 2.5 1.5 2.5H5L6.5 4H12.5Q13.5 4 13.5 5V14.5H.5Z" fill="url(#fb)" stroke="#a8770f"/>
+  <path d="M3.5 5.5H11.5V10H3.5Z" fill="#fff" stroke="#a9b6c8"/>
+  <path d="M.5 14.5 3 7.5H15.5L13 14.5Z" fill="url(#ff)" stroke="#a8770f" stroke-linejoin="round"/>
 </svg>

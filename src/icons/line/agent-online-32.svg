@@ -1,8 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="#24406e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <circle cx="14" cy="10.5" r="5" fill="#bfdcf7"/>
-  <path d="M4.75 27.25v-2a7 7 0 0 1 7-7h4.5a7 7 0 0 1 7 7v2z" fill="#bfdcf7"/>
-  <circle cx="24.5" cy="23.5" r="6.5" fill="#ffffff" stroke="none"/>
-  <circle cx="24.5" cy="23.5" r="5.25" fill="#7cc35f"/>
-  <path d="M22 23.75l1.75 1.75 3.25-3.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="sk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbdcb8"/><stop offset="1" stop-color="#e7a874"/></linearGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb8f7"/><stop offset="1" stop-color="#1f5bc6"/></linearGradient>
+    <linearGradient id="hr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a2b"/><stop offset="1" stop-color="#4b2c12"/></linearGradient>
+    <radialGradient id="bd" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#a4ec78"/><stop offset="0.55" stop-color="#3cb01f"/><stop offset="1" stop-color="#16700b"/></radialGradient>
+  </defs>
+  <path d="M3.5 29.5V26Q3.5 19.5 10 18.5L14 21.5 18 18.5Q24.5 19.5 24.5 26V29.5Z" fill="url(#sh)" stroke="#153f8f" stroke-linejoin="round"/>
+  <path d="M10.3 18.6 14 23.5 17.7 18.6 16.2 17.5H11.8Z" fill="#fff" stroke="#8a9bb3" stroke-linejoin="round"/>
+  <path d="M12.5 15.5V18.5L14 20 15.5 18.5V15.5Z" fill="#e7a874"/>
+  <ellipse cx="14" cy="10.5" rx="5.5" ry="6" fill="url(#sk)" stroke="#a0623a"/>
+  <path d="M8.3 10.5Q7.8 4 14 4T19.7 10.5Q18.5 7.3 14.5 7.5 11 7.6 9.6 9.2Z" fill="url(#hr)" stroke="#3b220d" stroke-linejoin="round"/>
+  <path d="M11 6.5Q13 5.4 16 6" stroke="#c08a52" stroke-linecap="round"/>
+  <circle cx="24.5" cy="24.5" r="7.5" fill="#fff"/>
+  <circle cx="24.5" cy="24.5" r="6.5" fill="url(#bd)" stroke="#16700b"/>
+  <ellipse cx="24.5" cy="21.9" rx="4.2" ry="2.5" fill="#fff" opacity=".45"/>
+  <path d="M21.5 24.7 23.6 26.8 27.6 22.4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

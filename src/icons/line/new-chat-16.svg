@@ -1,6 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="#24406e" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <path d="M2.5 3.5h9a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H6.5l-2.5 2v-2H2.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" fill="#bfdcf7"/>
-  <circle cx="12" cy="11.5" r="3" fill="#e3f5e7" stroke="#2f9e44"/>
-  <path d="M12 10v3M10.5 11.5h3" stroke="#2f9e44"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="bw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfeaf8"/></linearGradient>
+    <linearGradient id="bb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d7ecff"/><stop offset="1" stop-color="#7fb4ee"/></linearGradient>
+    <radialGradient id="st" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#fffbd0"/><stop offset="0.5" stop-color="#ffd83a"/><stop offset="1" stop-color="#e59a00"/></radialGradient>
+  </defs>
+  <path d="M2.5 4.5H11.5Q12.5 4.5 12.5 5.5V10.5Q12.5 11.5 11.5 11.5H6.5L3.5 14V11.5H2.5Q1.5 11.5 1.5 10.5V5.5Q1.5 4.5 2.5 4.5Z" fill="url(#bw)" stroke="#2c5fb8" stroke-linejoin="round"/>
+  <g fill="#3a6fc4"><rect x="3.5" y="7.5" width="1.5" height="1.5"/><rect x="6.25" y="7.5" width="1.5" height="1.5"/><rect x="9" y="7.5" width="1.5" height="1.5"/></g>
+  <path d="M12.20 0.20L13.26 2.74L16.00 2.96L13.91 4.76L14.55 7.44L12.20 6.00L9.85 7.44L10.49 4.76L8.40 2.96L11.14 2.74Z" fill="url(#st)" stroke="#b77400" stroke-width=".8" stroke-linejoin="round"/>
 </svg>

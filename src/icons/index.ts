@@ -1,8 +1,9 @@
 /**
  * The one place every icon in the app comes from: name (+ size) → image URL.
  *
- * - `line/<name>-16.svg` and `line/<name>-32.svg`: our own line set, modelled on XP's
- *   generic system icons (1.5 px line at 32 px, 1 px at 16 px, one flat tint).
+ * - `line/<name>-16.svg` and `line/<name>-32.svg`: our own XP-style colour set, drawn the
+ *   way XP's generic system icons are (full colour, gradients, dark outline; #102). The
+ *   folder keeps its old name `line/` so the slots and the own-folder mapping stay as they are.
  * - `shell/<name>.svg`: one-size shell glyphs (Start orb, Log off, Turn off, user picture).
  * - The user's own folder (#68, Control Panel) can replace any slot through `setIconOverride`;
  *   our drawing stays the fallback per slot and size.

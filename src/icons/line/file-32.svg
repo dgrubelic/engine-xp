@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="#24406e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <path d="M8.75 3.75h10.5l5.5 5.5v19h-16z" fill="#ffffff"/>
-  <path d="M19.25 3.75v5.5h5.5" fill="#bfdcf7"/>
-  <path d="M12 15h8.5M12 19h8.5M12 23h5.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eaf4"/></linearGradient>
+  </defs>
+  <path d="M6.5 2.5H19.5L26.5 9.5V29.5H6.5Z" fill="url(#pg)" stroke="#7d8fa8" stroke-linejoin="round"/>
+  <path d="M19.5 2.5V9.5H26.5" fill="#dbe4f0" stroke="#7d8fa8" stroke-linejoin="round"/>
+  <path d="M7.5 3.5V28.5" stroke="#fff"/>
 </svg>

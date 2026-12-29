@@ -45,8 +45,8 @@ export function About({ windowId }: AppProps) {
           Title bars use the Trebuchet MS font if your system has it; no file for it is shipped.
         </li>
         <li>
-          Icons: our own line set, drawn for {APP_TITLE} after the generic system icons of the XP
-          era (no Microsoft files). Shell icons, boot and welcome screens: also drawn for{' '}
+          Icons: our own XP-style colour set, drawn for {APP_TITLE} after the generic system icons
+          of the XP era (no Microsoft files). Shell icons, boot and welcome screens: also drawn for{' '}
           {APP_TITLE} (our own SVG and CSS). Clippy is our own paper-clip look-alike, not
           Microsoft&rsquo;s Office Assistant art. The app icon, a wing after the messenger god
           Hermes, is drawn for {APP_TITLE} too.

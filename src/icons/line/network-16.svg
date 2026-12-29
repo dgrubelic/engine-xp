@@ -1,8 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="#24406e" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <circle cx="8" cy="6" r="4.5" fill="#bfdcf7"/>
-  <ellipse cx="8" cy="6" rx="1.75" ry="4.5"/>
-  <path d="M3.5 6h9M8 10.5v1.5H5.5M8 12h2.5"/>
-  <rect x="1.5" y="10.5" width="4" height="3.5" fill="#ffffff"/>
-  <rect x="10.5" y="10.5" width="4" height="3.5" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <radialGradient id="gb" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#cfe8ff"/><stop offset="0.5" stop-color="#3d8ae8"/><stop offset="1" stop-color="#174ea8"/></radialGradient>
+    <linearGradient id="ld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9be46c"/><stop offset="1" stop-color="#2f8f1a"/></linearGradient>
+    <linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="sc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7db7ff"/><stop offset="0.6" stop-color="#2f6fe0"/><stop offset="1" stop-color="#1d4fb8"/></linearGradient>
+    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86d65a"/><stop offset="1" stop-color="#3a9a22"/></linearGradient>
+    <linearGradient id="bz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f6f0"/><stop offset="1" stop-color="#c8c4b0"/></linearGradient>
+  </defs>
+  <circle cx="10" cy="6" r="5.5" fill="url(#gb)" stroke="#123f9c"/>
+  <path d="M7 2.5Q9.5 2 9.5 4T8 7 6 6Z M11 3.5Q13.5 4 14.5 6.5L12.5 7.5Z M11 9Q13.5 8.5 14 9 13 11 11.5 11Z" fill="url(#ld)"/>
+  <path d="M3.0 12.5H7.0V14.0H3.0Z" fill="#bdb9a5"/>
+  <rect x="0.5" y="14.0" width="7" height="1.5" fill="#d9d6c6" stroke="#76735f"/>
+  <rect x="0.5" y="6.5" width="9" height="6" fill="url(#bz)" stroke="#76735f"/>
+  <rect x="2.0" y="8.0" width="6" height="2.5" fill="url(#sc)" stroke="#2a4f8f"/>
+  <path d="M2.5 9.5H7.5V10.0H2.5Z" fill="#5cbf35"/>
 </svg>

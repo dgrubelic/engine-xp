@@ -1,8 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="#24406e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <rect x="3.75" y="4.75" width="24.5" height="17" rx="1" fill="#ffffff"/>
-  <rect x="6.25" y="7.25" width="19.5" height="12" fill="#bfdcf7" stroke="none"/>
-  <path d="M16 21.75v3.5M10.5 27.25h11"/>
-  <circle cx="16" cy="13.25" r="4.75" fill="#ffffff" stroke="#3a6fc4"/>
-  <path d="M16 12.75v3M16 10.75v.01" stroke="#3a6fc4" stroke-width="1.75"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <linearGradient id="sc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7db7ff"/><stop offset="0.6" stop-color="#2f6fe0"/><stop offset="1" stop-color="#1d4fb8"/></linearGradient>
+    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86d65a"/><stop offset="1" stop-color="#3a9a22"/></linearGradient>
+    <linearGradient id="bz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f6f0"/><stop offset="1" stop-color="#c8c4b0"/></linearGradient>
+    <radialGradient id="ib" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#c4e0ff"/><stop offset="0.5" stop-color="#3a7fe6"/><stop offset="1" stop-color="#1546a8"/></radialGradient>
+    <linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <path d="M9.5 20.5H17.5L19.0 24.5H8.0Z" fill="url(#bz)" stroke="#76735f" stroke-linejoin="round"/>
+  <rect x="5.0" y="24.5" width="17" height="2" rx="1" fill="#d9d6c6" stroke="#76735f"/>
+  <rect x="1.5" y="2.5" width="24" height="18" rx="1.5" fill="url(#bz)" stroke="#76735f"/>
+  <rect x="4.0" y="5.0" width="19" height="12.5" fill="url(#sc)" stroke="#2a4f8f"/><path d="M4.5 14.0Q12.55 10.5 22.5 13.0V17.0H4.5Z" fill="url(#hl)"/><path d="M4.5 5.5H22.5L4.5 11.875Z" fill="#fff" opacity=".22"/>
+  <rect x="21.0" y="18.0" width="2" height="1" fill="#4fbf2a"/>
+  <circle cx="23" cy="23" r="7.5" fill="url(#ib)" stroke="#123f9c"/>
+  <ellipse cx="23" cy="19.625" rx="5.1000000000000005" ry="3.15" fill="url(#gl)"/>
+  <circle cx="23" cy="19.53846153846154" r="1.296153846153846" fill="#fff"/>
+  <path d="M21.26923076923077 21.846153846153847H23.923076923076923V26.173076923076923H24.846153846153847V27.615384615384613H21.153846153846153V26.173076923076923H22.076923076923077V23.23076923076923H21.26923076923077Z" fill="#fff"/>
 </svg>

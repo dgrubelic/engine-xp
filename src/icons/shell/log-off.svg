@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" width="22" height="22">
-  <!-- Drawn for Engine XP (door with an arrow, no third-party artwork). -->
+  <!-- Engine XP icon (#102), drawn for Engine XP in the XP style (no Microsoft artwork). -->
   <defs>
-    <linearGradient id="y" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffd56b"/>
-      <stop offset="1" stop-color="#e09a12"/>
-    </linearGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd36a"/><stop offset="1" stop-color="#e98a0c"/></linearGradient>
+    <linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
   </defs>
-  <rect x="1" y="1" width="20" height="20" rx="4" fill="url(#y)" stroke="#fff" stroke-width="1"/>
-  <path d="M6 5h6v12H6z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M10 11h7m-2.5-2.5L17 11l-2.5 2.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.5" y="1.5" width="19" height="19" rx="3" fill="url(#t)" stroke="#a65c00"/>
+  <rect x="2.5" y="2.5" width="17" height="17" rx="2.2" fill="none" stroke="#fff" stroke-opacity=".45"/>
+  <path d="M3 4.5Q3 3 4.5 3H17.5Q19 3 19 4.5V9.5Q11 8 3 11Z" fill="url(#gl)" opacity=".7"/>
+  <g transform="translate(0 .7)" opacity=".35" fill="none" stroke="#7a4600" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6H6.5V16H12"/><path d="M9.5 11H17M14.5 8.5 17 11 14.5 13.5"/></g>
+  <g fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6H6.5V16H12"/><path d="M9.5 11H17M14.5 8.5 17 11 14.5 13.5"/></g>
 </svg>
