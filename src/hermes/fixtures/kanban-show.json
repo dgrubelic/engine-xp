@@ -1,0 +1,204 @@
+{
+  "task": {
+    "id": "t_8835da72",
+    "title": "Draft the menu page",
+    "body": "Write the menu page copy.",
+    "assignee": "xptest",
+    "status": "blocked",
+    "priority": 0,
+    "tenant": null,
+    "workspace_kind": "dir",
+    "workspace_path": "/Users/someone/code/site/sub",
+    "branch_name": null,
+    "project_id": null,
+    "created_by": "user",
+    "created_at": 1798548709,
+    "started_at": 1798548713,
+    "completed_at": null,
+    "result": null,
+    "skills": [],
+    "max_runtime_seconds": null,
+    "max_retries": null,
+    "model_override": null,
+    "provider_override": null,
+    "session_id": null,
+    "workflow_template_id": null,
+    "current_step_key": null,
+    "completion_contract": "local-only",
+    "last_failure_error": null,
+    "scheduled_until": null
+  },
+  "latest_summary": "Which prices: flyer or website?",
+  "parents": ["t_d30df51b"],
+  "children": [],
+  "comments": [
+    {
+      "author": "default",
+      "body": "Use the prices from the flyer.",
+      "created_at": 1798548712
+    },
+    {
+      "author": "default",
+      "body": "BLOCKED: Which prices: flyer or website?",
+      "created_at": 1798548717
+    }
+  ],
+  "events": [
+    {
+      "kind": "created",
+      "payload": {
+        "assignee": "xptest",
+        "status": "ready",
+        "parents": [],
+        "creator_task_id": null,
+        "tenant": null,
+        "workspace_kind": "dir",
+        "workspace_path": "/Users/someone/code/site/sub",
+        "branch_name": null,
+        "project_id": null,
+        "skills": null,
+        "goal_mode": null,
+        "model_override": null,
+        "provider_override": null
+      },
+      "created_at": 1798548709,
+      "run_id": null
+    },
+    {
+      "kind": "dependency_wait",
+      "payload": {
+        "reason": "parent_not_done",
+        "demoted": true,
+        "parent": "t_d30df51b"
+      },
+      "created_at": 1798548709,
+      "run_id": null
+    },
+    {
+      "kind": "linked",
+      "payload": {
+        "parent": "t_d30df51b",
+        "child": "t_8835da72"
+      },
+      "created_at": 1798548709,
+      "run_id": null
+    },
+    {
+      "kind": "promoted",
+      "payload": null,
+      "created_at": 1798548710,
+      "run_id": null
+    },
+    {
+      "kind": "commented",
+      "payload": {
+        "author": "default",
+        "len": 30
+      },
+      "created_at": 1798548712,
+      "run_id": null
+    },
+    {
+      "kind": "claimed",
+      "payload": {
+        "lock": "someones-mac:3989951",
+        "expires": 1798549613,
+        "run_id": 4
+      },
+      "created_at": 1798548713,
+      "run_id": 4
+    },
+    {
+      "kind": "owner_admitted",
+      "payload": {
+        "db": "/Users/someone/.hermes/profiles/xptest/state.db",
+        "session_id": "local-5e55a0d1c0ffee",
+        "request_id": "kanban:x",
+        "pid": 4242,
+        "birth": 1.0
+      },
+      "created_at": 1798548714,
+      "run_id": 4
+    },
+    {
+      "kind": "reclaimed",
+      "payload": {
+        "manual": true,
+        "reason": "worker lost",
+        "prev_lock": "someones-mac:3989951",
+        "retry_status": "ready",
+        "prev_pid": null,
+        "host_local": false,
+        "termination_attempted": false,
+        "terminated": false,
+        "sigkill": false
+      },
+      "created_at": 1798548714,
+      "run_id": 4
+    },
+    {
+      "kind": "claimed",
+      "payload": {
+        "lock": "someones-mac:3990143",
+        "expires": 1798549615,
+        "run_id": 5
+      },
+      "created_at": 1798548715,
+      "run_id": 5
+    },
+    {
+      "kind": "commented",
+      "payload": {
+        "author": "default",
+        "len": 40
+      },
+      "created_at": 1798548717,
+      "run_id": null
+    },
+    {
+      "kind": "blocked",
+      "payload": {
+        "reason": "Which prices: flyer or website?",
+        "kind": "needs_input",
+        "recurrences": 1,
+        "source_status": "ready"
+      },
+      "created_at": 1798548717,
+      "run_id": 5
+    }
+  ],
+  "runs": [
+    {
+      "id": 4,
+      "profile": "xptest",
+      "step_key": null,
+      "status": "reclaimed",
+      "outcome": "reclaimed",
+      "summary": null,
+      "error": "manual_reclaim: worker lost",
+      "metadata": {
+        "prev_pid": null,
+        "host_local": false,
+        "termination_attempted": false,
+        "terminated": false,
+        "sigkill": false
+      },
+      "worker_pid": null,
+      "started_at": 1798548713,
+      "ended_at": 1798548714
+    },
+    {
+      "id": 5,
+      "profile": "xptest",
+      "step_key": null,
+      "status": "blocked",
+      "outcome": "blocked",
+      "summary": "Which prices: flyer or website?",
+      "error": null,
+      "metadata": null,
+      "worker_pid": null,
+      "started_at": 1798548715,
+      "ended_at": 1798548717
+    }
+  ]
+}

@@ -27,8 +27,9 @@ use std::io::BufRead;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
-/// A project as `hermes project show` prints it (one profile).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// A project as `hermes project show` prints it (one profile). Deserialize: the UI hands the
+/// snapshot's projects back for placing board tasks ([`place_tasks`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub profile: String,
@@ -541,6 +542,111 @@ pub fn place<'a>(row: &Row, projects: &[&'a Project]) -> Option<&'a Project> {
     best.map(|(p, _)| p)
 }
 
+/// The fields of one board task (`kanban list/show --json`, Hermes's names) that say where it
+/// works. Everything else in the task is not read.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TaskWhere {
+    pub id: String,
+    #[serde(default)]
+    pub assignee: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub workspace_kind: Option<String>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+}
+
+/// Which rule put a board task in its project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlacedBy {
+    /// Hermes's own `project_id` on the task (a board's bound project is stored there too:
+    /// Hermes copies it into `project_id` when the task is created).
+    ProjectId,
+    /// The task's `workspace_path`, by the same longest-folder rule as chats ([`place`]).
+    WorkingFolder,
+}
+
+/// Where one board task shows: a desktop folder, or No project (`folder` `None`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskProject {
+    pub task_id: String,
+    /// [`Folder::key`] of the desktop folder; `None` = No project.
+    pub folder: Option<String>,
+    /// The matched project (its profile and id); `None` = No project.
+    pub profile: Option<String>,
+    pub project_id: Option<String>,
+    pub placed_by: Option<PlacedBy>,
+    /// The working folder that placed it (for "placed by working folder <path>"), as Hermes
+    /// printed it; only with [`PlacedBy::WorkingFolder`].
+    pub path: Option<String>,
+}
+
+/// Which desktop folder each board task belongs to, with the projects the desktop already
+/// loaded (the [`Snapshot`]'s, handed back by the UI; nothing is read from Hermes here):
+/// 1. Hermes's `project_id`, matched by id;
+/// 2. otherwise the `workspace_path`, through [`place`] (the chats' longest-folder rule, so
+///    `site-old` never matches `site`);
+/// 3. never the title. Anything else, and every `scratch` workspace, is No project.
+///
+/// Project ids are unique per profile only, so the creator's projects are tried first (Hermes
+/// resolves `project_id` in the creator's store), then the assignee's, then everyone else's.
+pub fn place_tasks(projects: &[Project], tasks: &[TaskWhere]) -> Vec<TaskProject> {
+    fn field(v: &Option<String>) -> Option<&str> {
+        v.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+    tasks
+        .iter()
+        .map(|task| {
+            let rank = |p: &Project| {
+                if field(&task.created_by) == Some(p.profile.as_str()) {
+                    0
+                } else if field(&task.assignee) == Some(p.profile.as_str()) {
+                    1
+                } else {
+                    2
+                }
+            };
+            let mut ordered: Vec<&Project> = projects.iter().collect();
+            ordered.sort_by_key(|p| rank(p)); // stable: Hermes's order within each rank
+            let project_id = field(&task.project_id);
+            let path = match field(&task.workspace_kind) {
+                Some("scratch") => None,
+                _ => field(&task.workspace_path),
+            };
+            let row = Row {
+                id: task.id.clone(),
+                // Never `Some("")`: that is a chat's explicit "no project" in `place`.
+                project_id: project_id.map(str::to_string),
+                cwd: path.map(str::to_string),
+                ..Row::default()
+            };
+            let hit = place(&row, &ordered);
+            let placed_by = hit.map(|p| {
+                if Some(p.id.as_str()) == project_id {
+                    PlacedBy::ProjectId
+                } else {
+                    PlacedBy::WorkingFolder
+                }
+            });
+            TaskProject {
+                task_id: task.id.clone(),
+                folder: hit.map(folder_key),
+                profile: hit.map(|p| p.profile.clone()),
+                project_id: hit.map(|p| p.id.clone()),
+                path: (placed_by == Some(PlacedBy::WorkingFolder))
+                    .then(|| path.map(str::to_string))
+                    .flatten(),
+                placed_by,
+            }
+        })
+        .collect()
+}
+
 fn folder_key(p: &Project) -> String {
     match &p.primary {
         Some(primary) => path_key(primary),
@@ -682,6 +788,181 @@ mod tests {
             .unwrap()
             .folder
             .clone()
+    }
+
+    fn task(id: &str, kind: &str, path: Option<&str>, project_id: Option<&str>) -> TaskWhere {
+        TaskWhere {
+            id: id.into(),
+            assignee: Some("ann".into()),
+            created_by: Some("user".into()),
+            project_id: project_id.map(Into::into),
+            workspace_kind: Some(kind.into()),
+            workspace_path: path.map(Into::into),
+        }
+    }
+
+    fn placed(projects: &[Project], t: TaskWhere) -> TaskProject {
+        place_tasks(projects, &[t]).remove(0)
+    }
+
+    #[test]
+    fn board_task_by_project_id_first() {
+        let projects = [
+            project("ann", "p_1", "Site", &["/Users/someone/code/site"]),
+            project("ann", "p_2", "Bakery", &["/Users/someone/code/bakery"]),
+        ];
+        // The id wins over a working folder that lies in another project.
+        let p = placed(
+            &projects,
+            task(
+                "t_1",
+                "dir",
+                Some("/Users/someone/code/site/sub"),
+                Some("p_2"),
+            ),
+        );
+        assert_eq!(p.folder.as_deref(), Some("/Users/someone/code/bakery"));
+        assert_eq!(p.project_id.as_deref(), Some("p_2"));
+        assert_eq!(p.placed_by, Some(PlacedBy::ProjectId));
+        assert_eq!(p.path, None);
+        // A worktree task of a project-linked board: placed by the id, not by its path.
+        let p = placed(
+            &projects,
+            task(
+                "t_2",
+                "worktree",
+                Some("/elsewhere/.worktrees/t_2"),
+                Some("p_1"),
+            ),
+        );
+        assert_eq!(p.placed_by, Some(PlacedBy::ProjectId));
+        assert_eq!(p.folder.as_deref(), Some("/Users/someone/code/site"));
+    }
+
+    #[test]
+    fn board_task_by_working_folder_uses_the_chat_rule() {
+        let projects = [
+            project("ann", "p_1", "Site", &["/Users/someone/code/site"]),
+            project("ann", "p_2", "Site Old", &["/Users/someone/code/site-old"]),
+            project("ann", "p_3", "Docs", &["/Users/someone/code/site/docs"]),
+        ];
+        let p = placed(
+            &projects,
+            task("t_1", "dir", Some("/Users/someone/code/site-old/x"), None),
+        );
+        assert_eq!(p.folder.as_deref(), Some("/Users/someone/code/site-old"));
+        assert_eq!(p.placed_by, Some(PlacedBy::WorkingFolder));
+        assert_eq!(p.path.as_deref(), Some("/Users/someone/code/site-old/x"));
+        // site vs site-old: a sibling with a longer name is never an ancestor.
+        let p = placed(
+            &projects,
+            task("t_2", "dir", Some("/Users/someone/code/site-older"), None),
+        );
+        assert_eq!(p.folder, None);
+        assert_eq!(p.placed_by, None);
+        // Longest folder wins; a worktree under the repo is inside it.
+        let p = placed(
+            &projects,
+            task("t_3", "dir", Some("/Users/someone/code/site/docs/a/"), None),
+        );
+        assert_eq!(p.project_id.as_deref(), Some("p_3"));
+        let p = placed(
+            &projects,
+            task(
+                "t_4",
+                "worktree",
+                Some("/Users/someone/code/site/.worktrees/t_4"),
+                None,
+            ),
+        );
+        assert_eq!(p.project_id.as_deref(), Some("p_1"));
+        // An id the desktop does not know (archived, unread profile) falls back to the folder.
+        let p = placed(
+            &projects,
+            task(
+                "t_5",
+                "dir",
+                Some("/Users/someone/code/site"),
+                Some("p_gone"),
+            ),
+        );
+        assert_eq!(p.project_id.as_deref(), Some("p_1"));
+        assert_eq!(p.placed_by, Some(PlacedBy::WorkingFolder));
+    }
+
+    #[test]
+    fn board_task_with_scratch_or_nothing_is_no_project() {
+        let projects = [project("ann", "p_1", "Site", &["/Users/someone/code/site"])];
+        let none = |t: TaskWhere| {
+            let p = placed(&projects, t);
+            assert_eq!(
+                (p.folder, p.project_id, p.placed_by, p.path),
+                (None, None, None, None)
+            );
+        };
+        // A scratch path is Hermes's temp dir, even when it happens to lie in a project.
+        none(task(
+            "t_1",
+            "scratch",
+            Some("/Users/someone/code/site/tmp"),
+            None,
+        ));
+        none(task("t_2", "dir", None, None));
+        none(task("t_3", "dir", Some("  "), Some("")));
+        none(task("t_4", "dir", Some("/Users/someone/elsewhere"), None));
+        // Never the title: a task named like the project with no link or folder.
+        none(TaskWhere {
+            id: "t_5".into(),
+            ..TaskWhere::default()
+        });
+        assert!(
+            place_tasks(&[], &[task("t_6", "dir", Some("/a"), Some("p_1"))])[0]
+                .folder
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn board_task_project_id_is_looked_up_in_the_creator_first() {
+        // Ids are unique per profile only: the same id in two profiles.
+        let projects = [
+            project("bob", "p_1", "Bob's", &["/Users/someone/code/bob"]),
+            project("ann", "p_1", "Ann's", &["/Users/someone/code/ann"]),
+            project("cid", "p_1", "Cid's", &["/Users/someone/code/cid"]),
+        ];
+        let mut t = task("t_1", "dir", None, Some("p_1"));
+        t.created_by = Some("cid".into());
+        assert_eq!(placed(&projects, t.clone()).profile.as_deref(), Some("cid"));
+        t.created_by = Some("user".into());
+        assert_eq!(placed(&projects, t.clone()).profile.as_deref(), Some("ann"));
+        t.assignee = None;
+        assert_eq!(placed(&projects, t).profile.as_deref(), Some("bob"));
+    }
+
+    #[test]
+    fn board_tasks_deserialize_from_hermes_rows_and_projects_from_the_snapshot() {
+        let tasks: Vec<TaskWhere> = serde_json::from_str(
+            r#"[{"id":"t_1","title":"x","assignee":"ann","created_by":"user","project_id":null,
+                "workspace_kind":"dir","workspace_path":"/Users/someone/code/site","body":"y"}]"#,
+        )
+        .unwrap();
+        let projects: Vec<Project> = serde_json::from_str(
+            r#"[{"profile":"ann","id":"p_1","slug":"site","name":"Site",
+                "primary":"/Users/someone/code/site","folders":["/Users/someone/code/site"]}]"#,
+        )
+        .unwrap();
+        let out = serde_json::to_value(place_tasks(&projects, &tasks)).unwrap();
+        assert_eq!(
+            out,
+            serde_json::json!([{
+                "taskId": "t_1",
+                "folder": "/Users/someone/code/site",
+                "profile": "ann",
+                "projectId": "p_1",
+                "placedBy": "workingFolder",
+                "path": "/Users/someone/code/site",
+            }])
+        );
     }
 
     #[test]

@@ -69,15 +69,33 @@ pub fn kanban_runs(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
     })
 }
 
-/// A board task id as Hermes makes them (`t_` + hex); only letters, digits, `_` and `-`, never
-/// starting with `-`, so it can only ever be read as the task id.
+/// `hermes kanban show --json <task>`: one task with its comments, events and runs (the Board's
+/// detail pane, #91), passed on as Hermes's JSON. Read-only; run only for the selected task.
+pub fn kanban_show(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
+    if !valid_task_id(task_id) {
+        return Err(HermesError::Spawn {
+            command: "hermes kanban show".into(),
+            message: format!("not a task id Hermes uses: {task_id:?}"),
+        });
+    }
+    let out = spawn_hermes(hermes, &["kanban", "show", "--json", task_id], BOARD)?;
+    serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
+        command: format!("hermes kanban show --json {task_id}"),
+        message: format!("not JSON: {e}"),
+        output: out.stdout,
+    })
+}
+
+/// A board task id as Hermes makes them (`t_` + lowercase hex, `kanban_db.py`
+/// `"t_" + secrets.token_hex(4)`), so it can only ever be read as the task id.
 pub fn valid_task_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && !id.starts_with('-')
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    id.strip_prefix("t_").is_some_and(|hex| {
+        !hex.is_empty()
+            && hex.len() <= 62
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 /// `hermes -p <profile> project list` (active projects; the text, parsed in `projects`).
@@ -460,9 +478,94 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
 
     #[test]
     fn kanban_runs_errors_come_back_as_hermes_wrote_them() {
-        let h = fake_hermes(&tmp("runsfail"), "echo 'no such task: t_x' >&2; exit 1");
-        match kanban_runs(&h, "t_x") {
-            Err(HermesError::Exit { stderr, .. }) => assert_eq!(stderr, "no such task: t_x\n"),
+        let h = fake_hermes(&tmp("runsfail"), "echo 'no such task: t_0' >&2; exit 1");
+        match kanban_runs(&h, "t_0") {
+            Err(HermesError::Exit { stderr, .. }) => assert_eq!(stderr, "no such task: t_0\n"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn task_ids_are_t_and_lowercase_hex_only() {
+        for id in [
+            "t_0",
+            "t_8835da72",
+            "t_e5a68fe0",
+            &format!("t_{}", "a".repeat(62)),
+        ] {
+            assert!(valid_task_id(id), "{id:?}");
+        }
+        for id in [
+            "",
+            "t_",
+            "t",
+            "8835da72",
+            "T_8835da72",
+            "t_8835DA72",
+            "t_x",
+            "t_88-35",
+            "t_8835da72 ",
+            "-t_1",
+            "--json",
+            "t_1\n",
+            "t_1;id",
+            &format!("t_{}", "a".repeat(63)),
+        ] {
+            assert!(!valid_task_id(id), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn kanban_show_runs_exactly_show_json_with_the_id_as_one_arg() {
+        let h = fake_hermes(
+            &tmp("show"),
+            r#"printf '%s\n' "$@" --end-- >> "$0.argv"
+printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summary":null,"parents":[],"children":[],"comments":[],"events":[],"runs":[]}\n'"#,
+        );
+        let v = kanban_show(&h, "t_8835da72").unwrap();
+        assert_eq!(v["task"]["title"], "Draft the menu page");
+        assert_eq!(argv(&h), "kanban\nshow\n--json\nt_8835da72\n--end--\n");
+    }
+
+    #[test]
+    fn kanban_show_refuses_bad_ids_before_anything_runs() {
+        let h = fake("showbad");
+        for id in [
+            "", "-h", "--all", "t_x", "t 1", "t_1;id", "$(id)", "t_1\n", "../t_1",
+        ] {
+            match kanban_show(&h, id) {
+                Err(HermesError::Spawn { command, message }) => {
+                    assert_eq!(command, "hermes kanban show");
+                    assert!(
+                        message.starts_with("not a task id Hermes uses"),
+                        "{message}"
+                    );
+                }
+                other => panic!("{id:?}: {other:?}"),
+            }
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn kanban_show_errors_come_back_as_hermes_wrote_them() {
+        // Hermes 1.1.0: `no such task: <id>` on stderr, exit 1 (checked on the throwaway board).
+        let h = fake_hermes(&tmp("showfail"), "echo 'no such task: t_0' >&2; exit 1");
+        match kanban_show(&h, "t_0") {
+            Err(HermesError::Exit { stderr, code, .. }) => {
+                assert_eq!(stderr, "no such task: t_0\n");
+                assert_eq!(code, Some(1));
+            }
+            other => panic!("{other:?}"),
+        }
+        let h = fake_hermes(&tmp("shownotjson"), "echo 'Board not found'");
+        match kanban_show(&h, "t_0") {
+            Err(HermesError::Parse {
+                output, command, ..
+            }) => {
+                assert_eq!(output, "Board not found\n");
+                assert_eq!(command, "hermes kanban show --json t_0");
+            }
             other => panic!("{other:?}"),
         }
     }

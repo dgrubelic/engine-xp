@@ -107,6 +107,29 @@ async fn kanban_runs(
     .await
 }
 
+/// `hermes kanban show --json <task>` (the Board's selected task, #91): Hermes's JSON as is.
+#[tauri::command]
+async fn kanban_show(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    task_id: String,
+) -> Result<Value, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::kanban_show(&h, &task_id)
+    })
+    .await
+}
+
+/// Which desktop folder each board task belongs to (#91), from the projects the UI already
+/// holds (`projects` snapshot). No Hermes call.
+#[tauri::command]
+fn board_places(
+    projects: Vec<projects::Project>,
+    tasks: Vec<projects::TaskWhere>,
+) -> Vec<projects::TaskProject> {
+    projects::place_tasks(&projects, &tasks)
+}
+
 // ---- Board watch (#31): one `hermes kanban watch` per connection --------------------------
 
 /// The Tauri event every board watch event goes out on (`WatchPayload`).
@@ -693,6 +716,8 @@ fn main() {
             profile_list,
             kanban_list,
             kanban_runs,
+            kanban_show,
+            board_places,
             board_watch,
             projects,
             project_files,

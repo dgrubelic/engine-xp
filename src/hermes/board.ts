@@ -1,12 +1,14 @@
 /**
- * The Hermes board beyond `kanban list` (#31): one task's runs, and the live board watch.
- * Both go through the desktop app's one spawn function (`src-tauri/bridge`): `kanban runs
- * --json <task>` and one long-running `kanban watch` per connection. Hermes's JSON and lines
- * come back unchanged.
+ * The Hermes board beyond `kanban list`: one task's runs and the live board watch (#31), one
+ * task's detail and the project each task belongs to (#91). All Hermes calls go through the
+ * desktop app's one spawn function (`src-tauri/bridge`): `kanban runs --json <task>`, `kanban
+ * show --json <task>` and one long-running `kanban watch` per connection. Hermes's JSON and
+ * lines come back unchanged. READ-ONLY: no kanban write verb is ever called from here.
  */
 import { isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { call, type HermesFailure } from './bridge';
+import { call, HermesError, type HermesFailure } from './bridge';
+import type { Project, ProjectsSnapshot } from './projects';
 
 /** One attempt of a task, as `hermes kanban runs --json` prints it (fields we read). */
 export interface BoardRun {
@@ -57,4 +59,207 @@ export function onBoardWatch(handler: (payload: WatchPayload) => void): Promise<
 /** What the error dialog gets when the watch stops on its own. */
 export function watchEndedFailure(e: Extract<WatchEvent, { type: 'ended' }>): HermesFailure {
   return { kind: 'exit', command: e.command, code: e.code, stdout: '', stderr: e.stderr };
+}
+
+// ---- Task detail and project lookup (#91) ---------------------------------------------------
+
+/**
+ * One task, as both `hermes kanban list --json` (the shared 10 s read, `useBoard`) and `kanban
+ * show --json` print it: Hermes 1.1.0 `_task_to_dict`, 27 fields, kept as they come. The list
+ * has no comments, runs, events, block reason or parents/children: those come from
+ * `kanbanShow`, for the selected task only. Chats reads only a few of these (`BoardTask`).
+ */
+export interface KanbanTask {
+  id: string;
+  title: string;
+  body: string | null;
+  assignee: string | null;
+  /** archived, blocked, done, ready, review, running, scheduled, todo, triage. */
+  status: string;
+  priority: number;
+  tenant: string | null;
+  /** `scratch`, `worktree` or `dir`. */
+  workspace_kind: string;
+  workspace_path: string | null;
+  branch_name: string | null;
+  /** Hermes's project id (`p_<hex>`), in the creator's projects. */
+  project_id: string | null;
+  created_by: string | null;
+  /** Epoch seconds. */
+  created_at: number;
+  started_at: number | null;
+  completed_at: number | null;
+  result: string | null;
+  skills: string[];
+  max_runtime_seconds: number | null;
+  max_retries: number | null;
+  model_override: string | null;
+  provider_override: string | null;
+  /** The CREATOR's chat (where the card was made), NOT the worker's: a "created from" link
+   * at most. The worker's chat per run is in `runChats`. */
+  session_id: string | null;
+  workflow_template_id: string | null;
+  current_step_key: string | null;
+  completion_contract: string | null;
+  last_failure_error: string | null;
+  scheduled_until: number | null;
+}
+
+export interface TaskComment {
+  author: string;
+  body: string;
+  created_at: number;
+}
+
+export interface TaskEvent {
+  /** `created`, `claimed`, `owner_admitted`, `blocked`, `completed`, ... as Hermes writes it. */
+  kind: string;
+  payload: Record<string, unknown> | null;
+  created_at: number;
+  /** The attempt it belongs to; null = about the task as a whole. */
+  run_id: number | null;
+}
+
+/** One attempt in `show --json` (`_SHOW_RUN_FIELDS`). */
+export interface TaskRun extends BoardRun {
+  id: number;
+  step_key: string | null;
+  metadata: Record<string, unknown> | null;
+  worker_pid: number | null;
+}
+
+/** `hermes kanban show --json <task>`, unchanged. Lists are in Hermes's order (oldest first). */
+export interface TaskDetail {
+  task: KanbanTask;
+  /** Hermes's newest run summary, word for word. */
+  latest_summary: string | null;
+  parents: string[];
+  children: string[];
+  comments: TaskComment[];
+  events: TaskEvent[];
+  runs: TaskRun[];
+}
+
+/** A task id as Hermes makes them: `t_` + lowercase hex (the Rust side checks the same). */
+export function isTaskId(id: string): boolean {
+  return /^t_[0-9a-f]{1,62}$/.test(id);
+}
+
+/** `hermes kanban show --json <task>`. A bad id never reaches the desktop app: it fails here
+ * with the same text the Rust side gives (for the XP error dialog). Hermes's own errors (e.g.
+ * `no such task: <id>`) come back unchanged. Run it only for the selected task. */
+export async function kanbanShow(connectionId: string, taskId: string): Promise<TaskDetail> {
+  if (!isTaskId(taskId)) {
+    throw new HermesError({
+      kind: 'spawn',
+      command: 'hermes kanban show',
+      message: `not a task id Hermes uses: ${JSON.stringify(taskId)}`,
+    });
+  }
+  return taskDetail(await call<unknown>('kanban_show', { connectionId, taskId }), taskId);
+}
+
+/** Checks the shape of a `show --json` answer; anything else fails visibly, no repair. */
+export function taskDetail(json: unknown, taskId: string): TaskDetail {
+  const d = json as Partial<Record<keyof TaskDetail, unknown>> | null;
+  const ok =
+    typeof d === 'object' &&
+    d !== null &&
+    typeof d.task === 'object' &&
+    d.task !== null &&
+    typeof (d.task as { id?: unknown }).id === 'string' &&
+    (['parents', 'children', 'comments', 'events', 'runs'] as const).every((k) =>
+      Array.isArray(d[k]),
+    );
+  if (!ok) {
+    throw new HermesError({
+      kind: 'parse',
+      command: `hermes kanban show --json ${taskId}`,
+      message: 'not the task detail Hermes prints',
+      output: JSON.stringify(json).slice(0, 2000),
+    });
+  }
+  return json as TaskDetail;
+}
+
+/** Why the task is blocked: the newest `blocked` event's `payload.reason` and `payload.kind`
+ * (needs_input, capability, transient, dependency), word for word; null when it never was.
+ * Hermes keeps old events, so show it only while `task.status` is `blocked`. */
+export function blockReason(
+  detail: Pick<TaskDetail, 'events'>,
+): { reason: string | null; kind: string | null } | null {
+  const event = detail.events.findLast((e) => e.kind === 'blocked');
+  if (!event) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v : null);
+  return { reason: text(event.payload?.reason), kind: text(event.payload?.kind) };
+}
+
+/** One run's chat. `sessionId` null = no chat for this run (it died before its worker started,
+ * or never ran): shown greyed out, no fallback. */
+export interface RunChat {
+  runId: number;
+  profile: string | null;
+  sessionId: string | null;
+}
+
+/** Each run's chat, in Hermes's run order: `events[kind=owner_admitted].payload.session_id`
+ * with that `run_id` (the newest one if Hermes admitted the run twice). Open it in the run's
+ * profile. Never `task.session_id` (that is the creator's chat). */
+export function runChats(detail: Pick<TaskDetail, 'events' | 'runs'>): RunChat[] {
+  return detail.runs.map((run) => {
+    const admit = detail.events.findLast((e) => e.kind === 'owner_admitted' && e.run_id === run.id);
+    const id = admit?.payload?.session_id;
+    return {
+      runId: run.id,
+      profile: run.profile,
+      sessionId: typeof id === 'string' && id !== '' ? id : null,
+    };
+  });
+}
+
+/** Where one board task shows (the Rust `TaskProject`). */
+export interface TaskPlacement {
+  taskId: string;
+  /** `ProjectFolder.key` of the desktop folder; null = No project. */
+  folder: string | null;
+  /** The matched project (profile + id); null = No project. */
+  profile: string | null;
+  projectId: string | null;
+  /** Which rule placed it: Hermes's `project_id`, or the working folder; null = No project. */
+  placedBy: 'projectId' | 'workingFolder' | null;
+  /** The working folder that placed it ("placed by working folder <path>"); only with
+   * `workingFolder`. */
+  path: string | null;
+}
+
+/** The task fields the lookup reads; nothing else (no body) goes to the desktop app. */
+export type TaskWhere = Pick<
+  KanbanTask,
+  'id' | 'assignee' | 'created_by' | 'project_id' | 'workspace_kind' | 'workspace_path'
+>;
+
+/**
+ * Which desktop folder each task belongs to, with the projects the desktop already loaded
+ * (`ProjectsProvider`'s snapshot; nothing new is read from Hermes): 1) Hermes's `project_id`
+ * (a board's bound project is stored there too), 2) else `workspace_path` through the same
+ * longest-folder rule that places chats (in Rust, `projects::place`: one copy), 3) never the
+ * title. Anything else, and every scratch workspace, is No project. One answer per task, in
+ * order.
+ */
+export function placeTasks(
+  snapshot: Pick<ProjectsSnapshot, 'folders'>,
+  tasks: readonly TaskWhere[],
+): Promise<TaskPlacement[]> {
+  const projects: Project[] = snapshot.folders.flatMap((f) => f.projects);
+  return call<TaskPlacement[]>('board_places', {
+    projects,
+    tasks: tasks.map((t) => ({
+      id: t.id,
+      assignee: t.assignee,
+      created_by: t.created_by,
+      project_id: t.project_id,
+      workspace_kind: t.workspace_kind,
+      workspace_path: t.workspace_path,
+    })),
+  });
 }
