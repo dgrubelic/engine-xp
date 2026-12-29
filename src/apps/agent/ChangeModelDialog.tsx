@@ -11,6 +11,37 @@ import {
 /** What Tab can reach: enabled buttons, and of a radio group only the checked radio. */
 const FOCUSABLE = 'button:not([disabled]), input[type="radio"]:not([disabled])';
 
+/**
+ * Scrolls the list box just enough to show the radio's whole row (XP list boxes scroll to the
+ * nearest edge). The browser can't do it on focus: the radio itself is hidden, its circle is
+ * drawn by the label. Like XP, the box always starts on a whole row: scrolling down goes on to
+ * the top of the next row, which never passes the target row's own top.
+ */
+function revealRow(radio: HTMLElement) {
+  const row = radio.closest<HTMLElement>('.change-model__row');
+  const list = row?.closest<HTMLElement>('.change-model__list');
+  if (!row || !list) return;
+  const box = list.getBoundingClientRect();
+  const at = row.getBoundingClientRect();
+  const top = box.top + list.clientTop;
+  const bottom = top + list.clientHeight;
+  if (at.top < top) {
+    list.scrollTop -= top - at.top;
+  } else if (at.bottom > bottom) {
+    // Offsets from the top of the scrolled content.
+    const origin = top - list.scrollTop;
+    let next = list.scrollTop + Math.min(at.bottom - bottom, at.top - top);
+    for (const each of list.querySelectorAll<HTMLElement>('.change-model__row')) {
+      const start = each.getBoundingClientRect().top - origin;
+      if (start >= next - 0.5) {
+        next = start;
+        break;
+      }
+    }
+    list.scrollTop = next;
+  }
+}
+
 interface Props {
   connectionId: string;
   profile: string;
@@ -30,6 +61,7 @@ export function ChangeModelDialog({ connectionId, profile, onChanged, onClose }:
   const showError = useShowError();
   const ref = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [choices, setChoices] = useState<ModelChoices | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,11 +105,14 @@ export function ChangeModelDialog({ connectionId, profile, onChanged, onClose }:
     };
   }, []);
 
-  // Once the list is in, focus moves to the ticked model.
+  // Once the list is in, focus moves to the ticked model, scrolled into view.
   const loaded = choices !== null;
   useEffect(() => {
     if (!loaded) return;
-    ref.current?.querySelector<HTMLElement>('input[type="radio"]:checked')?.focus();
+    const checked = listRef.current?.querySelector<HTMLElement>('input[type="radio"]:checked');
+    if (!checked) return;
+    checked.focus({ preventScroll: true });
+    revealRow(checked);
   }, [loaded]);
 
   // Native listener: the dialog box itself is not an interactive element for jsx-a11y.
@@ -89,6 +124,9 @@ export function ChangeModelDialog({ connectionId, profile, onChanged, onClose }:
         e.preventDefault();
         e.stopPropagation();
         onClose();
+      } else if (e.key.startsWith('Arrow') && e.target instanceof HTMLInputElement) {
+        // At the list's edge an arrow moves no focus (no onFocus): show the focused row anyway.
+        if (e.target.type === 'radio') revealRow(e.target);
       } else if (e.key === 'Tab' && el) {
         // Modal: Tab and Shift+Tab wrap inside the dialog.
         const stops = [...el.querySelectorAll<HTMLInputElement>(FOCUSABLE)].filter(
@@ -177,30 +215,34 @@ export function ChangeModelDialog({ connectionId, profile, onChanged, onClose }:
           <p className="change-model__note" id={noteId}>
             New chats use the model you pick. Chats already open keep the model they started with.
           </p>
-          <fieldset className="change-model__list" disabled={busy}>
+          <fieldset className="change-model__group" disabled={busy}>
             <legend>Model for {profile}</legend>
-            {choices?.models.map((m) => {
-              const id = `${titleId}-${m.id}`;
-              return (
-                <div className="change-model__row" key={m.id}>
-                  <input
-                    type="radio"
-                    id={id}
-                    name={`${titleId}-model`}
-                    value={m.id}
-                    checked={picked === m.id}
-                    onChange={() => setPicked(m.id)}
-                  />
-                  <label htmlFor={id}>
-                    {m.name}
-                    {m.id === choices.current && <strong> (current)</strong>}
-                  </label>
-                </div>
-              );
-            })}
-            {choices && choices.models.length === 0 && (
-              <p className="change-model__empty">Hermes lists no models for this agent.</p>
-            )}
+            {/* XP group box around a framed list box: only the rows scroll, the legend stays. */}
+            <div className="change-model__list" ref={listRef}>
+              {choices?.models.map((m) => {
+                const id = `${titleId}-${m.id}`;
+                return (
+                  <div className="change-model__row" key={m.id}>
+                    <input
+                      type="radio"
+                      id={id}
+                      name={`${titleId}-model`}
+                      value={m.id}
+                      checked={picked === m.id}
+                      onChange={() => setPicked(m.id)}
+                      onFocus={(e) => revealRow(e.currentTarget)}
+                    />
+                    <label htmlFor={id}>
+                      {m.name}
+                      {m.id === choices.current && <strong> (current)</strong>}
+                    </label>
+                  </div>
+                );
+              })}
+              {choices && choices.models.length === 0 && (
+                <p className="change-model__empty">Hermes lists no models for this agent.</p>
+              )}
+            </div>
           </fieldset>
           <p className="change-model__note" id={providersId}>
             Only providers Hermes is signed in to are listed. For another provider, run{' '}

@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ProjectsSnapshot } from '../../hermes/projects';
 import { ProjectsProvider } from '../../hermes/ProjectsProvider';
@@ -140,7 +140,8 @@ describe('Change model', () => {
       notes[1]!.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
     expect(within(dialog).getAllByRole('radio')).toHaveLength(3);
-    expect(document.activeElement).toBe(current);
+    // Focus lands on the ticked model once the list is in (an effect after that render).
+    await waitFor(() => expect(document.activeElement).toBe(current));
     expect(calls.find((c) => c.cmd === 'acp_model_choices')?.args).toEqual({
       connectionId: 'this-mac',
       profile: 'coder',
@@ -206,6 +207,141 @@ describe('Change model', () => {
       true,
     );
     expect(within(dialog).getByRole('button', { name: 'OK' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('the rows sit in their own list box inside the group box; the legend is outside it', async () => {
+    fakeBridge({});
+    const { dialog } = openDialog();
+    await within(dialog).findAllByRole('radio');
+    const group = within(dialog).getByRole('group', { name: 'Model for coder' });
+    const legend = group.querySelector(':scope > legend');
+    const list = group.querySelector(':scope > .change-model__list');
+    expect(legend?.textContent).toBe('Model for coder');
+    expect(list).not.toBeNull();
+    expect(list!.contains(legend)).toBe(false);
+    for (const radio of within(dialog).getAllByRole('radio'))
+      expect(list!.contains(radio)).toBe(true);
+  });
+
+  it('opens with the current model focused and scrolled into view; focus moves keep it in view', async () => {
+    // 24 models, current the 14th: rows 18 px, list box shows 8 (144 px inside the frame).
+    const ROW = 18;
+    const SHOWN = 144;
+    const models = Array.from({ length: 24 }, (_, i) => ({
+      modelId: `p${i}:model-${i}`,
+      name: `Provider ${i} · model-${i}`,
+      description: `Provider: Provider ${i}`,
+    }));
+    fakeBridge({ models: { availableModels: models, currentModelId: 'p13:model-13' } });
+    // Geometry from here on (jsdom has no layout); the list is still loading.
+    const { dialog } = openDialog();
+    const rect = (top: number, height: number) =>
+      ({ top, bottom: top + height, left: 0, right: 400, width: 400, height }) as DOMRect;
+    const rects = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const list = this.closest<HTMLElement>('.change-model__list');
+        if (this.classList.contains('change-model__list')) return rect(100, SHOWN + 2);
+        if (list && this.classList.contains('change-model__row')) {
+          const at = [...list.children].indexOf(this);
+          return rect(101 + at * ROW - list.scrollTop, ROW);
+        }
+        return rect(0, 0);
+      });
+    const heights = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('change-model__list') ? SHOWN : 0;
+      });
+    const tops = vi.spyOn(HTMLElement.prototype, 'clientTop', 'get').mockReturnValue(1);
+    try {
+      const current = await within(dialog).findByRole<HTMLInputElement>('radio', {
+        name: /· model-13\b/,
+      });
+      expect(current.labels?.[0]?.textContent).toBe('Provider 13 · model-13 (current)');
+      const list = dialog.querySelector<HTMLElement>('.change-model__list')!;
+      expect(current.checked).toBe(true);
+      await waitFor(() => expect(document.activeElement).toBe(current));
+      // Nearest edge: row 13 ends at the bottom of the box, rows 6-13 whole.
+      expect(list.scrollTop).toBe(14 * ROW - SHOWN);
+
+      // A row above the box (arrow keys move focus with the tick) scrolls it back in at the top.
+      const first = within(dialog).getByRole('radio', { name: 'Provider 0 · model-0' });
+      fireEvent.focus(first);
+      expect(list.scrollTop).toBe(0);
+      // One already in view leaves the scroll alone.
+      fireEvent.focus(within(dialog).getByRole('radio', { name: 'Provider 5 · model-5' }));
+      expect(list.scrollTop).toBe(0);
+      // The last one: whole, at the bottom.
+      fireEvent.focus(within(dialog).getByRole('radio', { name: 'Provider 23 · model-23' }));
+      expect(list.scrollTop).toBe(24 * ROW - SHOWN);
+    } finally {
+      rects.mockRestore();
+      heights.mockRestore();
+      tops.mockRestore();
+    }
+  });
+
+  it('wrapped rows: scrolling down still starts the box on a whole row; an arrow at the edge shows the focused row', async () => {
+    // Narrow window: every 3rd row wraps to 2 lines (34 px), the rest are 18 px. 144 px shown.
+    const SHOWN = 144;
+    const height = (i: number) => (i % 3 === 2 ? 34 : 18);
+    const starts = Array.from({ length: 13 }, (_, i) =>
+      Array.from({ length: i }, (_, j) => height(j)).reduce((a, b) => a + b, 0),
+    );
+    const models = Array.from({ length: 12 }, (_, i) => ({
+      modelId: `p${i}:model-${i}`,
+      name: `Provider ${i} · model-${i}`,
+      description: `Provider: Provider ${i}`,
+    }));
+    fakeBridge({ models: { availableModels: models, currentModelId: 'p0:model-0' } });
+    const { dialog } = openDialog();
+    const rect = (top: number, h: number) =>
+      ({ top, bottom: top + h, left: 0, right: 400, width: 400, height: h }) as DOMRect;
+    const rects = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const list = this.closest<HTMLElement>('.change-model__list');
+        if (this.classList.contains('change-model__list')) return rect(100, SHOWN + 2);
+        if (list && this.classList.contains('change-model__row')) {
+          const at = [...list.children].indexOf(this);
+          return rect(101 + starts[at]! - list.scrollTop, height(at));
+        }
+        return rect(0, 0);
+      });
+    const heights = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('change-model__list') ? SHOWN : 0;
+      });
+    const tops = vi.spyOn(HTMLElement.prototype, 'clientTop', 'get').mockReturnValue(1);
+    try {
+      const first = await within(dialog).findByRole('radio', { name: /· model-0\b/ });
+      await waitFor(() => expect(document.activeElement).toBe(first));
+      const list = dialog.querySelector<HTMLElement>('.change-model__list')!;
+      const radio = (i: number) =>
+        within(dialog).getByRole('radio', { name: `Provider ${i} · model-${i}` });
+      // Rows start at 0 18 36 70 88 106 140 158 176 210 228 246 (end 280).
+      // Row 8 (176-210): bottom-aligned would be scrollTop 66, inside row 2 (36-70).
+      // XP rounds up to row 3's top (70): rows 3-8 whole, row 8 still fully in view.
+      fireEvent.focus(radio(8));
+      expect(list.scrollTop).toBe(70);
+      expect(starts[9]! - list.scrollTop).toBeLessThanOrEqual(SHOWN);
+      // The last row (246-280): bottom-aligned 136 is inside row 5 (106-140), so 140.
+      fireEvent.focus(radio(11));
+      expect(list.scrollTop).toBe(140);
+      expect(starts[12]! - list.scrollTop).toBeLessThanOrEqual(SHOWN);
+
+      // Wheel the focused last row out of view; ↓ at the end moves no focus but shows it again.
+      list.scrollTop = 0;
+      radio(11).focus({ preventScroll: true });
+      fireEvent.keyDown(radio(11), { key: 'ArrowDown' });
+      expect(list.scrollTop).toBe(140);
+    } finally {
+      rects.mockRestore();
+      heights.mockRestore();
+      tops.mockRestore();
+    }
   });
 
   it('no models: says so, OK stays off; a failed list shows Hermes’s error', async () => {

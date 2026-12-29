@@ -751,9 +751,10 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   color: #fff;
 }
 
-/* Change model (#62): window-owned modal like Add agent, a scrolling list of radios. */
+/* Change model (#62): window-owned modal like Add agent, a group box around a list box of
+   radios. 520 wide (#141) so Hermes's long names and "(current)" fit on one line. */
 .change-model {
-  width: min(360px, calc(100% - 16px));
+  width: min(520px, calc(100% - 16px));
   max-height: calc(100% - 16px);
   display: flex;
   flex-direction: column;
@@ -767,22 +768,51 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   overflow: auto;
 }
 
-.change-model__list {
+/* XP group box: the dialog face shows through (XP.css paints fieldsets white). */
+.change-model__group {
   margin: 0;
-  max-height: 180px;
-  overflow: auto;
+  background: transparent;
+  min-width: 0;
+}
+
+/* XP list box inside the group box: sunken 1 px frame, white, only the rows scroll. Height =
+   8 whole rows of 18 px + the frame, so no row is cut in half at the bottom. */
+.change-model__list {
+  --change-model-row: 18px;
+  height: calc(8 * var(--change-model-row) + 2px);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .change-model__row {
-  display: flex;
-  align-items: flex-start;
-  padding: 2px 0;
+  /* Holds the hidden radio (XP.css puts it at position: fixed, out of the scroll box). */
+  position: relative;
+  min-height: var(--change-model-row);
+  box-sizing: border-box;
+  padding: 1px 4px;
 }
 
-/* XP.css makes every label inline-flex; here name and "(current)" wrap as text, one line per
-   model when it fits. The radio circle is the label's absolutely placed ::before. */
+.change-model__row input[type='radio'] {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 13px;
+  height: 13px;
+}
+
+/* XP.css makes every label inline-flex; here name and "(current)" run as text. A name that
+   still wraps hangs: the circle (the label's ::before, 19 px to the left) stays on the first
+   line and the rest lines up under the text. fit-content: the dotted focus rectangle hugs the
+   text as in XP instead of spanning the row; a wrapped name still stops at the row's edge
+   (fit-content caps at the room left after the 19 px margin; max-width: 100% would not). */
 .change-model__row label {
   display: block;
+  width: fit-content;
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 
