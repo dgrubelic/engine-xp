@@ -27,6 +27,9 @@
     "active": true,
     "targets": ["app"],
     "icon": ["icons/icon.png"],
-    "category": "DeveloperTool"
+    "category": "DeveloperTool",
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }

@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:mac": "bash scripts/build-mac.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

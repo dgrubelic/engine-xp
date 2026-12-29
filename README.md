@@ -4,12 +4,62 @@ A Windows XP style desktop app for macOS that is a shell for the [Hermes Agent](
 
 Right now it has the desktop shell (boot, welcome, desktop, taskbar, Start menu), the window manager with two apps (About and Notepad) and the Hermes bridge (no Hermes UI yet).
 
-## Prerequisites
+## Build the app (macOS)
 
-- Node.js 24 (see `.nvmrc`) and npm 11.
-- For the desktop app: Rust (stable, via [rustup](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`). A one-command Mac build comes later (#16).
+You build Engine XP yourself, on your own Mac, with one command. There is no download.
 
-## Run locally
+**You need**
+
+- [Hermes Agent](https://hermes-agent.nousresearch.com) already installed on this Mac. Engine XP is only a window onto it.
+- Xcode Command Line Tools: `xcode-select --install` (the full Xcode works too, but is not needed).
+- Rust 1.97 or newer, installed with [rustup](https://rustup.rs). Already have it? `rustup update stable`.
+- Node.js 24 or newer with npm, from [nodejs.org](https://nodejs.org) (or `nvm install`, which reads `.nvmrc`).
+
+No Apple account, no signing certificate, nothing to pay.
+
+**Build it**
+
+```sh
+git clone https://github.com/hamonlabs/engine-xp.git
+cd engine-xp
+npm run build:mac        # same as: bash scripts/build-mac.sh
+```
+
+The script checks the list above first and stops with what is missing and how to get it. Then it installs the npm packages and builds the app. The first build takes several minutes (it compiles all the Rust parts); later ones are faster. At the end it prints where the app is: `src-tauri/target/release/bundle/macos/Engine XP.app`.
+
+**Install and open it**
+
+Drag `Engine XP.app` into your Applications folder and open it like any other app.
+
+The app is not signed with an Apple certificate (that needs a paid Apple account). Built on your own Mac, macOS opens it without asking. If you copied it from somewhere else (a download, AirDrop, another Mac) and macOS says it can't be opened, remove the "downloaded" mark once and open it again:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Engine XP.app"
+```
+
+(Or: try to open it, then System Settings > Privacy & Security > "Open Anyway".)
+
+**Update it**: `git pull`, then `npm run build:mac` again and replace the app in Applications.
+
+## Remove it completely
+
+Quit Engine XP, then:
+
+```sh
+rm -rf "/Applications/Engine XP.app"
+rm -rf ~/Library/Application\ Support/com.hamonlabs.enginexp   # the app's settings (connections.json)
+rm -rf ~/Library/Caches/com.hamonlabs.enginexp ~/Library/WebKit/com.hamonlabs.enginexp
+rm -f ~/Library/Preferences/com.hamonlabs.enginexp.plist
+rm -rf ~/Library/Saved\ Application\ State/com.hamonlabs.enginexp.savedState
+```
+
+Some of these folders may not exist; that is fine. Finally delete the `engine-xp` folder you cloned (the build output inside it is a few GB).
+
+This leaves Hermes as it is: your agents, chats, settings and keys belong to Hermes, not to Engine XP, and stay where they are.
+
+## Develop
+
+Same prerequisites as above.
 
 ```sh
 npm ci
@@ -22,6 +72,7 @@ npm run tauri dev    # the desktop app in its own window, with Hermes
 ## Scripts
 
 - `npm run dev`: dev server with hot reload
+- `npm run build:mac`: check the prerequisites and build the release app (`scripts/build-mac.sh`)
 - `npm run tauri dev` / `npm run tauri build`: the desktop app (Tauri CLI)
 - `npm run build`: type-check, then build the web UI into `dist/` (the desktop app loads it)
 - `npm run preview`: serve the built `dist/` locally
