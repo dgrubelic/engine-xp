@@ -41,8 +41,11 @@ export const LINE_ICONS = [
   'about',
   'notepad',
   'error',
-  // Confirm Chat Delete (#131); own-folder slot warning.png (no mapped XP file).
+  // Confirm Chat Delete (#131) and Pause all (#139); own-folder slot warning.png.
   'warning',
+  // Wallpaper rows in Display Properties > Desktop > Background (#139): our own picture
+  // file (a page with a photo); own-folder slot picture.png.
+  'picture',
   'assistant',
   // Board (#92): our own line clipboard; own-folder slot board.png (no XP file exists).
   'board',

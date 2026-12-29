@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { iconUrl } from '../../icons';
 
 /**
  * What `hermes pause` does, in Hermes's words: the description of `hermes pause --help`
@@ -75,15 +76,27 @@ export function PauseAllDialog({ onConfirm, onClose }: Props) {
           </div>
         </div>
         <div className="window-body pause-all__body">
-          <div id={textId}>
-            <p>
-              <strong>New work stops. Work already running finishes.</strong>
-            </p>
-            <p className="pause-all__source">{PAUSE_HELP}</p>
+          {/* XP's warning message box: a 32 px icon column, the text 12 px to its right (#139). */}
+          <div className="pause-all__message">
+            <img
+              className="pause-all__icon"
+              src={iconUrl('warning', 32)}
+              alt=""
+              width={32}
+              height={32}
+            />
+            <div className="pause-all__text">
+              <div id={textId}>
+                <p>
+                  <strong>New work stops. Work already running finishes.</strong>
+                </p>
+                <p className="pause-all__source">{PAUSE_HELP}</p>
+              </div>
+              <p className="pause-all__source">
+                Hermes runs <code>hermes pause</code>. Text from <code>hermes pause --help</code>.
+              </p>
+            </div>
           </div>
-          <p className="pause-all__source">
-            Hermes runs <code>hermes pause</code>. Text from <code>hermes pause --help</code>.
-          </p>
           <div className="pause-all__buttons">
             <button type="button" onClick={onConfirm}>
               Pause all

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AcpPayload } from '../../hermes/acp';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { ProjectsProvider } from '../../hermes/ProjectsProvider';
+import { iconUrl } from '../../icons';
 import { openChatWindow } from '../chat/openChatWindow';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
@@ -299,6 +300,10 @@ describe('Pause all (#26)', () => {
 
     fireEvent.click(pauseButton());
     const confirm = screen.getByRole('alertdialog', { name: 'Pause all of Hermes?' });
+    // XP's warning message box (#139): the 32 px warning icon before the text.
+    const icon = confirm.querySelector('.pause-all__message > img');
+    expect(icon?.getAttribute('src')).toBe(iconUrl('warning', 32));
+    expect(icon?.getAttribute('alt')).toBe('');
     // Plain words first, in bold; Hermes's help text below, quieter.
     const lead = within(confirm).getByText('New work stops. Work already running finishes.');
     expect(lead.tagName).toBe('STRONG');

@@ -277,7 +277,7 @@ export function DisplayProperties({
                 }}
               >
                 {entry.source.kind !== 'none' && (
-                  <img src={iconUrl('file', 16)} alt="" width={16} height={16} />
+                  <img src={iconUrl('picture', 16)} alt="" width={16} height={16} />
                 )}
                 <span>{entry.label}</span>
               </li>

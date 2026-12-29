@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Engine XP icon (#139), drawn for Engine XP in the XP style (no Microsoft artwork): a picture file, our file page with a photo on it. -->
+  <defs>
+    <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eaf4"/></linearGradient>
+    <linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f86ea"/><stop offset="1" stop-color="#c2e1ff"/></linearGradient>
+    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fdc5e"/><stop offset="1" stop-color="#2f8a1c"/></linearGradient>
+    <linearGradient id="hb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc447"/><stop offset="1" stop-color="#25741a"/></linearGradient>
+    <radialGradient id="sn" cx=".4" cy=".4" r=".6"><stop offset="0" stop-color="#fffbe0"/><stop offset="1" stop-color="#ffc927"/></radialGradient>
+  </defs>
+  <path d="M6.5 2.5H19.5L26.5 9.5V29.5H6.5Z" fill="url(#pg)" stroke="#7d8fa8" stroke-linejoin="round"/>
+  <path d="M19.5 2.5V9.5H26.5" fill="#dbe4f0" stroke="#7d8fa8" stroke-linejoin="round"/>
+  <path d="M7.5 3.5V28.5" stroke="#fff"/>
+  <rect x="9.5" y="12.5" width="14" height="13" fill="url(#sk)" stroke="#4a6a96"/>
+  <path d="M10 13H23" stroke="#fff" stroke-opacity=".4"/>
+  <circle cx="19.5" cy="16.5" r="2" fill="url(#sn)"/>
+  <path d="M11.5 16.5Q12.5 15.5 13.5 16.2Q14.5 15.5 15.3 16.6Z" fill="#fff" fill-opacity=".9"/>
+  <path d="M10 21.5Q13 18.5 16.5 20T23 19.5V25H10Z" fill="url(#hl)"/>
+  <path d="M10 23.5Q14 21.5 18 23T23 22.5V25H10Z" fill="url(#hb)"/>
+</svg>

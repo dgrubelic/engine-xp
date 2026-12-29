@@ -690,6 +690,27 @@ ul.tree-view,
   margin: 0 0 6px;
 }
 
+/* XP's warning message box (#139): the icon 11 px in from the frame (8 px body margin + 3),
+   a 32 px column, then the text 12 px to its right. */
+.pause-all__message {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  column-gap: 12px;
+  align-items: start;
+  padding-left: 3px;
+}
+
+.pause-all__icon {
+  width: 32px;
+  height: 32px;
+}
+
+.pause-all__text {
+  min-width: 0;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
 .pause-all__source {
   color: #555;
 }

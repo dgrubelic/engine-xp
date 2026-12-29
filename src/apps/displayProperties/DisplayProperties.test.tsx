@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { ownWallpapers } from '../../hermes/ownFolder';
+import { iconUrl } from '../../icons';
 import type { OwnIcons } from '../../icons/ownIcons';
 import { bmpHeader, pngHeader } from '../../shell/testPictures';
 import { createWallpaper, type Wallpaper } from '../../shell/wallpaper';
@@ -119,6 +120,13 @@ describe('Display Properties (#69)', () => {
         .getAllByRole('option')
         .map((o) => o.textContent),
     ).toEqual(['(None)', 'Azul', 'Bliss', 'Engine XP']);
+    // XP's Background list (#139): every picture has the picture icon, "(None)" has none.
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((o) => o.querySelector('img')?.getAttribute('src') ?? null),
+    ).toEqual([null, iconUrl('picture', 16), iconUrl('picture', 16), iconUrl('picture', 16)]);
+    expect(iconUrl('picture', 16)).not.toBe(iconUrl('file', 16));
     expect(selected(list)).toBe('Bliss');
     expect(document.activeElement).toBe(list);
     const apply = within(win).getByRole('button', { name: 'Apply' });

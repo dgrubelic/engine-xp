@@ -142,6 +142,7 @@ The slot names are stable. New slots may be added; existing names are never rena
 - `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
 - `error`: error dialogs and error rows
 - `warning`: warning dialogs, 32 px (Confirm Chat Delete, Pause all)
+- `picture`: a wallpaper in Display Properties' Background list
 - `assistant`: Wingy, the assistant: its window (title bar, taskbar, All Programs)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
 - `patience`: Wingy's Patience, the card game (desktop icon, Start menu, title bar, taskbar, its About box)
@@ -168,7 +169,7 @@ The slot names are stable. New slots may be added; existing names are never rena
 
 Two free downloads already have the right pictures. Engine XP knows where each slot's file is in them, so you can choose them as they come, without renaming anything. **Those files are Microsoft's property** (the pack's artist credits only their own redrawing work). **They are not part of this project and don't ship with it**; Engine XP only reads them from the folder you chose.
 
-- **Windows XP High Resolution Icon Pack**, the recommended one for icons: [github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack](https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack/releases), release **02** (`Windows.XP.High.Resolution.Icon.Pack.2.zip`). Unzip it and choose the `Windows XP High Resolution Icon Pack` folder (or its `Windows XP Icons` folder). It fills 22 slots. The rest keep Engine XP's own icons: the agent states, chat, new chat, the assistant, the warning, Wingy's Patience, Start and your picture have no fitting file there, and no Windows logo is used. Chats uses the pack's MSN Messenger icon.
+- **Windows XP High Resolution Icon Pack**, the recommended one for icons: [github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack](https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack/releases), release **02** (`Windows.XP.High.Resolution.Icon.Pack.2.zip`). Unzip it and choose the `Windows XP High Resolution Icon Pack` folder (or its `Windows XP Icons` folder). It fills 24 slots. The rest keep Engine XP's own icons: the agent states, chat, new chat, the assistant, Wingy's Patience, Start and your picture have no fitting file there, and no Windows logo is used. Chats uses the pack's MSN Messenger icon.
 - **windows-ui-assets**, for XP's wallpapers, and icons as a second choice: steps below. When you choose both, the icon pack wins for each slot it fills.
 
 ### XP's own icons and wallpapers from your Mac
