@@ -397,9 +397,9 @@ describe("Wingy's Patience window", () => {
   it('sets the card size on the table as CSS variables', () => {
     const win = openGame();
     const table = win.querySelector<HTMLElement>('.patience__table')!;
-    expect(table.style.getPropertyValue('--card-w')).toBe('65px');
-    expect(table.style.getPropertyValue('--card-h')).toBe('91px');
-    // 65 px at the default size (the longest column must fit the height): still the full faces.
+    expect(table.style.getPropertyValue('--card-w')).toBe('68px');
+    expect(table.style.getPropertyValue('--card-h')).toBe('95px');
+    // 68 px at the default size (the longest column must fit the height): still the full faces.
     const faces = [...table.querySelectorAll('.patience__face')];
     expect(faces.length).toBeGreaterThan(0);
     expect(faces.every((f) => f.getAttribute('data-variant') === 'full')).toBe(true);

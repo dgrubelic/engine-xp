@@ -1,5 +1,16 @@
 import type { CardBack } from './cardArt';
-import { deal, draw, isWon, turnUp, undo, type DrawCount, type Game } from './klondike';
+import {
+  deal,
+  draw,
+  isWon,
+  move,
+  turnUp,
+  undo,
+  type DrawCount,
+  type From,
+  type Game,
+  type To,
+} from './klondike';
 
 /**
  * The window's state around the pure game (#155): the deal, the player's two settings (draw
@@ -55,6 +66,7 @@ export type PatienceAction =
   | { type: 'setBack'; back: CardBack }
   | { type: 'draw' }
   | { type: 'turnUp'; column: number }
+  | { type: 'move'; from: From; to: To }
   | { type: 'tick' };
 
 export function initialState(settings: Settings, seed?: number): PatienceState {
@@ -86,6 +98,8 @@ export function patienceReducer(state: PatienceState, action: PatienceAction): P
       return played(state, draw(state.game));
     case 'turnUp':
       return played(state, turnUp(state.game, action.column));
+    case 'move':
+      return played(state, move(state.game, action.from, action.to));
     case 'tick':
       return clockRuns(state) ? { ...state, seconds: state.seconds + 1 } : state;
   }

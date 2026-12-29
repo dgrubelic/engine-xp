@@ -91,6 +91,8 @@ describe('the longest column', () => {
     { window: '470x470', width: 464, height: 389 },
     { window: '660x540', width: 654, height: 459 },
     { window: '1280x770', width: 1274, height: 689 },
+    // A wide window at the smallest height (#156: 13 face-up cards must fit there too).
+    { window: '1280x470', width: 1274, height: 389 },
   ];
 
   it.each(tables)('fits the table without a scrollbar at $window', ({ width, height }) => {
@@ -100,7 +102,9 @@ describe('the longest column', () => {
     // Every face-up card still shows its corner index.
     expect(steps.up).toBeGreaterThanOrEqual(indexBand(l.cardWidth) - 1e-9);
     const bottom = l.tableauTop + columnHeight(faceDown, faceUp, l.cardWidth, l.tableauRoom);
-    expect(bottom).toBeLessThanOrEqual(height - l.gap + 1e-6);
+    expect(bottom).toBeLessThanOrEqual(l.tableauTop + l.tableauRoom + 1e-6);
+    // At least the smallest gap stays below it.
+    expect(l.tableauTop + l.tableauRoom).toBeLessThanOrEqual(height - MIN_GAP + 1e-6);
     // And the card is as big as that allows: one pixel wider would run past the table.
     if (l.cardWidth < cardWidthFor(width)) {
       expect(tableLayout(width, 10_000).cardWidth).toBeGreaterThan(l.cardWidth);
@@ -113,8 +117,8 @@ describe('the longest column', () => {
     expect(faceVariant(l.cardWidth)).toBe('full');
   });
 
-  it('is six face-down cards and a King-to-2 run', () => {
-    expect(WORST_COLUMN).toEqual({ faceDown: 6, faceUp: 12 });
+  it('is six face-down cards and a King-to-Ace run', () => {
+    expect(WORST_COLUMN).toEqual({ faceDown: 6, faceUp: 13 });
   });
 });
 

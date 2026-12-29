@@ -80,6 +80,18 @@ button.patience__pile > * {
   left: 0;
 }
 
+/* A card that can be dragged (#156): no touch scrolling under it. While it follows the mouse
+   (`useCardDrag` sets the transform), it rides above every pile; piles make no stacking
+   context, so the z-index reaches the whole table. */
+.patience__card[data-from] {
+  touch-action: none;
+}
+
+.patience__card--lifted {
+  z-index: 10;
+  will-change: transform;
+}
+
 /* The two card buttons (stock, a face-down column top): no XP button look, only the card. */
 button.xp-plain.patience__pile,
 button.xp-plain.patience__card {

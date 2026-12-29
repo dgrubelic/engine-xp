@@ -16,6 +16,7 @@ import { cardName } from './cardFace';
 import { CardFace, SuitSprite } from './CardView';
 import { isWon, type Game } from './klondike';
 import { columnSteps, tableLayout, type TableLayout } from './layout';
+import { useCardDrag } from './useCardDrag';
 import { AboutPatienceDialog, CardBackDialog, HowToPlayDialog, WinDialog } from './PatienceDialog';
 import {
   accelerator,
@@ -42,8 +43,8 @@ function init(): PatienceState {
 /**
  * Wingy's Patience (#155, epic #115): Klondike on our own felt table and cards, in the form of
  * an XP-era card game window: Game and Help menus, the table, Score and Time in the status
- * bar. Clicking the stock draws, clicking a face-down column top turns it up; moving cards
- * comes with drag and drop (#156).
+ * bar. Clicking the stock draws, clicking a face-down column top turns it up; cards move by
+ * drag and drop and go home on a double-click (#156, `useCardDrag`).
  */
 export function Patience({ windowId }: AppProps) {
   const { state: wm, dispatch: wmDispatch } = useWindowManager();
@@ -57,6 +58,7 @@ export function Patience({ windowId }: AppProps) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const inFront = isInFront(windowId, wm);
   const counting = inFront && dialog === null && clockRuns(state);
+  useCardDrag(tableRef, state.game, act);
   const working = useAgentsWorking();
 
   // The settings stick (draw count and card back only).
@@ -250,6 +252,7 @@ function TableCards({ state, layout, act }: CardsProps) {
             style={pos(i * w * 0.2, 0)}
             role="img"
             aria-label={cardName(card)}
+            data-from={i === shown.length - 1 ? 'waste' : undefined}
           >
             <CardFace card={card} width={w} />
           </div>
@@ -265,9 +268,15 @@ function TableCards({ state, layout, act }: CardsProps) {
             style={pos(x(3 + f), top)}
             role="group"
             aria-label={`Foundation ${f + 1}${topCard ? `, ${cardName(topCard)}` : ', empty'}`}
+            data-drop={`foundation:${f}`}
           >
             {topCard ? (
-              <div className="patience__card" role="img" aria-label={cardName(topCard)}>
+              <div
+                className="patience__card"
+                role="img"
+                aria-label={cardName(topCard)}
+                data-from={`foundation:${f}`}
+              >
                 <CardFace card={topCard} width={w} />
               </div>
             ) : (
@@ -295,6 +304,7 @@ function TableCards({ state, layout, act }: CardsProps) {
             style={pos(x(c), tableauTop)}
             role="group"
             aria-label={`Column ${c + 1}`}
+            data-drop={`tableau:${c}`}
           >
             {column.length === 0 && <span className="patience__empty" aria-hidden="true" />}
             {column.map((card, i) => {
@@ -321,6 +331,7 @@ function TableCards({ state, layout, act }: CardsProps) {
                   style={pos(0, placed[i]!)}
                   role="img"
                   aria-label={card.faceUp ? cardName(card) : 'Face-down card'}
+                  data-from={card.faceUp ? `tableau:${c}:${i}` : undefined}
                 >
                   {card.faceUp ? <CardFace card={card} width={w} /> : <Back back={back} />}
                 </div>

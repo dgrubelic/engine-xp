@@ -7,7 +7,8 @@
  *
  * - Card width = (table width - 8 gaps) / 7, whole pixels, 48 to 112 px; height = round(w x 1.4).
  *   It shrinks further when the table is short, so the longest column (`WORST_COLUMN`) always
- *   fits without a scrollbar (#155 review).
+ *   fits without a scrollbar (#155 review); before a card shrinks, the vertical spacing gives
+ *   way first (down to `MIN_GAP`, #156).
  * - The gap is at least `MIN_GAP` and at most `MAX_GAP`; width left over after that becomes two
  *   even side margins.
  * - Column steps (face-down 10 %, face-up 30 % of the card height) shrink to fit the height, but
@@ -53,9 +54,10 @@ export function cardWidthFor(tableWidth: number): number {
 
 /**
  * The longest column the table must always hold without a scrollbar (#155 review): the six
- * face-down cards of column 7 with a King-to-2 run on them (an Ace can always go home).
+ * face-down cards of column 7 with a King-to-Ace run on them (nothing makes the player send an
+ * Ace home, so it may stay on its 2; #156).
  */
-export const WORST_COLUMN = { faceDown: 6, faceUp: 12 } as const;
+export const WORST_COLUMN = { faceDown: 6, faceUp: 13 } as const;
 
 /** Height of a column from the top of its first card to the bottom of its last. */
 export function columnHeight(
@@ -74,13 +76,14 @@ export function columnHeight(
  * too (never under `CARD_MIN`: a table too short even for that scrolls).
  */
 export function tableLayout(width: number, height: number): TableLayout {
-  let cardWidth = cardWidthFor(width);
-  let layout = layoutAt(width, height, cardWidth);
-  while (cardWidth > CARD_MIN && !holdsWorstColumn(layout)) {
-    cardWidth -= 1;
-    layout = layoutAt(width, height, cardWidth);
+  for (let cardWidth = cardWidthFor(width); ; cardWidth--) {
+    const roomy = layoutAt(width, height, cardWidth);
+    if (holdsWorstColumn(roomy)) return roomy;
+    // A short table keeps the bigger card and gives up vertical air first: the rows' top,
+    // middle and bottom spacing drop to `MIN_GAP` (#156: 13 face-up cards at 470 px high).
+    const tight = layoutAt(width, height, cardWidth, MIN_GAP);
+    if (holdsWorstColumn(tight) || cardWidth <= CARD_MIN) return tight;
   }
-  return layout;
 }
 
 function holdsWorstColumn(l: TableLayout): boolean {
@@ -88,13 +91,19 @@ function holdsWorstColumn(l: TableLayout): boolean {
   return columnHeight(faceDown, faceUp, l.cardWidth, l.tableauRoom) <= l.tableauRoom + 0.001;
 }
 
-function layoutAt(width: number, height: number, cardWidth: number): TableLayout {
+function layoutAt(
+  width: number,
+  height: number,
+  cardWidth: number,
+  maxVertical = MAX_GAP,
+): TableLayout {
   const cardHeight = cardHeightOf(cardWidth);
   // At the 48 px floor a very narrow table can't hold the minimum gaps: keep them, let it clip.
   const gap = Math.max(MIN_GAP, Math.min(MAX_GAP, (width - 7 * cardWidth) / 8));
   const side = Math.max(gap, (width - 7 * cardWidth - 6 * gap) / 2);
-  const top = Math.min(18, gap);
-  const tableauTop = top + cardHeight + gap * 1.1;
+  const vertical = Math.min(gap, maxVertical);
+  const top = Math.min(18, vertical);
+  const tableauTop = top + cardHeight + vertical * 1.1;
   return {
     cardWidth,
     cardHeight,
@@ -102,7 +111,7 @@ function layoutAt(width: number, height: number, cardWidth: number): TableLayout
     side,
     top,
     tableauTop,
-    tableauRoom: Math.max(0, height - tableauTop - gap),
+    tableauRoom: Math.max(0, height - tableauTop - vertical),
   };
 }
 
