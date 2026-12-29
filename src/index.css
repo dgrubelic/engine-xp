@@ -1290,7 +1290,7 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 }
 
 .tb--disabled .tb__main img {
-  filter: grayscale(1) opacity(0.45);
+  filter: grayscale(1) opacity(0.6);
 }
 
 .tb--disabled .tb__arrow::before {

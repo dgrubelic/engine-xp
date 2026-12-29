@@ -1,5 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="#24406e" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Engine XP line icon, drawn for Engine XP (no Microsoft artwork). -->
-  <circle cx="8" cy="8" r="6.5" fill="#e3f5e7" stroke="#2f9e44"/>
-  <path d="M9 5 6 8l3 3M6.5 8h4.5" stroke="#2f9e44" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Engine XP toolbar icon (#86), drawn for Engine XP in the XP style (no Microsoft artwork). -->
+  <defs>
+    <radialGradient id="b" cx="40%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#b6f08a"/><stop offset=".45" stop-color="#4cbf22"/><stop offset="1" stop-color="#1b8a0c"/>
+    </radialGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <circle cx="8" cy="8" r="7.5" fill="url(#b)" stroke="#167a0a" stroke-width="1"/>
+    <ellipse cx="8" cy="5" rx="4.6" ry="3" fill="url(#g)"/>
+    <path d="M3 8 7.5 3.5V6.5H12.5V9.5H7.5V12.5Z" fill="#0e5e06" opacity=".35" transform="translate(0 0.5)"/>
+    <path d="M3 8 7.5 3.5V6.5H12.5V9.5H7.5V12.5Z" fill="#fff"/>
+  </g>
 </svg>
