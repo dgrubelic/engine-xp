@@ -1,0 +1,483 @@
+//! Finding and running the `hermes` executable.
+//!
+//! [`spawn_hermes`] is the ONE way the app runs Hermes. The only other process this crate
+//! starts is the login-shell probe in [`find_hermes`] (a fixed command, no user input), and
+//! both go through the same private [`run_process`], so there is a single spawn site.
+
+use serde::Serialize;
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Shown when no `hermes` executable can be found.
+pub const NOT_FOUND: &str = "Hermes not found. Looked in PATH, ~/.local/bin, ~/bin, \
+/opt/homebrew/bin, /usr/local/bin and your login shell. Install Hermes (the installer puts it \
+in ~/.local/bin), then try again.";
+
+/// Usual install places, after `$PATH`. `~/...` entries are relative to `$HOME`.
+const USUAL_DIRS: [&str; 4] = [
+    "~/.local/bin",
+    "~/bin",
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+];
+
+/// Max time for the one login-shell lookup (a slow shell rc must not freeze the app).
+const SHELL_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long to wait for the output pipes after the process ended or was killed (a grandchild
+/// that keeps a pipe open must not hang the call).
+const PIPE_GRACE: Duration = Duration::from_secs(1);
+
+/// errno "Text file busy" (26 on macOS and Linux).
+const ETXTBSY: i32 = 26;
+
+/// What a finished Hermes call printed. Text is decoded lossily as UTF-8, otherwise unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Why a Hermes call failed. Sent to the UI as is (`kind` tag); `stderr` is Hermes's own text,
+/// unchanged, so the UI can show what Hermes said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HermesError {
+    /// No usable `hermes` executable for this connection.
+    NotFound { message: String },
+    /// The process could not be started (e.g. permission denied).
+    Spawn { command: String, message: String },
+    /// The call ran longer than its timeout and was killed.
+    Timeout {
+        command: String,
+        seconds: u64,
+        stderr: String,
+    },
+    /// Hermes exited with a non-zero status (`code` is `None` when killed by a signal).
+    Exit {
+        command: String,
+        code: Option<i32>,
+        stdout: String,
+        stderr: String,
+    },
+    /// Hermes answered, but not in a shape we understand (e.g. the profile table changed).
+    Parse {
+        command: String,
+        message: String,
+        output: String,
+    },
+}
+
+impl std::fmt::Display for HermesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound { message } => write!(f, "{message}"),
+            Self::Spawn { command, message } => write!(f, "could not run {command}: {message}"),
+            Self::Timeout {
+                command, seconds, ..
+            } => write!(f, "{command} did not finish within {seconds} s"),
+            Self::Exit {
+                command,
+                code,
+                stderr,
+                ..
+            } => match code {
+                Some(c) => write!(f, "{command} exited with {c}: {stderr}"),
+                None => write!(f, "{command} was stopped by a signal: {stderr}"),
+            },
+            Self::Parse {
+                command, message, ..
+            } => write!(f, "{command}: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for HermesError {}
+
+/// Run `hermes <args>` and wait for it, at most `timeout`.
+///
+/// - `args` go to the process as an argv array; nothing is ever passed through a shell.
+/// - The caller's `HERMES_*` variables are removed, so a profile is chosen only by an explicit
+///   `-p <name>` (an inherited `HERMES_HOME` would point at another profile).
+/// - On timeout the process is killed and [`HermesError::Timeout`] returned.
+/// - A non-zero exit gives [`HermesError::Exit`] with Hermes's stdout and stderr unchanged.
+pub fn spawn_hermes(
+    hermes: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<Output, HermesError> {
+    let (status, out) = run_process(hermes, args, timeout)?;
+    if status.success() {
+        Ok(out)
+    } else {
+        Err(HermesError::Exit {
+            command: display_command(hermes, args),
+            code: status.code(),
+            stdout: out.stdout,
+            stderr: out.stderr,
+        })
+    }
+}
+
+/// The single process spawn of the crate: argv array, no stdin, piped output, hard timeout.
+fn run_process(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(std::process::ExitStatus, Output), HermesError> {
+    let command = display_command(program, args);
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("NO_COLOR", "1");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("HERMES_") {
+            cmd.env_remove(&key);
+        }
+    }
+    // "Text file busy" (ETXTBSY) means the file is still open for writing somewhere, e.g.
+    // Hermes updating itself or, in tests, a script written a moment ago: retry briefly.
+    let mut tries = 0;
+    let mut child = loop {
+        match cmd.spawn() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 10 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            other => {
+                break other.map_err(|e| HermesError::Spawn {
+                    command: command.clone(),
+                    message: e.to_string(),
+                })?
+            }
+        }
+    };
+    let stdout = read_in_background(child.stdout.take());
+    let stderr = read_in_background(child.stderr.take());
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(None) => break None,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(HermesError::Spawn {
+                    command,
+                    message: e.to_string(),
+                });
+            }
+        }
+    };
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(HermesError::Timeout {
+            command,
+            seconds: timeout.as_secs(),
+            stderr: collect(&stderr),
+        });
+    };
+    Ok((
+        status,
+        Output {
+            stdout: collect(&stdout),
+            stderr: collect(&stderr),
+        },
+    ))
+}
+
+/// A pipe read on its own thread: bytes so far, plus a signal at end of file.
+struct Reader {
+    buf: Arc<Mutex<Vec<u8>>>,
+    done: mpsc::Receiver<()>,
+}
+
+fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> Reader {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let (tx, done) = mpsc::channel();
+    if let Some(mut pipe) = pipe {
+        let buf = buf.clone();
+        thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                buf.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .extend_from_slice(&chunk[..n]);
+            }
+            let _ = tx.send(());
+        });
+    }
+    Reader { buf, done }
+}
+
+/// Everything read so far, after waiting a moment for end of file (keeps partial output when
+/// a grandchild still holds the pipe open).
+fn collect(reader: &Reader) -> String {
+    let _ = reader.done.recv_timeout(PIPE_GRACE);
+    let buf = reader.buf.lock().unwrap_or_else(|e| e.into_inner());
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// `hermes profile list` style text for messages (the program's file name, then the args).
+fn display_command(program: &Path, args: &[&str]) -> String {
+    let name = program
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.display().to_string());
+    std::iter::once(name.as_str())
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Locate `hermes`. A macOS app started from Finder gets a minimal PATH
+/// (`/usr/bin:/bin:/usr/sbin:/sbin`), so a bare `hermes` is not found there. Order:
+/// 1. `$PATH`, 2. the usual install places (`USUAL_DIRS`), 3. one lookup in the user's login
+///    shell (`$SHELL -ilc 'command -v hermes'`, fixed string, no user input, 5 s limit).
+///
+/// The caller stores the result as data (see `connections`); nothing looks Hermes up by name
+/// at call time.
+pub fn find_hermes() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    search(std::env::var_os("PATH"), home.as_deref()).or_else(login_shell_lookup)
+}
+
+/// Steps 1 and 2 of `find_hermes`, with the environment passed in (testable).
+fn search(path_var: Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
+    let from_path = path_var
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let usual = USUAL_DIRS
+        .iter()
+        .filter_map(|d| match d.strip_prefix("~/") {
+            Some(rest) => home.map(|h| h.join(rest)),
+            None => Some(PathBuf::from(d)),
+        });
+    from_path
+        .into_iter()
+        .chain(usual)
+        .map(|dir| dir.join("hermes"))
+        .find(|p| is_executable(p))
+}
+
+/// Step 3: ask the user's login + interactive shell once, so PATH set in `.zprofile` or
+/// `.zshrc` counts. The command string is a constant; only an absolute path that exists is used.
+fn login_shell_lookup() -> Option<PathBuf> {
+    let shell = std::env::var_os("SHELL")
+        .map(PathBuf::from)
+        .filter(|s| s.is_absolute() && is_executable(s))
+        .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
+    let (_, out) = run_process(
+        &shell,
+        &["-i", "-l", "-c", "command -v hermes"],
+        SHELL_LOOKUP_TIMEOUT,
+    )
+    .ok()?;
+    pick_shell_answer(&out.stdout)
+}
+
+/// The last line of the shell's answer that is an absolute path to an executable
+/// (rc files may print other text first; an alias answer is ignored).
+fn pick_shell_answer(out: &str) -> Option<PathBuf> {
+    out.lines()
+        .rev()
+        .map(str::trim)
+        .filter(|l| l.starts_with('/'))
+        .map(PathBuf::from)
+        .find(|p| is_executable(p))
+}
+
+/// macOS only (Unix): a regular file with an execute bit.
+pub fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// A profile id as Hermes accepts it: lowercase letters, digits, `-` and `_`, starting with a
+/// letter or digit, at most 64 chars. Checked before a name ever reaches an argv.
+pub fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().enumerate().all(|(i, b)| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && (b == b'-' || b == b'_'))
+        })
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    /// A fresh temp dir per test name.
+    pub fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hermes-bridge-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Writes an executable `hermes` shell script into `dir` (a fake Hermes for tests).
+    pub fn fake_hermes(dir: &Path, script: &str) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let file = dir.join("hermes");
+        std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        file
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::{fake_hermes, tmp};
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn put(dir: &Path, mode: u32) -> PathBuf {
+        let file = fake_hermes(dir, "");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        file
+    }
+
+    const T: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn args_arrive_as_one_argv_entry_each_never_through_a_shell() {
+        let h = fake_hermes(
+            &tmp("argv"),
+            r#"for a in "$@"; do printf '[%s]\n' "$a"; done"#,
+        );
+        let out = spawn_hermes(
+            &h,
+            &["profile", "a b", "$(touch x); rm", "*", "--x=\"y\""],
+            T,
+        )
+        .unwrap();
+        assert_eq!(
+            out.stdout,
+            "[profile]\n[a b]\n[$(touch x); rm]\n[*]\n[--x=\"y\"]\n"
+        );
+        assert!(!h.parent().unwrap().join("x").exists());
+    }
+
+    #[test]
+    fn stderr_is_passed_up_unchanged_on_success_and_failure() {
+        let h = fake_hermes(
+            &tmp("stderr"),
+            r#"printf 'out\n'; printf '  Error: Claude login expired ⚠\n\n' >&2; exit "$1""#,
+        );
+        let ok = spawn_hermes(&h, &["0"], T).unwrap();
+        assert_eq!(ok.stderr, "  Error: Claude login expired ⚠\n\n");
+        let err = spawn_hermes(&h, &["3"], T).unwrap_err();
+        assert_eq!(
+            err,
+            HermesError::Exit {
+                command: "hermes 3".into(),
+                code: Some(3),
+                stdout: "out\n".into(),
+                stderr: "  Error: Claude login expired ⚠\n\n".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_call_past_its_timeout_is_killed() {
+        let dir = tmp("timeout");
+        let h = fake_hermes(&dir, r#"echo started >&2; sleep 3; touch "$0.finished""#);
+        let t0 = Instant::now();
+        let err = spawn_hermes(&h, &["kanban", "list"], Duration::from_millis(300)).unwrap_err();
+        assert!(
+            t0.elapsed() < Duration::from_millis(2500),
+            "{:?}",
+            t0.elapsed()
+        );
+        match err {
+            HermesError::Timeout {
+                command, stderr, ..
+            } => {
+                assert_eq!(command, "hermes kanban list");
+                assert_eq!(stderr, "started\n");
+            }
+            other => panic!("{other:?}"),
+        }
+        thread::sleep(Duration::from_secs(4));
+        assert!(
+            !dir.join("hermes.finished").exists(),
+            "process was not killed"
+        );
+    }
+
+    #[test]
+    fn inherited_hermes_variables_are_dropped() {
+        std::env::set_var("HERMES_HOME", "/somewhere/else");
+        let h = fake_hermes(
+            &tmp("env"),
+            r#"echo "home=${HERMES_HOME-unset} color=$NO_COLOR""#,
+        );
+        let out = spawn_hermes(&h, &[], T).unwrap();
+        assert_eq!(out.stdout, "home=unset color=1\n");
+    }
+
+    #[test]
+    fn a_missing_or_unusable_program_is_a_spawn_error() {
+        let err = spawn_hermes(Path::new("/nope/hermes"), &["--version"], T).unwrap_err();
+        assert!(
+            matches!(err, HermesError::Spawn { ref command, .. } if command == "hermes --version")
+        );
+    }
+
+    #[test]
+    fn finder_path_falls_back_to_local_bin() {
+        let home = tmp("home");
+        let want = put(&home.join(".local/bin"), 0o755);
+        let finder = Some("/usr/bin:/bin:/usr/sbin:/sbin".into());
+        assert_eq!(search(finder, Some(&home)), Some(want));
+    }
+
+    #[test]
+    fn path_wins_and_non_executables_are_skipped() {
+        let home = tmp("order");
+        put(&home.join("noexec"), 0o644);
+        let on_path = put(&home.join("onpath"), 0o755);
+        put(&home.join(".local/bin"), 0o755);
+        let path = std::env::join_paths([home.join("noexec"), home.join("onpath")]).unwrap();
+        assert_eq!(search(Some(path), Some(&home)), Some(on_path));
+    }
+
+    #[test]
+    fn shell_answer_takes_last_absolute_executable() {
+        let dir = tmp("shell");
+        let exe = put(&dir, 0o755);
+        let out = format!("Welcome!\nalias hermes=foo\n{}\n", exe.display());
+        assert_eq!(pick_shell_answer(&out), Some(exe));
+        assert_eq!(pick_shell_answer("hermes not found\n/nope/hermes\n"), None);
+    }
+
+    #[test]
+    fn profile_names() {
+        for ok in ["xptest", "hamon-dev", "a", "p_2"] {
+            assert!(valid_profile_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "-x",
+            "Xp",
+            "x y",
+            "x;rm",
+            "../x",
+            "x/y",
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_profile_name(bad), "{bad}");
+        }
+    }
+}

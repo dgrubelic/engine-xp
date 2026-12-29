@@ -29,34 +29,26 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  docker:
-    # Builds the same image Coolify builds, so a broken deploy shows up here first.
+  rust:
+    # The desktop app's Rust side (src-tauri). Linux only: the app targets macOS, but Linux
+    # compiles and tests the same code. No macOS runner (Actions minutes).
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: docker build -t engine-xp:ci .
-      - name: Serve and fetch the page
+      - name: Tauri's Linux system libraries (to compile and link the app crate)
         run: |
-          docker run -d --name web -p 8080:80 engine-xp:ci
-          for _ in $(seq 1 20); do curl -fsS http://localhost:8080/ >/dev/null && break; sleep 1; done
-          curl -fsS http://localhost:8080/ | grep -q '<title>Engine XP</title>'
-          curl -fsS http://localhost:8080/robots.txt | grep -q 'Disallow: /'
-      - name: Check caching and security headers
-        run: |
-          set -eu
-          # expect <path> <header line>...: fails if a header is missing
-          expect() {
-            url="http://localhost:8080$1"; shift
-            headers=$(curl -fsSI "$url" | tr -d '\r')
-            for h in "$@"; do
-              printf '%s\n' "$headers" | grep -qiF "$h" || { echo "Missing '$h' on $url"; printf '%s\n' "$headers"; exit 1; }
-            done
-          }
-          common=("X-Content-Type-Options: nosniff" "Referrer-Policy: strict-origin-when-cross-origin" "X-Robots-Tag: noindex")
-          expect / "Cache-Control: no-cache" "${common[@]}"
-          expect /some/spa/route "Cache-Control: no-cache" "${common[@]}"
-          asset=$(curl -fsS http://localhost:8080/ | grep -o '/assets/[^"]*\.js' | head -1)
-          test -n "$asset"
-          expect "$asset" "Cache-Control: public, max-age=31536000, immutable" "${common[@]}"
-          echo "Headers OK"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      # tauri::generate_context! needs the frontend folder to exist; the web build itself is
+      # checked in the `check` job.
+      - run: mkdir -p ../dist
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked

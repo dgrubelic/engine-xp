@@ -1,0 +1,7 @@
+
+ Profile          Model                        Gateway      Alias        Distribution
+ ───────────────    ───────────────────────────    ───────────    ───────────    ────────────────────
+ ◆default         —                            stopped      —            —
+  fun-bot-with-a-long-profile-name —                            stopped      fun-bot-with-a-long-profile-name —
+  xptest          test-model-1                 stopped      xptest       —
+

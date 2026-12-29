@@ -13,6 +13,10 @@ function appTitle(): Plugin {
 
 export default defineConfig({
   plugins: [react(), appTitle()],
+  // Tauri (`npm run tauri dev`) loads the dev server from this fixed port and prints its own
+  // output: keep the port and do not clear the terminal.
+  clearScreen: false,
+  server: { port: 5173, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
   build: {
     // XP.css ships one selector Lightning CSS rejects (`:before:not([value])`), and it is
     // already minified, so CSS minification is off; our own CSS is tiny.
