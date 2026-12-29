@@ -1,3 +1,4 @@
+import { iconUrl } from '../icons';
 import { useEffect, useRef, type Dispatch, type PointerEvent } from 'react';
 import type { AppDefinition } from '../apps/types';
 import {
@@ -118,7 +119,13 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
         {...dragHandlers}
       >
         <div className="wm-window__title">
-          <img className="wm-window__icon" src={app.icon} alt="" width={16} height={16} />
+          <img
+            className="wm-window__icon"
+            src={iconUrl(app.icon, 16)}
+            alt=""
+            width={16}
+            height={16}
+          />
           <h2 className="title-bar-text" id={titleId}>
             {win.title}
           </h2>

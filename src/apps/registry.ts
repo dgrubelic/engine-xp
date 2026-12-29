@@ -1,7 +1,5 @@
 import { About } from './About';
 import { Notepad } from './Notepad';
-import aboutIcon from './icons/about.svg';
-import notepadIcon from './icons/notepad.svg';
 import type { AppDefinition } from './types';
 
 /**
@@ -12,7 +10,7 @@ export const apps: readonly AppDefinition[] = [
   {
     id: 'about',
     name: 'About Engine XP',
-    icon: aboutIcon,
+    icon: 'about',
     component: About,
     defaultSize: { width: 440, height: 420 },
     singleInstance: true,
@@ -20,7 +18,7 @@ export const apps: readonly AppDefinition[] = [
   {
     id: 'notepad',
     name: 'Notepad',
-    icon: notepadIcon,
+    icon: 'notepad',
     component: Notepad,
     defaultSize: { width: 520, height: 360 },
   },

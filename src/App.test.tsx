@@ -312,7 +312,7 @@ describe('windows', () => {
     expect(about.textContent).toMatch(/not affiliated with, endorsed or sponsored by Microsoft/);
     expect(within(about).getByRole('link', { name: 'XP.css' })).toBeTruthy();
     expect(about.textContent).toMatch(/MIT licence/);
-    expect(about.textContent).toMatch(/Wallpaper, app and shell icons/);
+    expect(about.textContent).toMatch(/Icons: our own line set/);
   });
 
   test('clicking a back window makes it active and puts it in front', () => {

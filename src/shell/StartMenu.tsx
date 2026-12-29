@@ -1,8 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { useWindowManager } from '../wm/context';
-import logOffIcon from './icons/log-off.svg';
-import powerIcon from './icons/power.svg';
-import userPicture from './icons/user.svg';
+import { iconUrl } from '../icons';
 import { START_MENU_ID } from './Taskbar';
 import { USER_NAME } from './Welcome';
 
@@ -68,7 +66,13 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
   return (
     <div className="start-menu" id={START_MENU_ID} ref={panel}>
       <div className="start-menu__head">
-        <img className="start-menu__picture" src={userPicture} alt="" width={40} height={40} />
+        <img
+          className="start-menu__picture"
+          src={iconUrl('user-picture')}
+          alt=""
+          width={40}
+          height={40}
+        />
         <span className="start-menu__user">{USER_NAME}</span>
       </div>
       <div
@@ -90,7 +94,7 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
                 openApp(app.id);
               }}
             >
-              <img src={app.icon} alt="" width={32} height={32} />
+              <img src={iconUrl(app.icon, 32)} alt="" width={32} height={32} />
               <span>{app.name}</span>
             </button>
           ))}
@@ -102,7 +106,7 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
             className="xp-plain start-menu__off"
             onClick={onLogOff}
           >
-            <img src={logOffIcon} alt="" width={22} height={22} />
+            <img src={iconUrl('log-off')} alt="" width={22} height={22} />
             Log off
           </button>
           <button
@@ -111,7 +115,7 @@ export function StartMenu({ startButtonRef, onClose, onLogOff, onTurnOff }: Prop
             className="xp-plain start-menu__off"
             onClick={onTurnOff}
           >
-            <img src={powerIcon} alt="" width={22} height={22} />
+            <img src={iconUrl('power')} alt="" width={22} height={22} />
             Turn off
           </button>
         </div>

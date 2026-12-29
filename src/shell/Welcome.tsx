@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
-import powerIcon from './icons/power.svg';
-import userPicture from './icons/user.svg';
+import { iconUrl } from '../icons';
 import { Logo } from './Logo';
 
 /** Name on the welcome screen and in the Start menu. No accounts: anyone is the guest. */
@@ -27,14 +26,20 @@ export function Welcome({ onLogIn, onTurnOff }: Props) {
         <div className="welcome__divider" aria-hidden="true" />
         <div className="welcome__users">
           <button ref={tile} type="button" className="xp-plain welcome__user" onClick={onLogIn}>
-            <img className="welcome__picture" src={userPicture} alt="" width={48} height={48} />
+            <img
+              className="welcome__picture"
+              src={iconUrl('user-picture')}
+              alt=""
+              width={48}
+              height={48}
+            />
             <span className="welcome__name">{USER_NAME}</span>
           </button>
         </div>
       </div>
       <div className="welcome__band welcome__band--bottom">
         <button type="button" className="xp-plain welcome__off" onClick={onTurnOff}>
-          <img src={powerIcon} alt="" width={22} height={22} />
+          <img src={iconUrl('power')} alt="" width={22} height={22} />
           Turn off
         </button>
         <p className="welcome__note">No password and nothing is saved.</p>

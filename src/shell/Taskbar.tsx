@@ -1,7 +1,7 @@
 import type { Ref } from 'react';
 import { useWindowManager } from '../wm/context';
 import { Clock } from './Clock';
-import startLogo from './icons/start.svg';
+import { iconUrl } from '../icons';
 
 interface Props {
   startOpen: boolean;
@@ -29,7 +29,7 @@ export function Taskbar({ startOpen, startButtonRef, onToggleStart }: Props) {
         aria-controls={startOpen ? START_MENU_ID : undefined}
         onClick={onToggleStart}
       >
-        <img className="start-button__logo" src={startLogo} alt="" width={20} height={20} />
+        <img className="start-button__logo" src={iconUrl('start')} alt="" width={20} height={20} />
         <span className="start-button__text">start</span>
       </button>
 
@@ -46,7 +46,7 @@ export function Taskbar({ startOpen, startButtonRef, onToggleStart }: Props) {
                 title={win.label}
                 onClick={() => dispatch({ type: 'taskbarClick', id: win.id })}
               >
-                {app && <img src={app.icon} alt="" width={16} height={16} />}
+                {app && <img src={iconUrl(app.icon, 16)} alt="" width={16} height={16} />}
                 <span className="taskbar__label">{win.label}</span>
               </button>
             </li>

@@ -1,5 +1,5 @@
 import { APP_TITLE } from '../config';
-import aboutIcon from './icons/about.svg';
+import { iconUrl } from '../icons';
 import type { AppProps } from './types';
 
 /** What this is, the trademark notice, and credits/licences for everything we ship. */
@@ -8,7 +8,7 @@ export function About({ windowId }: AppProps) {
   return (
     <div className="about">
       <div className="about__head">
-        <img src={aboutIcon} alt="" width={32} height={32} />
+        <img src={iconUrl('about', 32)} alt="" width={32} height={32} />
         <p className="about__name">{APP_TITLE}</p>
       </div>
       <p>
@@ -45,8 +45,9 @@ export function About({ windowId }: AppProps) {
           Title bars use the Trebuchet MS font if your system has it; no file for it is shipped.
         </li>
         <li>
-          Wallpaper, app and shell icons, boot and welcome screens: drawn for {APP_TITLE} (our own
-          SVG and CSS).
+          Icons: our own line set, drawn for {APP_TITLE} after the generic system icons of the XP
+          era (no Microsoft files). Wallpaper, shell icons, boot and welcome screens: also drawn for{' '}
+          {APP_TITLE} (our own SVG and CSS).
         </li>
         <li>
           Desktop text uses Tahoma, Segoe UI or Verdana if your system has one of them; no font file

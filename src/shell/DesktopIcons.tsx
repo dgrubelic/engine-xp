@@ -1,3 +1,4 @@
+import { iconUrl } from '../icons';
 import { useState } from 'react';
 import { useWindowManager } from '../wm/context';
 
@@ -32,7 +33,13 @@ export function DesktopIcons() {
                 }
               }}
             >
-              <img className="desktop-icon__image" src={app.icon} alt="" width={32} height={32} />
+              <img
+                className="desktop-icon__image"
+                src={iconUrl(app.icon, 32)}
+                alt=""
+                width={32}
+                height={32}
+              />
               <span className="desktop-icon__label">{app.name}</span>
             </button>
           </li>

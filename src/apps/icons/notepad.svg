@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- Drawn for Engine XP (no third-party artwork). -->
-  <rect x="6" y="4" width="20" height="25" rx="1" fill="#fff" stroke="#4a6a9a" stroke-width="1.2"/>
-  <rect x="6" y="3" width="20" height="4" fill="#3d7be0" stroke="#264f99" stroke-width="1"/>
-  <g stroke="#9db3d6" stroke-width="1.2">
-    <path d="M9 12h14M9 15.5h14M9 19h14M9 22.5h10"/>
-  </g>
-</svg>
