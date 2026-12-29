@@ -638,7 +638,10 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 }
 
 .add-agent__body textarea {
-  resize: vertical;
+  /* Start height = rows 2; grows with the text up to a cap, then scrolls (#134, sendBoxHeight.ts). */
+  flex: none;
+  overflow-y: hidden;
+  resize: none;
 }
 
 .add-agent__error {

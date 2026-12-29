@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { hermes, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
+import { fitTextBox, roomInDialog } from '../chat/sendBoxHeight';
 import { checkAgentName } from './agentName';
 
 /** The "Copy settings from" value for a bare agent (a profile name never starts with `-`). */
 const NONE = '-none';
+/** The dialog's margin to the window it sits in: `.add-agent` max-height `calc(100% - 16px)`. */
+const DIALOG_MARGIN = 16;
 /** What Tab can reach in the dialog (disabled controls and tabIndex -1 are skipped). */
 const FOCUSABLE =
   'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])';
@@ -28,6 +31,7 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
   const showError = useShowError();
   const ref = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [source, setSource] = useState(
@@ -56,6 +60,23 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
         host.querySelector<HTMLElement>('button:not([disabled])')?.focus();
       }
     };
+  }, []);
+
+  // The description box grows with its text (#134, the chat box's #100 mechanism): up to 8
+  // lines or the room the dialog has left in its window, then it scrolls. The dialog grows with
+  // it, so Create and Cancel stay on screen. Anything that changes the dialog's height refits.
+  useLayoutEffect(() => {
+    const box = descriptionRef.current;
+    if (box) fitDescription(box);
+  }, [description, source, nameError, busy]);
+
+  useLayoutEffect(() => {
+    const box = descriptionRef.current;
+    const backdrop = ref.current?.parentElement;
+    if (!box || !backdrop || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => fitDescription(box));
+    observer.observe(backdrop);
+    return () => observer.disconnect();
   }, []);
 
   // Native listener: the dialog box itself is not an interactive element for jsx-a11y.
@@ -176,6 +197,7 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
           <label htmlFor={descriptionId}>Description:</label>
           <textarea
             id={descriptionId}
+            ref={descriptionRef}
             rows={2}
             value={description}
             disabled={busy}
@@ -220,4 +242,24 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
       </div>
     </div>
   );
+}
+
+/** Fits the description box to its text, within the room the dialog has in its window. */
+function fitDescription(box: HTMLTextAreaElement) {
+  const dialog = box.closest<HTMLElement>('.add-agent');
+  const backdrop = dialog?.parentElement;
+  const body = box.parentElement;
+  // The body scrolls only when even the start height does not fit; keep its place.
+  const keep = body?.scrollTop ?? 0;
+  fitTextBox(box, {
+    room: () =>
+      dialog && backdrop
+        ? roomInDialog({
+            start: box.offsetHeight,
+            dialog: dialog.offsetHeight,
+            available: backdrop.clientHeight - DIALOG_MARGIN,
+          })
+        : 0,
+  });
+  if (body) body.scrollTop = keep;
 }
