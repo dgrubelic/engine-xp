@@ -11,6 +11,7 @@ import { useWindowManager } from '../../wm/context';
 import { showOnBoard } from '../board/boardLinks';
 import { openChatWindow } from '../chat/openChatWindow';
 import { openTaskCount, workingOn } from '../chats/contactMenu';
+import { taskKey } from '../chats/contacts';
 import { useBoardPeek } from '../chats/useBoard';
 import { isDeleteKey, useDeleteChat } from '../deleteChat/deleteChatContext';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
@@ -202,7 +203,7 @@ export function AgentWindow({ windowId, params }: AppProps) {
               <button
                 type="button"
                 className="xp-plain agent-window__link"
-                onClick={() => showOnBoard(openApp, { kind: 'task', task: working.id })}
+                onClick={() => showOnBoard(openApp, { kind: 'task', task: taskKey(working) })}
               >
                 Show task
               </button>{' '}

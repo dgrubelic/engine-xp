@@ -18,6 +18,7 @@ import { toErrorText, type ErrorText } from '../../hermes/errorText';
 import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
+import { taskKey } from '../chats/contacts';
 import { useBoardPeek } from '../chats/useBoard';
 import { openBoardChat } from './openBoardChat';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
@@ -50,7 +51,7 @@ export function RunChat({ windowId, params }: AppProps) {
   // The shared board read (Wingy keeps it going on the desktop): the task's status, and the
   // tick on which the chat is read again. Never a read of its own.
   const board = useBoardPeek(THIS_MAC);
-  const status = board?.find((t) => t.id === task)?.status ?? null;
+  const status = board?.find((t) => taskKey(t) === task)?.status ?? null;
   // Watch-only is per task (#94 fix 1): a run chat opens for writing only once the task is
   // done. "Chat it was created in" (run 0) is here only because Hermes stored no folder.
   const isRun = run !== '0';

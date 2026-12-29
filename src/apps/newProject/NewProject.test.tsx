@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectsSnapshot } from '../../hermes/projects';
 import { Desktop } from '../../shell/Desktop';
+import { ONE_BOARD } from '../../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -59,6 +60,8 @@ beforeEach(() => {
           return [{ id: 'this-mac', version: 'Hermes Agent v1.1.0' }];
         case 'profile_list':
           return PROFILES;
+        case 'kanban_boards':
+          return ONE_BOARD;
         case 'kanban_list':
           return [];
         case 'pick_folder':
@@ -403,6 +406,7 @@ describe('New Project', () => {
     mockIPC((cmd) => {
       if (cmd === 'project_create') return new Promise<string>((r) => (release = () => r('ok')));
       if (cmd === 'projects') return SNAPSHOT;
+      if (cmd === 'kanban_boards') return ONE_BOARD;
       return cmd === 'profile_list' || cmd === 'kanban_list' ? [] : null;
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));

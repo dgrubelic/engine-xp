@@ -10,8 +10,13 @@ export const BIG_AGENTS = ['coder', 'writer', 'researcher', 'ops', 'tester'] as 
 /** Hex id from a number (`t_` + 8 hex digits, as Hermes makes them). */
 const id = (n: number) => `t_${n.toString(16).padStart(8, '0')}`;
 
-export function task(n: number, over: Partial<KanbanTask> = {}): KanbanTask {
+/** A list row as the app holds it: Hermes's fields plus the `board` it was read from (#128;
+ * `default` unless said otherwise). */
+export type ListedTask = KanbanTask & { board: string };
+
+export function task(n: number, over: Partial<ListedTask> = {}): ListedTask {
   return {
+    board: 'default',
     id: id(n),
     title: `Made-up task ${n}`,
     body: null,
@@ -46,8 +51,8 @@ export function task(n: number, over: Partial<KanbanTask> = {}): KanbanTask {
 const OPEN = ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review'];
 
 /** `done` done tasks (one every 20 minutes back from `nowSec`) and `open` open ones. */
-export function bigBoard(nowSec: number, done = 3000, open = 40): KanbanTask[] {
-  const list: KanbanTask[] = [];
+export function bigBoard(nowSec: number, done = 3000, open = 40): ListedTask[] {
+  const list: ListedTask[] = [];
   for (let i = 0; i < open; i += 1) {
     const status = OPEN[i % OPEN.length] ?? 'todo';
     list.push(

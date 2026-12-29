@@ -43,16 +43,37 @@ pub fn profile_list(hermes: &Path) -> Result<Vec<Profile>, HermesError> {
     profiles::parse_profile_list(&out.stdout)
 }
 
-/// `hermes kanban list --json`, passed on as Hermes's JSON (no shape of our own on top).
-/// `archived` adds `--archived` (Hermes then lists archived tasks too); the Board asks for it
-/// only while View ▸ Show archived tasks is ticked (#92).
-pub fn kanban_list(hermes: &Path, archived: bool) -> Result<Value, HermesError> {
-    let args: &[&str] = if archived {
-        &["kanban", "list", "--json", "--archived"]
-    } else {
-        &["kanban", "list", "--json"]
-    };
-    let out = spawn_hermes(hermes, args, BOARD)?;
+/// A Hermes board slug (`^[a-z0-9][a-z0-9_-]{0,63}$`, Hermes 1.1.0 `kanban_db.py`), checked
+/// on the exact string: no trimming, no lower-casing. Anything else never reaches argv.
+pub fn valid_board_slug(slug: &str) -> bool {
+    let b = slug.as_bytes();
+    let first = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+    !b.is_empty()
+        && b.len() <= 64
+        && first(b[0])
+        && b[1..].iter().all(|&c| first(c) || c == b'_' || c == b'-')
+}
+
+/// `--board <slug>` goes BEFORE the verb: Hermes 1.1.0 accepts it only there ("unrecognized
+/// arguments" after the verb), and it applies to that one process only (the user's current
+/// board is never changed; we never run `boards switch` or set `HERMES_KANBAN_BOARD`).
+fn board_args<'a>(
+    command: &str,
+    board: &'a str,
+    verb: &[&'a str],
+) -> Result<Vec<&'a str>, HermesError> {
+    if !valid_board_slug(board) {
+        return Err(HermesError::Spawn {
+            command: format!("hermes {command}"),
+            message: format!("not a board name Hermes uses: {board:?}"),
+        });
+    }
+    let mut args = vec!["kanban", "--board", board];
+    args.extend_from_slice(verb);
+    Ok(args)
+}
+
+fn json_of(args: &[&str], out: crate::hermes::Output) -> Result<Value, HermesError> {
     serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
         command: args.iter().fold("hermes".to_string(), |s, a| s + " " + a),
         message: format!("not JSON: {e}"),
@@ -60,38 +81,59 @@ pub fn kanban_list(hermes: &Path, archived: bool) -> Result<Value, HermesError> 
     })
 }
 
-/// `hermes kanban runs --json <task>`: one task's attempts (profile, outcome, started/ended,
-/// Hermes's own summary), passed on as Hermes's JSON. The log of Wingy (assistant) is built from these (#31).
-pub fn kanban_runs(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
-    if !valid_task_id(task_id) {
-        return Err(HermesError::Spawn {
-            command: "hermes kanban runs".into(),
-            message: format!("not a task id Hermes uses: {task_id:?}"),
-        });
-    }
-    let out = spawn_hermes(hermes, &["kanban", "runs", "--json", task_id], BOARD)?;
-    serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
-        command: format!("hermes kanban runs --json {task_id}"),
-        message: format!("not JSON: {e}"),
-        output: out.stdout,
-    })
+/// `hermes kanban boards list --json`: every board that is not archived (never `--all`), with
+/// `is_current`, `project_id`/`project_profile` and the rest, passed on as Hermes's JSON. Its
+/// `db_path` and `default_workdir` go through untouched: nothing here (or in the UI) opens them.
+pub fn kanban_boards(hermes: &Path) -> Result<Value, HermesError> {
+    let args = ["kanban", "boards", "list", "--json"];
+    let out = spawn_hermes(hermes, &args, BOARD)?;
+    json_of(&args, out)
 }
 
-/// `hermes kanban show --json <task>`: one task with its comments, events and runs (the Board's
-/// detail pane, #91), passed on as Hermes's JSON. Read-only; run only for the selected task.
-pub fn kanban_show(hermes: &Path, task_id: &str) -> Result<Value, HermesError> {
+/// `hermes kanban --board <slug> list --json`, passed on as Hermes's JSON (no shape of our own
+/// on top). `archived` adds `--archived` (Hermes then lists archived tasks too); the Board asks
+/// for it only while View ▸ Show archived tasks is ticked (#92).
+pub fn kanban_list(hermes: &Path, board: &str, archived: bool) -> Result<Value, HermesError> {
+    let verb: &[&str] = if archived {
+        &["list", "--json", "--archived"]
+    } else {
+        &["list", "--json"]
+    };
+    let args = board_args("kanban list", board, verb)?;
+    let out = spawn_hermes(hermes, &args, BOARD)?;
+    json_of(&args, out)
+}
+
+fn task_args<'a>(
+    verb: &'a str,
+    board: &'a str,
+    task_id: &'a str,
+) -> Result<Vec<&'a str>, HermesError> {
     if !valid_task_id(task_id) {
         return Err(HermesError::Spawn {
-            command: "hermes kanban show".into(),
+            command: format!("hermes kanban {verb}"),
             message: format!("not a task id Hermes uses: {task_id:?}"),
         });
     }
-    let out = spawn_hermes(hermes, &["kanban", "show", "--json", task_id], BOARD)?;
-    serde_json::from_str(&out.stdout).map_err(|e| HermesError::Parse {
-        command: format!("hermes kanban show --json {task_id}"),
-        message: format!("not JSON: {e}"),
-        output: out.stdout,
-    })
+    board_args(&format!("kanban {verb}"), board, &[verb, "--json", task_id])
+}
+
+/// `hermes kanban --board <slug> runs --json <task>`: one task's attempts (profile, outcome,
+/// started/ended, Hermes's own summary), passed on as Hermes's JSON. The log of Wingy (assistant) is built from
+/// these (#31). Task ids repeat across boards, so the board is always named (#128).
+pub fn kanban_runs(hermes: &Path, board: &str, task_id: &str) -> Result<Value, HermesError> {
+    let args = task_args("runs", board, task_id)?;
+    let out = spawn_hermes(hermes, &args, BOARD)?;
+    json_of(&args, out)
+}
+
+/// `hermes kanban --board <slug> show --json <task>`: one task with its comments, events and
+/// runs (the Board's detail pane, #91), passed on as Hermes's JSON. Read-only; run only for the
+/// selected task.
+pub fn kanban_show(hermes: &Path, board: &str, task_id: &str) -> Result<Value, HermesError> {
+    let args = task_args("show", board, task_id)?;
+    let out = spawn_hermes(hermes, &args, BOARD)?;
+    json_of(&args, out)
 }
 
 /// A board task id as Hermes makes them (`t_` + lowercase hex, `kanban_db.py`
@@ -731,32 +773,132 @@ esac"#,
     }
 
     #[test]
-    fn kanban_list_passes_hermes_json_through() {
+    fn kanban_list_names_its_board_before_the_verb() {
         let h = fake("kanban");
-        let v = kanban_list(&h, false).unwrap();
+        let v = kanban_list(&h, "default", false).unwrap();
         assert_eq!(v[0]["id"], "t_1");
-        assert_eq!(argv(&h), "kanban list --json\n");
+        assert_eq!(argv(&h), "kanban --board default list --json\n");
     }
 
     #[test]
-    fn kanban_list_with_archived_adds_the_flag() {
+    fn kanban_list_with_archived_adds_the_flag_after_the_verb() {
         let h = fake("kanbanarch");
-        kanban_list(&h, true).unwrap();
-        assert_eq!(argv(&h), "kanban list --json --archived\n");
+        kanban_list(&h, "site-2", true).unwrap();
+        assert_eq!(argv(&h), "kanban --board site-2 list --json --archived\n");
     }
 
     #[test]
     fn kanban_list_that_is_not_json_fails_visibly() {
         let h = fake_hermes(&tmp("kanbanbad"), "echo 'Board not found'");
-        match kanban_list(&h, false) {
+        match kanban_list(&h, "default", false) {
             Err(HermesError::Parse {
                 output, command, ..
             }) => {
                 assert_eq!(output, "Board not found\n");
-                assert_eq!(command, "hermes kanban list --json");
+                assert_eq!(command, "hermes kanban --board default list --json");
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// Hermes 1.1.0 `boards list --json` (fields as `hermes_cli/kanban.py` prints them),
+    /// made-up boards; `db_path`/`default_workdir` point at paths that do not exist.
+    const BOARDS: &str = r#"[{"slug":"default","name":"Default","description":"","icon":"","color":"","archived":false,"is_current":true,"project_id":null,"project_profile":null,"counts":{"ready":1},"total":1,"default_workdir":"/nonexistent-xp128/work","db_path":"/nonexistent-xp128/kanban.db"}]"#;
+
+    #[test]
+    fn kanban_boards_runs_boards_list_json_and_passes_db_path_through_unopened() {
+        let dir = tmp("boards");
+        let h = fake_hermes(
+            &dir,
+            &format!("printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\nprintf '%s\\n' '{BOARDS}'"),
+        );
+        let v = kanban_boards(&h).unwrap();
+        assert_eq!(argv(&h), "kanban\nboards\nlist\n--json\n--end--\n");
+        assert_eq!(v[0]["slug"], "default");
+        // Handed on as Hermes printed it, never opened or created.
+        assert_eq!(v[0]["db_path"], "/nonexistent-xp128/kanban.db");
+        assert_eq!(v[0]["default_workdir"], "/nonexistent-xp128/work");
+        assert!(!Path::new("/nonexistent-xp128").exists());
+    }
+
+    #[test]
+    fn every_board_read_carries_board_before_the_verb_and_never_switch() {
+        let h = fake_hermes(
+            &tmp("boardargs"),
+            r#"printf '%s\n' "$@" --end-- >> "$0.argv"
+case "$4" in
+  list|runs) printf '[]\n' ;;
+  show) printf '{"task":{"id":"t_1"},"parents":[],"children":[],"comments":[],"events":[],"runs":[]}\n' ;;
+esac"#,
+        );
+        kanban_list(&h, "b", false).unwrap();
+        kanban_runs(&h, "b", "t_1").unwrap();
+        kanban_show(&h, "b", "t_1").unwrap();
+        let calls: Vec<Vec<String>> = argv(&h)
+            .split("--end--\n")
+            .filter(|c| !c.is_empty())
+            .map(|c| c.lines().map(str::to_string).collect())
+            .collect();
+        assert_eq!(calls.len(), 3);
+        for (call, verb) in calls.iter().zip(["list", "runs", "show"]) {
+            assert_eq!(&call[..4], ["kanban", "--board", "b", verb], "{call:?}");
+            assert!(
+                !call.iter().any(|a| a == "switch" || a == "--all"),
+                "{call:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn board_slugs_follow_hermes_form_on_the_exact_string() {
+        for ok in ["default", "a", "0", "site-2", "my_board", &"a".repeat(64)] {
+            assert!(valid_board_slug(ok), "{ok:?}");
+        }
+        for bad in [
+            "",
+            "-h",
+            "--all",
+            "_a",
+            "Default",
+            "a b",
+            " a",
+            "a ",
+            "a\n",
+            "a/b",
+            "../a",
+            "a;id",
+            "$(id)",
+            "é",
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_board_slug(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn bad_board_slugs_never_reach_argv() {
+        let h = fake("slugbad");
+        for bad in ["", "-h", "--all", "A", "a b", "a\n", "switch default"] {
+            assert!(
+                matches!(kanban_list(&h, bad, false), Err(HermesError::Spawn { .. })),
+                "{bad:?}"
+            );
+            assert!(
+                matches!(kanban_runs(&h, bad, "t_1"), Err(HermesError::Spawn { .. })),
+                "{bad:?}"
+            );
+            match kanban_show(&h, bad, "t_1") {
+                Err(HermesError::Spawn { command, message }) => {
+                    assert_eq!(command, "hermes kanban show");
+                    assert!(
+                        message.starts_with("not a board name Hermes uses"),
+                        "{message}"
+                    );
+                }
+                other => panic!("{bad:?}: {other:?}"),
+            }
+        }
+        assert_eq!(argv(&h), "");
     }
 
     #[test]
@@ -766,9 +908,9 @@ esac"#,
             r#"echo "$*" >> "$0.argv"
 printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary":"Done: x"}]\n'"#,
         );
-        let v = kanban_runs(&h, "t_e5a68fe0").unwrap();
+        let v = kanban_runs(&h, "default", "t_e5a68fe0").unwrap();
         assert_eq!(v[0]["summary"], "Done: x");
-        assert_eq!(argv(&h), "kanban runs --json t_e5a68fe0\n");
+        assert_eq!(argv(&h), "kanban --board default runs --json t_e5a68fe0\n");
     }
 
     #[test]
@@ -776,7 +918,10 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
         let h = fake("runsbad");
         for id in ["", "-h", "--all", "t 1", "t;id", "$(id)", "t_1\n"] {
             assert!(
-                matches!(kanban_runs(&h, id), Err(HermesError::Spawn { .. })),
+                matches!(
+                    kanban_runs(&h, "default", id),
+                    Err(HermesError::Spawn { .. })
+                ),
                 "{id:?}"
             );
         }
@@ -786,7 +931,7 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
     #[test]
     fn kanban_runs_errors_come_back_as_hermes_wrote_them() {
         let h = fake_hermes(&tmp("runsfail"), "echo 'no such task: t_0' >&2; exit 1");
-        match kanban_runs(&h, "t_0") {
+        match kanban_runs(&h, "default", "t_0") {
             Err(HermesError::Exit { stderr, .. }) => assert_eq!(stderr, "no such task: t_0\n"),
             other => panic!("{other:?}"),
         }
@@ -829,9 +974,12 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
             r#"printf '%s\n' "$@" --end-- >> "$0.argv"
 printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summary":null,"parents":[],"children":[],"comments":[],"events":[],"runs":[]}\n'"#,
         );
-        let v = kanban_show(&h, "t_8835da72").unwrap();
+        let v = kanban_show(&h, "site", "t_8835da72").unwrap();
         assert_eq!(v["task"]["title"], "Draft the menu page");
-        assert_eq!(argv(&h), "kanban\nshow\n--json\nt_8835da72\n--end--\n");
+        assert_eq!(
+            argv(&h),
+            "kanban\n--board\nsite\nshow\n--json\nt_8835da72\n--end--\n"
+        );
     }
 
     #[test]
@@ -840,7 +988,7 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
         for id in [
             "", "-h", "--all", "t_x", "t 1", "t_1;id", "$(id)", "t_1\n", "../t_1",
         ] {
-            match kanban_show(&h, id) {
+            match kanban_show(&h, "default", id) {
                 Err(HermesError::Spawn { command, message }) => {
                     assert_eq!(command, "hermes kanban show");
                     assert!(
@@ -858,7 +1006,7 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
     fn kanban_show_errors_come_back_as_hermes_wrote_them() {
         // Hermes 1.1.0: `no such task: <id>` on stderr, exit 1 (checked on the throwaway board).
         let h = fake_hermes(&tmp("showfail"), "echo 'no such task: t_0' >&2; exit 1");
-        match kanban_show(&h, "t_0") {
+        match kanban_show(&h, "default", "t_0") {
             Err(HermesError::Exit { stderr, code, .. }) => {
                 assert_eq!(stderr, "no such task: t_0\n");
                 assert_eq!(code, Some(1));
@@ -866,12 +1014,12 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
             other => panic!("{other:?}"),
         }
         let h = fake_hermes(&tmp("shownotjson"), "echo 'Board not found'");
-        match kanban_show(&h, "t_0") {
+        match kanban_show(&h, "default", "t_0") {
             Err(HermesError::Parse {
                 output, command, ..
             }) => {
                 assert_eq!(output, "Board not found\n");
-                assert_eq!(command, "hermes kanban show --json t_0");
+                assert_eq!(command, "hermes kanban --board default show --json t_0");
             }
             other => panic!("{other:?}"),
         }

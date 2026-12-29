@@ -8,6 +8,7 @@ import { isLauncher } from './apps/types';
 import { APP_TITLE } from './config';
 import { BOOT_MS } from './shell/Boot';
 import { msToNextMinute } from './shell/time';
+import { ONE_BOARD } from './test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   mockIPC(
     (cmd) => {
       if (cmd === 'projects') return { folders: [], chats: [], errors: [] };
+      if (cmd === 'kanban_boards') return ONE_BOARD;
       if (cmd === 'kanban_list' || cmd === 'profile_list') return [];
       return null;
     },

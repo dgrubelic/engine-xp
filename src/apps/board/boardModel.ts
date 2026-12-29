@@ -7,8 +7,8 @@
  * always on (#126): the Done folder, and done tasks below the open ones in agent and project
  * folders.
  */
-import { isNeedsYou, NO_ASSIGNEE, type BoardTask } from '../chats/contacts';
-import type { KanbanTask } from '../../hermes/board';
+import { isNeedsYou, NO_ASSIGNEE, taskKey, type BoardTask } from '../chats/contacts';
+import type { BoardInfo, KanbanTask } from '../../hermes/board';
 import type { ProjectFolder } from '../../hermes/projects';
 
 /** One task of the read: the fields the Board shows (Hermes sends all 27; see KanbanTask). */
@@ -38,7 +38,11 @@ export const DONE_PAGE = 200;
 export const ALL_PROJECTS = '*';
 export const NO_PROJECT = '-';
 
-/** Where each task shows: `ProjectFolder.key`, null = No project. Missing = not known yet. */
+/** Board filter (the toolbar's Board: box, #128): every board, or one board's slug. */
+export const ALL_BOARDS = '*';
+
+/** Where each task shows, by task key (board + id): `ProjectFolder.key`, null = No project.
+ * Missing = not known yet. */
 export type Places = ReadonlyMap<string, string | null>;
 
 export type FolderId = 'needs-you' | `status:${string}` | `agent:${string}` | `project:${string}`;
@@ -48,7 +52,7 @@ export const statusFolder = (s: string): FolderId => `status:${s}`;
 export const agentFolder = (a: string | null): FolderId => `agent:${a ?? ''}`;
 export const projectFolder = (key: string): FolderId => `project:${key}`;
 
-export type GroupBy = 'status' | 'agent' | 'project' | 'none';
+export type GroupBy = 'status' | 'agent' | 'project' | 'board' | 'none';
 
 export { NO_ASSIGNEE };
 export const NO_PROJECT_NAME = 'No project';
@@ -59,9 +63,21 @@ export function isOpen(t: Pick<BoardTask, 'status'>): boolean {
 
 export function matchesProject(t: BoardTask, filter: string, places: Places): boolean {
   if (filter === ALL_PROJECTS) return true;
-  if (!places.has(t.id)) return false;
-  const place = places.get(t.id) ?? null;
+  const key = taskKey(t);
+  if (!places.has(key)) return false;
+  const place = places.get(key) ?? null;
   return filter === NO_PROJECT ? place === null : place === filter;
+}
+
+/** The Board: filter (#128); it combines with Project:. */
+export function matchesBoard(t: Pick<BoardTask, 'board'>, filter: string): boolean {
+  return filter === ALL_BOARDS || t.board === filter;
+}
+
+/** A board as shown (Board: box, column, line 2, reading pane): Hermes's name (the slug when
+ * it has none, or when the board is not in the list any more). */
+export function boardName(slug: string, boards: readonly BoardInfo[]): string {
+  return boards.find((b) => b.slug === slug)?.name ?? slug;
 }
 
 /** Find: the open folder by title or id, case-insensitive. */
@@ -82,10 +98,12 @@ export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolea
       return t.status === value;
     case 'agent':
       return t.status !== 'archived' && (t.assignee ?? '') === value;
-    case 'project':
+    case 'project': {
+      const key = taskKey(t);
       return (
-        t.status !== 'archived' && places.has(t.id) && (places.get(t.id) ?? NO_PROJECT) === value
+        t.status !== 'archived' && places.has(key) && (places.get(key) ?? NO_PROJECT) === value
       );
+    }
     default:
       return false;
   }
@@ -132,6 +150,8 @@ export interface TreeOptions {
   /** The read already holds archived tasks (it ran with `--archived`). */
   archivedKnown: boolean;
   filter: string;
+  /** The Board: filter (`ALL_BOARDS` or a slug); counts follow it as they follow Project:. */
+  boardFilter?: string;
   /** The desktop's project folders (ProjectsProvider snapshot). */
   projects: readonly ProjectFolder[];
   /** Tasks placed yet (false until `board_places` answered once). */
@@ -156,12 +176,14 @@ export function folderTree(
     if (t.status === 'archived' && !o.showArchived) continue;
     agents.add(t.assignee ?? '');
     if (!matchesProject(t, o.filter, places)) continue;
+    if (!matchesBoard(t, o.boardFilter ?? ALL_BOARDS)) continue;
     if (isNeedsYou(t)) needsYou += 1;
     byStatus.set(t.status, (byStatus.get(t.status) ?? 0) + 1);
     if (!isOpen(t)) continue;
     byAgent.set(t.assignee ?? '', (byAgent.get(t.assignee ?? '') ?? 0) + 1);
-    if (places.has(t.id)) {
-      const key = places.get(t.id) ?? NO_PROJECT;
+    const tk = taskKey(t);
+    if (places.has(tk)) {
+      const key = places.get(tk) ?? NO_PROJECT;
       byProject.set(key, (byProject.get(key) ?? 0) + 1);
     }
   }
@@ -237,8 +259,9 @@ export function taskProject(
   places: Places,
   projects: readonly ProjectFolder[],
 ): string {
-  if (!places.has(t.id)) return '';
-  return projectLabel(places.get(t.id) ?? NO_PROJECT, projects);
+  const key = taskKey(t);
+  if (!places.has(key)) return '';
+  return projectLabel(places.get(key) ?? NO_PROJECT, projects);
 }
 
 export interface TaskGroup {
@@ -255,23 +278,24 @@ export interface TaskGroup {
 export const DONE_GROUP = 'done-below';
 
 /** Group by status (Hermes's order), agent (A-Z, no assignee last), project (desktop folder
- * order, No project last) or none. Within a group: Hermes's list order. */
+ * order, No project last), board (`boards list` order, #128) or none. Within a group: Hermes's
+ * list order. */
 export function groupTasks(
   tasks: readonly BoardItem[],
   by: GroupBy,
   places: Places,
   projects: readonly ProjectFolder[],
+  boards: readonly BoardInfo[] = [],
 ): TaskGroup[] {
   if (by === 'none') return [{ key: 'all', title: '', tasks: [...tasks] }];
   const groups = new Map<string, BoardItem[]>();
-  const keyOf = (t: BoardItem): string =>
-    by === 'status'
-      ? t.status
-      : by === 'agent'
-        ? (t.assignee ?? '')
-        : places.has(t.id)
-          ? (places.get(t.id) ?? NO_PROJECT)
-          : '';
+  const keyOf = (t: BoardItem): string => {
+    if (by === 'status') return t.status;
+    if (by === 'agent') return t.assignee ?? '';
+    if (by === 'board') return t.board;
+    const key = taskKey(t);
+    return places.has(key) ? (places.get(key) ?? NO_PROJECT) : '';
+  };
   for (const t of tasks) {
     const k = keyOf(t);
     const list = groups.get(k);
@@ -289,18 +313,18 @@ export function groupTasks(
       const i = projects.findIndex((p) => p.key === k);
       return i === -1 ? 1e5 : i;
     }
+    if (by === 'board') {
+      const i = boards.findIndex((b) => b.slug === k);
+      return i === -1 ? 1e5 : i;
+    }
     return 0;
   };
-  const title = (k: string): string =>
-    by === 'status'
-      ? k
-      : by === 'agent'
-        ? k === ''
-          ? NO_ASSIGNEE
-          : k
-        : k === ''
-          ? 'Project not known yet'
-          : projectLabel(k, projects);
+  const title = (k: string): string => {
+    if (by === 'status') return k;
+    if (by === 'agent') return k === '' ? NO_ASSIGNEE : k;
+    if (by === 'board') return boardName(k, boards);
+    return k === '' ? 'Project not known yet' : projectLabel(k, projects);
+  };
   return [...groups.entries()]
     .sort(([a], [b]) => {
       const d = order(a) - order(b);
@@ -403,7 +427,7 @@ export function placeKey(tasks: readonly BoardItem[]): string {
   return tasks
     .map(
       (t) =>
-        `${t.id}|${t.assignee ?? ''}|${t.created_by ?? ''}|${t.project_id ?? ''}|${t.workspace_kind ?? ''}|${t.workspace_path ?? ''}`,
+        `${taskKey(t)}|${t.assignee ?? ''}|${t.created_by ?? ''}|${t.project_id ?? ''}|${t.workspace_kind ?? ''}|${t.workspace_path ?? ''}`,
     )
     .join('\n');
 }

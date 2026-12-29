@@ -83,40 +83,57 @@ async fn profile_list(
     .await
 }
 
+/// `hermes kanban boards list --json` (#128): Hermes's JSON as is (never `--all`).
+#[tauri::command]
+async fn kanban_boards(
+    connections: State<'_, Shared>,
+    connection_id: String,
+) -> Result<Value, HermesError> {
+    with_hermes(&connections, connection_id, |_, _, h| {
+        calls::kanban_boards(&h)
+    })
+    .await
+}
+
+/// `hermes kanban --board <slug> list --json`: Hermes's JSON as is.
 #[tauri::command]
 async fn kanban_list(
     connections: State<'_, Shared>,
     connection_id: String,
+    board: String,
     archived: Option<bool>,
 ) -> Result<Value, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
-        calls::kanban_list(&h, archived.unwrap_or(false))
+        calls::kanban_list(&h, &board, archived.unwrap_or(false))
     })
     .await
 }
 
-/// `hermes kanban runs --json <task>` (the log of Wingy (assistant), #31): Hermes's JSON as is.
+/// `hermes kanban --board <slug> runs --json <task>` (the log of Wingy (assistant), #31): Hermes's JSON as is.
 #[tauri::command]
 async fn kanban_runs(
     connections: State<'_, Shared>,
     connection_id: String,
+    board: String,
     task_id: String,
 ) -> Result<Value, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
-        calls::kanban_runs(&h, &task_id)
+        calls::kanban_runs(&h, &board, &task_id)
     })
     .await
 }
 
-/// `hermes kanban show --json <task>` (the Board's selected task, #91): Hermes's JSON as is.
+/// `hermes kanban --board <slug> show --json <task>` (the Board's selected task, #91):
+/// Hermes's JSON as is.
 #[tauri::command]
 async fn kanban_show(
     connections: State<'_, Shared>,
     connection_id: String,
+    board: String,
     task_id: String,
 ) -> Result<Value, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
-        calls::kanban_show(&h, &task_id)
+        calls::kanban_show(&h, &board, &task_id)
     })
     .await
 }
@@ -155,6 +172,8 @@ const WATCH_EVENT: &str = "board-watch";
 #[serde(rename_all = "camelCase")]
 struct WatchPayload {
     connection_id: String,
+    /// The board the watch runs on (its events' task ids belong to it).
+    board: String,
     event: WatchEvent,
 }
 
@@ -170,23 +189,32 @@ impl Watches {
     }
 }
 
-/// Make sure `hermes kanban watch` runs for the connection (a no-op while it does; started
-/// again if it had exited). Events arrive as the `board-watch` event.
+/// Make sure `hermes kanban --board <board> watch` runs for the connection (a no-op while it
+/// does on that board; started again if it had exited; the old one stopped first when the
+/// current board changed, #128). Events arrive as the `board-watch` event.
 #[tauri::command]
-async fn board_watch(app: AppHandle, connection_id: String) -> Result<(), HermesError> {
+async fn board_watch(
+    app: AppHandle,
+    connection_id: String,
+    board: String,
+) -> Result<(), HermesError> {
     tauri::async_runtime::spawn_blocking(move || {
         let watches = app.state::<Arc<Watches>>();
         let mut map = watches.0.lock().unwrap_or_else(|e| e.into_inner());
-        if map.get(&connection_id).is_some_and(BoardWatch::is_running) {
-            return Ok(());
+        if let Some(old) = map.get(&connection_id) {
+            if old.is_running() && old.board() == board {
+                return Ok(());
+            }
+            old.stop();
         }
         let hermes = app.state::<Shared>().hermes_path(&connection_id)?;
-        let (emitter, id) = (app.clone(), connection_id.clone());
-        let watch = BoardWatch::start(&hermes, move |event| {
+        let (emitter, id, slug) = (app.clone(), connection_id.clone(), board.clone());
+        let watch = BoardWatch::start(&hermes, &board, move |event| {
             let _ = emitter.emit(
                 WATCH_EVENT,
                 WatchPayload {
                     connection_id: id.clone(),
+                    board: slug.clone(),
                     event,
                 },
             );
@@ -865,6 +893,7 @@ fn main() {
             set_hermes_path,
             hermes_version,
             profile_list,
+            kanban_boards,
             kanban_list,
             kanban_runs,
             kanban_show,

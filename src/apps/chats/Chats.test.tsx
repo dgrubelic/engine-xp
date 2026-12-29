@@ -12,6 +12,7 @@ import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
 import board from './fixtures/kanban-list.json';
 import { BOARD_POLL_MS } from './useBoard';
+import { onDefault, ONE_BOARD } from '../../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -73,6 +74,8 @@ function fakeBridge(state: BridgeState) {
   mockIPC((cmd) => {
     calls.push(cmd);
     switch (cmd) {
+      case 'kanban_boards':
+        return ONE_BOARD;
       case 'kanban_list':
         return state.boardFail ? reject(BOARD_FAILED) : (state.board ?? []);
       case 'hermes_version':
@@ -422,7 +425,7 @@ describe('Chats status from the Hermes board', () => {
     ).toEqual(['default claude-sonnet-5', 'writer claude-sonnet-5']);
     expect(
       screen.getByText(
-        'Status reads the Hermes board (hermes kanban list) every 10 s; Wingy shares the same read.',
+        'Status reads every Hermes board (hermes kanban list): the current board every 10 s, the other boards every 60 s, so a task on another board can show up to about a minute late. Wingy shares the same read.',
       ),
     ).toBeTruthy();
   });
@@ -482,6 +485,8 @@ describe('Chats status from the Hermes board', () => {
     mockIPC(
       (cmd, args) => {
         switch (cmd) {
+          case 'kanban_boards':
+            return ONE_BOARD;
           case 'kanban_list':
             return [];
           case 'hermes_version':
@@ -563,6 +568,8 @@ describe('Chats status from the Hermes board', () => {
     mockIPC(
       (cmd, args) => {
         switch (cmd) {
+          case 'kanban_boards':
+            return ONE_BOARD;
           case 'kanban_list':
             return [];
           case 'hermes_version':
@@ -735,7 +742,7 @@ describe('Chats contact right-click menu (#94)', () => {
     await screen.findByRole('region', { name: 'Board · coder' });
     await waitFor(() =>
       expect(document.querySelector('.board__row--selected')?.getAttribute('data-task')).toBe(
-        't_a1b2c3d4',
+        onDefault('t_a1b2c3d4'),
       ),
     );
   });

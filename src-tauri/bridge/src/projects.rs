@@ -566,6 +566,12 @@ pub struct TaskWhere {
     pub workspace_kind: Option<String>,
     #[serde(default)]
     pub workspace_path: Option<String>,
+    /// The project the task's BOARD is bound to (`boards list` `project_id` +
+    /// `project_profile`, #128); used only when the task has no `project_id` of its own.
+    #[serde(default)]
+    pub board_project_id: Option<String>,
+    #[serde(default)]
+    pub board_project_profile: Option<String>,
 }
 
 /// Which rule put a board task in its project.
@@ -577,6 +583,9 @@ pub enum PlacedBy {
     ProjectId,
     /// The task's `workspace_path`, by the same longest-folder rule as chats ([`place`]).
     WorkingFolder,
+    /// The project its board is bound to (`hermes project bind-board`), for a task without a
+    /// `project_id` of its own (#128).
+    Board,
 }
 
 /// Where one board task shows: a desktop folder, or No project (`folder` `None`).
@@ -598,12 +607,15 @@ pub struct TaskProject {
 /// Which desktop folder each board task belongs to, with the projects the desktop already
 /// loaded (the [`Snapshot`]'s, handed back by the UI; nothing is read from Hermes here):
 /// 1. Hermes's `project_id`, matched by id;
-/// 2. otherwise the `workspace_path`, through [`place`] (the chats' longest-folder rule, so
+/// 2. otherwise the project its board is bound to (`board_project_id`, in
+///    `board_project_profile`'s projects; #128), matched by id;
+/// 3. otherwise the `workspace_path`, through [`place`] (the chats' longest-folder rule, so
 ///    `site-old` never matches `site`);
-/// 3. never the title. Anything else, and every `scratch` workspace, is No project.
+/// 4. never the title. Anything else, and every `scratch` workspace, is No project.
 ///
 /// Project ids are unique per profile only, so the creator's projects are tried first (Hermes
 /// resolves `project_id` in the creator's store), then the assignee's, then everyone else's.
+/// A board binding is looked up in its `project_profile`'s projects first.
 pub fn place_tasks(projects: &[Project], tasks: &[TaskWhere]) -> Vec<TaskProject> {
     fn field(v: &Option<String>) -> Option<&str> {
         v.as_deref().map(str::trim).filter(|s| !s.is_empty())
@@ -611,18 +623,22 @@ pub fn place_tasks(projects: &[Project], tasks: &[TaskWhere]) -> Vec<TaskProject
     tasks
         .iter()
         .map(|task| {
+            let own_id = field(&task.project_id);
+            let by_board = own_id.is_none() && field(&task.board_project_id).is_some();
             let rank = |p: &Project| {
-                if field(&task.created_by) == Some(p.profile.as_str()) {
+                if by_board && field(&task.board_project_profile) == Some(p.profile.as_str()) {
                     0
-                } else if field(&task.assignee) == Some(p.profile.as_str()) {
+                } else if field(&task.created_by) == Some(p.profile.as_str()) {
                     1
-                } else {
+                } else if field(&task.assignee) == Some(p.profile.as_str()) {
                     2
+                } else {
+                    3
                 }
             };
             let mut ordered: Vec<&Project> = projects.iter().collect();
             ordered.sort_by_key(|p| rank(p)); // stable: Hermes's order within each rank
-            let project_id = field(&task.project_id);
+            let project_id = own_id.or_else(|| field(&task.board_project_id));
             let path = match field(&task.workspace_kind) {
                 Some("scratch") => None,
                 _ => field(&task.workspace_path),
@@ -637,7 +653,11 @@ pub fn place_tasks(projects: &[Project], tasks: &[TaskWhere]) -> Vec<TaskProject
             let hit = place(&row, &ordered);
             let placed_by = hit.map(|p| {
                 if Some(p.id.as_str()) == project_id {
-                    PlacedBy::ProjectId
+                    if by_board {
+                        PlacedBy::Board
+                    } else {
+                        PlacedBy::ProjectId
+                    }
                 } else {
                     PlacedBy::WorkingFolder
                 }
@@ -808,11 +828,44 @@ mod tests {
             project_id: project_id.map(Into::into),
             workspace_kind: Some(kind.into()),
             workspace_path: path.map(Into::into),
+            ..TaskWhere::default()
         }
     }
 
     fn placed(projects: &[Project], t: TaskWhere) -> TaskProject {
         place_tasks(projects, &[t]).remove(0)
+    }
+
+    #[test]
+    fn board_binding_places_tasks_without_a_project_id_of_their_own() {
+        // Two profiles with the same project id: the binding's profile is looked up first.
+        let projects = [
+            project("user", "p_1", "Site", &["/Users/someone/code/site"]),
+            project("bob", "p_1", "Bob's", &["/Users/someone/code/bob"]),
+            project("user", "p_2", "Bakery", &["/Users/someone/code/bakery"]),
+        ];
+        let bound = |t: TaskWhere| TaskWhere {
+            board_project_id: Some("p_1".into()),
+            board_project_profile: Some("bob".into()),
+            ..t
+        };
+        let p = placed(&projects, bound(task("t_1", "scratch", None, None)));
+        assert_eq!(p.folder.as_deref(), Some("/Users/someone/code/bob"));
+        assert_eq!(p.profile.as_deref(), Some("bob"));
+        assert_eq!(p.placed_by, Some(PlacedBy::Board));
+        // The task's own project_id wins over its board's binding.
+        let p = placed(&projects, bound(task("t_2", "scratch", None, Some("p_2"))));
+        assert_eq!(p.project_id.as_deref(), Some("p_2"));
+        assert_eq!(p.placed_by, Some(PlacedBy::ProjectId));
+        // A binding the desktop does not know falls back to the working folder.
+        let p = placed(
+            &projects,
+            TaskWhere {
+                board_project_id: Some("p_9".into()),
+                ..task("t_3", "dir", Some("/Users/someone/code/bakery/x"), None)
+            },
+        );
+        assert_eq!(p.placed_by, Some(PlacedBy::WorkingFolder));
     }
 
     #[test]

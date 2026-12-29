@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { HermesFailure } from '../hermes/bridge';
 import type { ProjectFolder, ProjectsSnapshot } from '../hermes/projects';
 import { Desktop } from './Desktop';
+import { ONE_BOARD } from '../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -36,6 +37,7 @@ beforeEach(() => {
       // Folder windows show the connection's Hermes version in their status bar.
       if (cmd === 'connections') return [{ id: 'this-mac', version: 'Hermes Agent v1.1.0' }];
       // Wingy (#31): no profiles, an empty board, the board watch.
+      if (cmd === 'kanban_boards') return ONE_BOARD;
       if (cmd === 'profile_list' || cmd === 'kanban_list') return [];
       if (cmd === 'board_watch') return null;
       if (cmd !== 'projects') throw new Error(`unexpected command ${cmd}`);

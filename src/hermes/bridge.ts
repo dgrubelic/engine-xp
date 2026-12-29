@@ -83,10 +83,6 @@ export const hermes = {
     call<Connection>('set_hermes_path', { connectionId, path }),
   version: (connectionId: string) => call<string>('hermes_version', { connectionId }),
   profileList: (connectionId: string) => call<Profile[]>('profile_list', { connectionId }),
-  /** Hermes's own JSON from `hermes kanban list --json`, unchanged. `archived` adds
-   * `--archived` (only while the Board's View ▸ Show archived tasks is ticked, #92). */
-  kanbanList: (connectionId: string, archived = false) =>
-    call<unknown>('kanban_list', { connectionId, archived }),
   /** Only ever on the user's click (Add agent): `hermes profile create`. `cloneFrom` null = a
    * bare agent (`--no-credentials`). Resolves with what Hermes printed. */
   profileCreate: (

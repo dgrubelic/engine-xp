@@ -4,9 +4,10 @@
  * (or brings forward) Board; Board takes the request, opens Needs you with the task selected and
  * its block reason in the reading pane. One request at a time; a later one replaces it.
  */
-import { isTaskId } from '../../hermes/board';
+import { parseTaskKey } from '../chats/contacts';
 
 export interface ShowTaskRequest {
+  /** The task key (board + id, `taskKey`, #128). */
   taskId: string;
   /** Goes up with every request, so asking for the same task again shows it again. */
   seq: number;
@@ -26,9 +27,10 @@ export const showTaskRequests = {
     return () => listeners.delete(listener);
   },
   get: (): ShowTaskRequest | null => request,
-  /** Asks Board to show this task. Ids that are not Hermes task ids are ignored. */
+  /** Asks Board to show this task (its task key). Anything that is not board + a Hermes task
+   * id is ignored. */
   ask: (taskId: string): boolean => {
-    if (!isTaskId(taskId)) return false;
+    if (parseTaskKey(taskId) === null) return false;
     seq += 1;
     request = { taskId, seq };
     emit();

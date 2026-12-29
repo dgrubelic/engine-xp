@@ -1,9 +1,11 @@
 /**
- * The Hermes board beyond `kanban list`: one task's runs and the live board watch (#31), one
- * task's detail and the project each task belongs to (#91). All Hermes calls go through the
- * desktop app's one spawn function (`src-tauri/bridge`): `kanban runs --json <task>`, `kanban
- * show --json <task>` and one long-running `kanban watch` per connection. Hermes's JSON and
- * lines come back unchanged. READ-ONLY: no kanban write verb is ever called from here.
+ * The Hermes boards: the board list and each board's tasks (#128), one task's runs and the
+ * live board watch (#31), one task's detail and the project each task belongs to (#91). All
+ * Hermes calls go through the desktop app's one spawn function (`src-tauri/bridge`): `kanban
+ * boards list --json`, and `kanban --board <slug> list|runs|show|watch`, the board ALWAYS named
+ * before the verb (the current one too; we never run `boards switch` or set
+ * `HERMES_KANBAN_BOARD`). Hermes's JSON and lines come back unchanged. READ-ONLY: no kanban
+ * write verb is ever called from here.
  */
 import { isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -33,22 +35,104 @@ export type WatchEvent =
 
 export interface WatchPayload {
   connectionId: string;
+  /** The board the watch runs on: its events' task ids belong to it (#128). */
+  board: string;
   event: WatchEvent;
 }
 
-/** `hermes kanban runs --json <task>`: Hermes's list of runs. Anything else fails visibly. */
-export async function kanbanRuns(connectionId: string, taskId: string): Promise<BoardRun[]> {
-  const json = await call<unknown>('kanban_runs', { connectionId, taskId });
+// ---- Boards (#128) ----------------------------------------------------------------------------
+
+/** A board slug as Hermes 1.1.0 makes them, on the exact string (the Rust side checks the
+ * same): anything else never reaches argv. */
+export function isBoardSlug(slug: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(slug) && !slug.includes('\n');
+}
+
+/** One board of `hermes kanban boards list --json`: the fields the app reads. Hermes also
+ * sends `db_path` and `default_workdir`; they are passed through by the desktop app and never
+ * read here (no field for them, nothing opens them). */
+export interface BoardInfo {
+  slug: string;
+  /** Hermes's `name`; the slug when Hermes has none. */
+  name: string;
+  isCurrent: boolean;
+  /** `hermes project bind-board`: the project (id + profile) its tasks belong to. */
+  projectId: string | null;
+  projectProfile: string | null;
+}
+
+function refuseBoard(command: string, board: string): HermesError {
+  return new HermesError({
+    kind: 'spawn',
+    command,
+    message: `not a board name Hermes uses: ${JSON.stringify(board)}`,
+  });
+}
+
+/** `hermes kanban boards list --json` (never `--all`: archived boards stay out), in Hermes's
+ * order. A board whose slug is not Hermes's form is left out (it could never be named in a
+ * read); anything that is not a list fails visibly. */
+export async function kanbanBoards(connectionId: string): Promise<BoardInfo[]> {
+  return boardsOf(await call<unknown>('kanban_boards', { connectionId }));
+}
+
+/** Reads `boards list --json` (see `kanbanBoards`). */
+export function boardsOf(json: unknown): BoardInfo[] {
+  if (!Array.isArray(json)) {
+    throw new HermesError({
+      kind: 'parse',
+      command: 'hermes kanban boards list --json',
+      message: 'not the board list Hermes prints',
+      output: JSON.stringify(json).slice(0, 2000),
+    });
+  }
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v : null);
+  return json.flatMap((b: unknown): BoardInfo[] => {
+    if (typeof b !== 'object' || b === null) return [];
+    const r = b as Record<string, unknown>;
+    if (typeof r.slug !== 'string' || !isBoardSlug(r.slug) || r.archived === true) return [];
+    return [
+      {
+        slug: r.slug,
+        name: text(r.name) ?? r.slug,
+        isCurrent: r.is_current === true,
+        projectId: text(r.project_id),
+        projectProfile: text(r.project_profile),
+      },
+    ];
+  });
+}
+
+/** `hermes kanban --board <slug> list --json`: Hermes's own JSON, unchanged. `archived` adds
+ * `--archived` (only while the Board's View ▸ Show archived tasks is ticked, #92). */
+export function kanbanList(connectionId: string, board: string, archived = false) {
+  if (!isBoardSlug(board)) return Promise.reject(refuseBoard('hermes kanban list', board));
+  return call<unknown>('kanban_list', { connectionId, board, archived });
+}
+
+/** `hermes kanban --board <slug> runs --json <task>`: Hermes's list of runs. Anything else
+ * fails visibly. */
+export async function kanbanRuns(
+  connectionId: string,
+  board: string,
+  taskId: string,
+): Promise<BoardRun[]> {
+  if (!isBoardSlug(board)) throw refuseBoard('hermes kanban runs', board);
+  const json = await call<unknown>('kanban_runs', { connectionId, board, taskId });
   if (!Array.isArray(json)) {
     throw new Error(
-      `hermes kanban runs --json ${taskId} did not answer with a list: ${JSON.stringify(json)}`,
+      `hermes kanban --board ${board} runs --json ${taskId} did not answer with a list: ${JSON.stringify(json)}`,
     );
   }
   return json as BoardRun[];
 }
 
-/** Make sure `hermes kanban watch` runs for the connection (no-op while it does). */
-export const watchBoard = (connectionId: string) => call<null>('board_watch', { connectionId });
+/** Make sure `hermes kanban --board <board> watch` runs for the connection (no-op while it
+ * does on that board; moved to `board` when the current board changed). */
+export function watchBoard(connectionId: string, board: string) {
+  if (!isBoardSlug(board)) return Promise.reject(refuseBoard('hermes kanban watch', board));
+  return call<null>('board_watch', { connectionId, board });
+}
 
 /** Every board watch event of every connection. Outside the desktop app: nothing. */
 export function onBoardWatch(handler: (payload: WatchPayload) => void): Promise<UnlistenFn> {
@@ -145,10 +229,15 @@ export function isTaskId(id: string): boolean {
   return /^t_[0-9a-f]{1,62}$/.test(id);
 }
 
-/** `hermes kanban show --json <task>`. A bad id never reaches the desktop app: it fails here
- * with the same text the Rust side gives (for the XP error dialog). Hermes's own errors (e.g.
- * `no such task: <id>`) come back unchanged. Run it only for the selected task. */
-export async function kanbanShow(connectionId: string, taskId: string): Promise<TaskDetail> {
+/** `hermes kanban --board <slug> show --json <task>`. A bad id or slug never reaches the
+ * desktop app: it fails here with the same text the Rust side gives (for the XP error dialog).
+ * Hermes's own errors (e.g. `no such task: <id>`) come back unchanged. Run it only for the
+ * selected task. */
+export async function kanbanShow(
+  connectionId: string,
+  board: string,
+  taskId: string,
+): Promise<TaskDetail> {
   if (!isTaskId(taskId)) {
     throw new HermesError({
       kind: 'spawn',
@@ -156,7 +245,8 @@ export async function kanbanShow(connectionId: string, taskId: string): Promise<
       message: `not a task id Hermes uses: ${JSON.stringify(taskId)}`,
     });
   }
-  return taskDetail(await call<unknown>('kanban_show', { connectionId, taskId }), taskId);
+  if (!isBoardSlug(board)) throw refuseBoard('hermes kanban show', board);
+  return taskDetail(await call<unknown>('kanban_show', { connectionId, board, taskId }), taskId);
 }
 
 /** Checks the shape of a `show --json` answer; anything else fails visibly, no repair. */
@@ -285,18 +375,21 @@ export interface TaskPlacement {
   /** The matched project (profile + id); null = No project. */
   profile: string | null;
   projectId: string | null;
-  /** Which rule placed it: Hermes's `project_id`, or the working folder; null = No project. */
-  placedBy: 'projectId' | 'workingFolder' | null;
+  /** Which rule placed it: Hermes's `project_id`, its board's bound project (#128), or the
+   * working folder; null = No project. */
+  placedBy: 'projectId' | 'board' | 'workingFolder' | null;
   /** The working folder that placed it ("placed by working folder <path>"); only with
    * `workingFolder`. */
   path: string | null;
 }
 
-/** The task fields the lookup reads; nothing else (no body) goes to the desktop app. */
+/** The task fields the lookup reads; nothing else (no body) goes to the desktop app. `id` is
+ * the app's task key (board + id, `taskKey`); the board's bound project, if any, goes along
+ * and counts only when the task has no `project_id` of its own (#128). */
 export type TaskWhere = Pick<
   KanbanTask,
   'id' | 'assignee' | 'created_by' | 'project_id' | 'workspace_kind' | 'workspace_path'
->;
+> & { board_project_id?: string | null; board_project_profile?: string | null };
 
 /**
  * Which desktop folder each task belongs to, with the projects the desktop already loaded
@@ -320,6 +413,8 @@ export function placeTasks(
       project_id: t.project_id,
       workspace_kind: t.workspace_kind,
       workspace_path: t.workspace_path,
+      board_project_id: t.board_project_id ?? null,
+      board_project_profile: t.board_project_profile ?? null,
     })),
   });
 }

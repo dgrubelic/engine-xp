@@ -2,11 +2,13 @@
  * Board (#92): the Hermes board in the form of Outlook 2003 Tasks. Navigation Pane folder list
  * on the left (Needs you, By status, By agent, By project), the task list in the middle (two
  * lines per task, or the wide table with the reading pane off), the reading pane on the right
- * (#93, `ReadingPane.tsx`), the Advanced toolbar's Current View box as the Project: filter,
- * and Outlook's "Filter Applied" in the folder banner and status bar.
+ * (#93, `ReadingPane.tsx`), the Advanced toolbar's Current View box as the Project: filter
+ * (and, with 2+ Hermes boards, the Board: filter beside it, #128), and Outlook's "Filter
+ * Applied" in the folder banner and status bar.
  *
- * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
- * (`useBoardRead`, the same one Chats and Wingy use): no second poll, no `kanban stats`.
+ * READ-ONLY. Every task comes from the shared read of every Hermes board (`useBoardRead`, the
+ * same one Chats and Wingy use; current board every 10 s, the others every 60 s): no second
+ * poll, no `kanban stats`. A task is its board + id (`taskKey`) everywhere here.
  * Done tasks are in that read: the Done folder and the done part of agent and project folders
  * (#126) load the newest `DONE_PAGE` rows, "Show older" adds a page.
  */
@@ -33,6 +35,7 @@ import { usePlaces } from '../explorer/places';
 import { navKey } from '../explorer/navigation';
 import { Grip, Toolbar, ToolbarButton, ToolbarSeparator } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
+import { taskKey } from '../chats/contacts';
 import type { AppProps } from '../types';
 import { boardAsk, subscribeBoardAsk, type BoardLink } from './boardLinks';
 import { ReadingPane } from './ReadingPane';
@@ -43,7 +46,10 @@ import { showTaskRequests, type ShowTaskRequest } from './showTask';
 import { described } from '../../shell/described';
 import {
   agentFolder,
+  ALL_BOARDS,
   ALL_PROJECTS,
+  boardName,
+  matchesBoard,
   dateGroups,
   DONE_GROUP,
   DONE_PAGE,
@@ -91,6 +97,7 @@ const GROUP_LABEL: Record<GroupBy, string> = {
   status: 'Status',
   agent: 'Agent',
   project: 'Project',
+  board: 'Board',
   none: 'None',
 };
 
@@ -103,6 +110,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const [folder, setFolder] = useState<FolderId>(NEEDS_YOU);
   const [back, setBack] = useState<FolderId[]>([]);
   const [filter, setFilter] = useState(ALL_PROJECTS);
+  const [boardPick, setBoardPick] = useState(ALL_BOARDS);
   const [find, setFind] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [groupBy, setGroupBy] = useState<GroupBy>('status');
@@ -122,7 +130,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const jump = useSyncExternalStore(showTaskRequests.subscribe, showTaskRequests.get);
   const [jumped, setJumped] = useState<ShowTaskRequest | null>(null);
 
-  const { read, refresh } = useBoardRead(THIS_MAC, showError, showArchived);
+  const { read, refresh, readNow } = useBoardRead(THIS_MAC, showError, showArchived);
+  // The Board window opening reads `boards list` and every board at once (#128).
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  const boards = useMemo(() => read?.boards ?? [], [read?.boards]);
+  // One board: no Board: box, column, line-2 name or Group by entry (only the reading pane's
+  // Board: line); they come and go with `boards list` (#128).
+  const multi = boards.length > 1;
+  const boardFilter = multi ? boardPick : ALL_BOARDS;
   const projects = useMemo(() => snapshot?.folders ?? [], [snapshot]);
   const readTasks = useMemo<BoardItem[]>(() => {
     const all = (read?.tasks ?? []) as BoardItem[];
@@ -140,8 +157,14 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const tasks = held.tasks;
   const now = read?.at ?? 0;
 
-  // Where each task shows (#91's `board_places`, the same rule that places chats).
-  const placements = useTaskPlaces(snapshot, tasks, (e) => showError(e, { title: 'Board' }));
+  // Where each task shows (#91's `board_places`, the same rule that places chats), by task key;
+  // a bound board's tasks count as its project (#128).
+  const placements = useTaskPlaces(
+    snapshot,
+    tasks,
+    (e) => showError(e, { title: 'Board' }),
+    boards,
+  );
   const places = useMemo(
     () =>
       new Map<string, string | null>(
@@ -157,10 +180,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
         showArchived,
         archivedKnown: read?.archived ?? false,
         filter,
+        boardFilter,
         projects,
         placed: isPlaced,
       }),
-    [tasks, places, showArchived, read?.archived, filter, projects, isPlaced],
+    [tasks, places, showArchived, read?.archived, filter, boardFilter, projects, isPlaced],
   );
   const allFolders = [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)];
   // A folder that went away (Show archived unticked, an agent without tasks) falls back to
@@ -173,6 +197,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
     setJumped(jump);
     setFind('');
     setFilter(ALL_PROJECTS);
+    setBoardPick(ALL_BOARDS);
     setReadingPane(true);
     setSelected(jump.taskId);
     setRevealing(jump.taskId);
@@ -189,8 +214,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
     [tasks, current, places, find],
   );
   const shown = useMemo(
-    () => inCurrent.filter((t) => matchesProject(t, filter, places)),
-    [inCurrent, filter, places],
+    () =>
+      inCurrent.filter((t) => matchesProject(t, filter, places) && matchesBoard(t, boardFilter)),
+    [inCurrent, filter, boardFilter, places],
   );
   // The open part (grouped as View ▸ Group By says) and the done part (newest first; sorted once
   // per changed list, not per page or tick). Done and Archived are all done part.
@@ -202,9 +228,11 @@ function BoardWindow({ windowId }: { windowId: string }) {
       donePart: newestFirst(shown.filter((t) => t.status === 'done')),
     };
   }, [dated, split, shown]);
+  // Group By Board exists only with 2+ boards; with one it falls back to Status.
+  const grouping: GroupBy = groupBy === 'board' && !multi ? 'status' : groupBy;
   const openGroups = useMemo(
-    () => (openPart.length > 0 ? groupTasks(openPart, groupBy, places, projects) : []),
-    [openPart, groupBy, places, projects],
+    () => (openPart.length > 0 ? groupTasks(openPart, grouping, places, projects, boards) : []),
+    [openPart, grouping, places, projects, boards],
   );
   const groups: TaskGroup[] = useMemo(() => {
     const page = donePart.slice(0, doneLimit);
@@ -212,25 +240,29 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (page.length === 0) return openGroups;
     return [...openGroups, { key: DONE_GROUP, title: 'done', tasks: page, total: donePart.length }];
   }, [dated, donePart, doneLimit, now, openGroups]);
-  const filtered = filter !== ALL_PROJECTS;
+  const projectFiltered = filter !== ALL_PROJECTS;
+  const boardFiltered = boardFilter !== ALL_BOARDS;
+  const filtered = projectFiltered || boardFiltered;
   const isOpenGroup = (g: TaskGroup) => groupOpen.get(`${current}/${g.key}`) ?? !g.closed;
   // A task revealed by a reading-pane link (`revealTask`): on the first render of its folder,
   // the group that holds it opens (a closed date group such as Yesterday, or one the user shut),
   // so its row shows, selected. A "Show task" before the first read waits for it.
   if (revealing !== null && read) {
     setRevealing(null);
-    const g = groups.find((x) => x.tasks.some((t) => t.id === revealing));
+    const g = groups.find((x) => x.tasks.some((t) => taskKey(t) === revealing));
     if (g && !isOpenGroup(g)) setGroupOpen((m) => new Map(m).set(`${current}/${g.key}`, true));
   }
   const visible = groups.flatMap((g) => (isOpenGroup(g) ? g.tasks : []));
   // The list's one Tab stop (roving tabindex): the selected row if it is visible, else the first
   // visible row, else (every group closed, e.g. Done or Archived) the first group header.
   const tabStopId =
-    selected !== null && visible.some((v) => v.id === selected) ? selected : visible[0]?.id;
+    selected !== null && visible.some((v) => taskKey(v) === selected)
+      ? selected
+      : visible[0] && taskKey(visible[0]);
   const headTabStop = tabStopId === undefined ? groups.find((g) => g.title !== '')?.key : undefined;
   // Outlook's reading pane only shows an item of the current view: one that dropped out of the
   // list (folder, Project: filter or Look for changed) leaves the placeholder.
-  const selectedTask = shown.find((t) => t.id === selected) ?? null;
+  const selectedTask = shown.find((t) => taskKey(t) === selected) ?? null;
   const inProjectFolder = current.startsWith('project:');
 
   useEffect(() => {
@@ -303,20 +335,22 @@ function BoardWindow({ windowId }: { windowId: string }) {
     else focusPane.current = true;
   }
 
-  /** A parent/child link in the reading pane: select that task where the list shows it. Look
-   * for and the Project: filter step aside if they hide it, and the list moves to the task's
-   * status folder (or `to`'s folder) when the open one does not hold it; the group that holds
-   * it opens. A done (or archived) task older than the loaded rows loads the pages down to it
-   * (#126). */
+  /** A parent/child link in the reading pane: select that task (its task key) where the list
+   * shows it. Look for and the Project: and Board: filters step aside if they hide it, and the
+   * list moves to the task's status folder (or `to`'s folder) when the open one does not hold
+   * it; the group that holds it opens. A done (or archived) task older than the loaded rows
+   * loads the pages down to it (#126). */
   function revealTask(id: string, to: (t: BoardItem) => FolderId = (t) => statusFolder(t.status)) {
-    const t = tasks.find((x) => x.id === id);
+    const t = tasks.find((x) => taskKey(x) === id);
     if (!t) return;
     setRevealing(id);
     scrollToRow.current = id;
     const nextFind = matchesFind(t, find) ? find : '';
     const nextFilter = matchesProject(t, filter, places) ? filter : ALL_PROJECTS;
+    const nextBoard = matchesBoard(t, boardFilter) ? boardFilter : ALL_BOARDS;
     if (nextFind !== find) setFind('');
     if (nextFilter !== filter) setFilter(ALL_PROJECTS);
+    if (nextBoard !== boardFilter) setBoardPick(ALL_BOARDS);
     const target = inFolder(current, t, places) ? current : to(t);
     if (target !== current) go(target);
     if (!isOpen(t)) {
@@ -326,9 +360,10 @@ function BoardWindow({ windowId }: { windowId: string }) {
             x.status === t.status &&
             inFolder(target, x, places) &&
             matchesFind(x, nextFind) &&
-            matchesProject(x, nextFilter, places),
+            matchesProject(x, nextFilter, places) &&
+            matchesBoard(x, nextBoard),
         ),
-      ).findIndex((x) => x.id === id);
+      ).findIndex((x) => taskKey(x) === id);
       const need = donePage(rank);
       setDoneLimit(target === current ? Math.max(doneLimit, need) : need);
     }
@@ -359,7 +394,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
   });
   useEffect(() => {
     if (!ask || ask.seq === followed.current) return;
-    if (ask.link.kind === 'task' && !read) return;
+    // A task link waits until every board was read once (the task may be on any of them).
+    if (ask.link.kind === 'task' && !read?.complete) return;
     if (ask.link.kind === 'project' && !isPlaced) return;
     followed.current = ask.seq;
     const { link } = ask;
@@ -370,13 +406,13 @@ function BoardWindow({ windowId }: { windowId: string }) {
    * chat" uses it too): watch-only while the task is not done, else `session/load` with the
    * cwd Hermes stored for that chat. */
   function openChat(choice: ChatChoice, task: TaskDetail['task']) {
-    if (choice.sessionId === null) return;
+    if (choice.sessionId === null || !selectedTask) return;
     const known = choice.run === 0 ? snapshot?.chats.find((c) => c.id === choice.sessionId) : null;
     openBoardChat(
       {
         profile: choice.profile,
         sessionId: choice.sessionId,
-        task: task.id,
+        task: taskKey(selectedTask),
         taskStatus: task.status,
         run: choice.run,
         title: known ? (known.title ?? 'Untitled chat') : task.title,
@@ -421,15 +457,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
     return () => root.removeEventListener('keydown', onKey);
   }, []);
 
-  const groupItems: ContextMenuItem[] = (['status', 'agent', 'project', 'none'] as const).map(
-    (g) => ({
-      id: `group-${g}`,
-      label: GROUP_LABEL[g],
-      radio: true,
-      checked: groupBy === g,
-      onSelect: () => setGroupBy(g),
-    }),
-  );
+  const groupChoices: GroupBy[] = multi
+    ? ['status', 'agent', 'project', 'board', 'none']
+    : ['status', 'agent', 'project', 'none'];
+  const groupItems: ContextMenuItem[] = groupChoices.map((g) => ({
+    id: `group-${g}`,
+    label: GROUP_LABEL[g],
+    radio: true,
+    checked: grouping === g,
+    onSelect: () => setGroupBy(g),
+  }));
   const menus = [
     {
       label: 'File',
@@ -488,6 +525,15 @@ function BoardWindow({ windowId }: { windowId: string }) {
   if (!projectOptions.some((o) => o.value === filter)) {
     projectOptions.push({ value: filter, label: projectLabel(filter, projects) });
   }
+  // Board: All boards, then each board by Hermes's name in `boards list` order; a board that
+  // left the list stays picked (by its slug) until All boards, as Project: does.
+  const boardOptions = [
+    { value: ALL_BOARDS, label: 'All boards' },
+    ...boards.map((b) => ({ value: b.slug, label: b.name })),
+  ];
+  if (!boardOptions.some((o) => o.value === boardFilter)) {
+    boardOptions.push({ value: boardFilter, label: boardFilter });
+  }
 
   const statusText = (() => {
     if (!read) return 'Reading the board…';
@@ -542,6 +588,25 @@ function BoardWindow({ windowId }: { windowId: string }) {
               ))}
             </select>
           </label>
+          {multi && (
+            <label className="board__field">
+              <span>Board:</span>
+              <select
+                className="board__board"
+                value={boardFilter}
+                onChange={(e) => {
+                  setBoardPick(e.target.value);
+                  if (e.target.value !== ALL_BOARDS) readNow(e.target.value);
+                }}
+              >
+                {boardOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <ToolbarSeparator />
           <label className="board__field">
             <span>Look for:</span>
@@ -587,26 +652,38 @@ function BoardWindow({ windowId }: { windowId: string }) {
             {filtered && (
               <span className="board__banner-filter">
                 <span className="board__filter-applied">Filter Applied</span>
-                <button
-                  type="button"
-                  className="xp-plain board__link"
-                  onClick={() => setFilter(ALL_PROJECTS)}
-                >
-                  Show all projects
-                </button>
+                {projectFiltered && (
+                  <button
+                    type="button"
+                    className="xp-plain board__link"
+                    onClick={() => setFilter(ALL_PROJECTS)}
+                  >
+                    Show all projects
+                  </button>
+                )}
+                {boardFiltered && (
+                  <button
+                    type="button"
+                    className="xp-plain board__link"
+                    onClick={() => setBoardPick(ALL_BOARDS)}
+                  >
+                    Show all boards
+                  </button>
+                )}
               </span>
             )}
           </div>
           <div className="board__arranged">
             {dated
               ? 'Arranged By: Completed · Newest on top'
-              : `Arranged By: ${GROUP_LABEL[groupBy]}`}
+              : `Arranged By: ${GROUP_LABEL[grouping]}`}
           </div>
           {!readingPane && (
-            <div className="board__cols" aria-hidden="true">
+            <div className={`board__cols${multi ? ' board__cols--boards' : ''}`} aria-hidden="true">
               <span>Title</span>
               <span>Agent</span>
               <span>Status</span>
+              {multi && <span>Board</span>}
               <span>Project</span>
               <span>Created</span>
               <span>Completed</span>
@@ -640,7 +717,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
                       <span className="board__box" aria-hidden="true">
                         {open ? '−' : '+'}
                       </span>
-                      <span className="board__group-name">{groupTitle(g, groupBy, dated)}</span>
+                      <span className="board__group-name">{groupTitle(g, grouping, dated)}</span>
                       <span className="board__group-count">
                         : {(g.total ?? g.tasks.length).toLocaleString('en-US')}{' '}
                         {(g.total ?? g.tasks.length) === 1 ? 'item' : 'items'}
@@ -653,22 +730,26 @@ function BoardWindow({ windowId }: { windowId: string }) {
                       aria-labelledby={g.title !== '' ? headId : undefined}
                       aria-label={g.title === '' ? 'Tasks' : undefined}
                     >
-                      {g.tasks.map((t) => (
-                        <li key={t.id}>
-                          <TaskRow
-                            task={t}
-                            wide={!readingPane}
-                            now={now}
-                            project={taskProject(t, places, projects)}
-                            showProject={!inProjectFolder || !readingPane}
-                            selected={t.id === selected}
-                            tabStop={t.id === tabStopId}
-                            onSelect={() => setSelected(t.id)}
-                            onOpen={() => openTask(t.id)}
-                            onKey={(e) => listKey(e, listRef.current, setSelected)}
-                          />
-                        </li>
-                      ))}
+                      {g.tasks.map((t) => {
+                        const key = taskKey(t);
+                        return (
+                          <li key={key}>
+                            <TaskRow
+                              task={t}
+                              wide={!readingPane}
+                              now={now}
+                              board={multi ? boardName(t.board, boards) : null}
+                              project={taskProject(t, places, projects)}
+                              showProject={!inProjectFolder || !readingPane}
+                              selected={key === selected}
+                              tabStop={key === tabStopId}
+                              onSelect={() => setSelected(key)}
+                              onOpen={() => openTask(key)}
+                              onKey={(e) => listKey(e, listRef.current, setSelected)}
+                            />
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -693,7 +774,9 @@ function BoardWindow({ windowId }: { windowId: string }) {
           <ReadingPane
             paneRef={paneRef}
             task={selectedTask}
-            placement={selectedTask ? placements?.get(selectedTask.id) : undefined}
+            boardLabel={selectedTask ? boardName(selectedTask.board, boards) : ''}
+            tick={selectedTask ? (read?.boardAt[selectedTask.board] ?? now) : now}
+            placement={selectedTask ? placements?.get(taskKey(selectedTask)) : undefined}
             projects={projects}
             tasks={tasks}
             now={now}
@@ -775,6 +858,9 @@ interface RowProps {
   task: BoardItem;
   wide: boolean;
   now: number;
+  /** The board's name, shown only with 2+ boards (null = one board: no column, no line-2
+   * item, #128). */
+  board: string | null;
   project: string;
   showProject: boolean;
   selected: boolean;
@@ -784,11 +870,13 @@ interface RowProps {
   onKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-/** One task: two lines (title + time; agent · status · project) or the wide table's columns. */
+/** One task: two lines (title + time; agent · status · [board ·] project) or the wide table's
+ * columns. */
 function TaskRow({
   task: t,
   wide,
   now,
+  board,
   project,
   showProject,
   selected,
@@ -802,9 +890,9 @@ function TaskRow({
   return (
     <button
       type="button"
-      className={`xp-plain board__row${wide ? ' board__row--wide' : ''}${selected ? ' board__row--selected' : ''}${t.status === 'done' ? ' board__row--done' : ''}`}
+      className={`xp-plain board__row${wide ? ' board__row--wide' : ''}${wide && board !== null ? ' board__row--boards' : ''}${selected ? ' board__row--selected' : ''}${t.status === 'done' ? ' board__row--done' : ''}`}
       data-nav=""
-      data-task={t.id}
+      data-task={taskKey(t)}
       aria-current={selected ? 'true' : undefined}
       tabIndex={tabStop ? 0 : -1}
       data-tip={`${t.title} (${t.id})`}
@@ -832,6 +920,7 @@ function TaskRow({
           <span className="board__cell board__cell--title">{t.title}</span>
           <span className="board__cell"> {agent}</span>
           <span className="board__cell"> {t.status}</span>
+          {board !== null && <span className="board__cell"> {board}</span>}
           <span className="board__cell"> {project}</span>
           <span className="board__cell"> {timeText(t.created_at, now)}</span>
           <span className="board__cell"> {timeText(t.completed_at, now)}</span>
@@ -843,7 +932,7 @@ function TaskRow({
             <span className="board__time">{time}</span>
           </span>{' '}
           <span className="board__line2">
-            {[agent, t.status, showProject && project].filter(Boolean).join(' · ')}
+            {[agent, t.status, board, showProject && project].filter(Boolean).join(' · ')}
           </span>
         </span>
       )}

@@ -12,7 +12,7 @@ import { lastActiveText } from './agent/agentChats';
 import { showOnBoard } from './board/boardLinks';
 import { isOpen, type BoardItem } from './board/boardModel';
 import { useTaskPlaces } from './board/useTaskPlaces';
-import { useBoardPeek } from './chats/useBoard';
+import { useBoardPeek, useBoardsPeek } from './chats/useBoard';
 import { openChatWindow } from './chat/openChatWindow';
 import { useExplorerView } from './explorer/explorerView';
 import { AddressBar, type AddressEntry } from './explorer/AddressBar';
@@ -112,8 +112,15 @@ export function ProjectFolder({ windowId, params }: AppProps) {
   // "View board tasks (N)" (#94): open board tasks placed in this folder, by the Board's own
   // rule (#91), from the shared board read (Wingy keeps it going); never a read of its own.
   const board = useBoardPeek(THIS_MAC);
+  // Every board's tasks; a bound board's tasks count as its project (#128).
+  const boards = useBoardsPeek(THIS_MAC)?.boards;
   const openTasks = useMemo(() => ((board ?? []) as BoardItem[]).filter((t) => isOpen(t)), [board]);
-  const taskPlaces = useTaskPlaces(snapshot, openTasks, (e) => showError(e, { title: 'Board' }));
+  const taskPlaces = useTaskPlaces(
+    snapshot,
+    openTasks,
+    (e) => showError(e, { title: 'Board' }),
+    boards,
+  );
   const boardCount = [...(taskPlaces?.values() ?? [])].filter(
     (p) => p.folder !== null && p.folder === params.folder,
   ).length;

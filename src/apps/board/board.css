@@ -44,6 +44,12 @@
   height: 21px; /* same as the Look for box next to it */
 }
 
+/* Board: (#128), a copy of the Project: box beside it (2+ Hermes boards only). */
+.board__board {
+  width: 130px;
+  height: 21px;
+}
+
 /* Look for: an XP text box like the Project box next to it (square, 1px #7f9db9, Tahoma), not
  * WebKit's rounded search field in XP.css's pixel font. Esc clears it, so no × button. */
 .board input.board__find {
@@ -249,6 +255,12 @@
   display: grid;
   grid-template-columns: 16px minmax(160px, 3fr) 1fr 0.8fr 1.2fr 0.9fr 0.9fr;
   column-gap: 6px;
+}
+
+/* With 2+ boards: a Board column left of Project (#128). */
+.board__cols.board__cols--boards,
+.board__row.board__row--wide.board__row--boards {
+  grid-template-columns: 16px minmax(160px, 3fr) 1fr 0.8fr 1fr 1.2fr 0.9fr 0.9fr;
 }
 
 .board__cols {

@@ -13,7 +13,6 @@ import {
   watchBoard,
   watchEndedFailure,
   type BoardRun,
-  type WatchEvent,
 } from '../../hermes/board';
 import { HermesError, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
@@ -22,7 +21,8 @@ import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import { subscribeChatTurns, type ChatTurn } from '../chat/openChats';
 import { CHAT_APP } from '../chat/openChatWindow';
-import type { BoardTask } from '../chats/contacts';
+import { taskKey, type BoardTask } from '../chats/contacts';
+import { useBoardsPeek } from '../chats/useBoard';
 import { useNeedsYou } from '../chats/useNeedsYou';
 import { chatInFront } from './chatInFront';
 import { firstLine, logTasks } from './assistantLog';
@@ -44,6 +44,15 @@ async function inBatches<T>(items: readonly T[], limit: number, job: (item: T) =
     for (let item = queue.shift(); item !== undefined; item = queue.shift()) await job(item);
   };
   await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+}
+
+/** A board task that stopped running: from a watch line, or from a 60 s read of a board the
+ * watch does not cover (#128). */
+interface FinishedTask {
+  board: string;
+  taskId: string;
+  kind: string;
+  assignee: string | null;
 }
 
 /** The newest run that ended, if any. */
@@ -172,11 +181,16 @@ export function AssistantAgent() {
   const { openApp, state: wm } = useWindowManager();
   const state = useSyncExternalStore(assistant.subscribe, assistant.get);
   const { board, items, goToChat, showTask } = useNeedsYou(showError);
+  // Hermes's current board: the watch runs on it, and follows it when it changes (#128).
+  const reads = useBoardsPeek(THIS_MAC);
+  const current = reads?.current ?? null;
+  // Every board read once: the log is built from all of them.
+  const allRead = reads?.complete ?? false;
 
   // Latest values for the event handlers below.
-  const latest = useRef({ board, wm, showError });
+  const latest = useRef({ board, wm, showError, current });
   useEffect(() => {
-    latest.current = { board, wm, showError };
+    latest.current = { board, wm, showError, current };
   });
 
   // macOS's permission for notifications.
@@ -199,52 +213,77 @@ export function AssistantAgent() {
 
   // The log after a (re)start: the most recent board tasks' runs, read once per app run.
   useEffect(() => {
-    if (!board || !assistant.claimLogBuild()) return;
+    if (!board || !allRead || !assistant.claimLogBuild()) return;
     let reported = false;
     void inBatches(logTasks(board), RUNS_AT_ONCE, async (task) => {
       try {
-        assistant.setRuns(task, await kanbanRuns(THIS_MAC, task.id));
+        const runs = await kanbanRuns(THIS_MAC, task.board, task.id);
+        assistant.setRuns({ ...task, id: taskKey(task) }, runs);
       } catch (e) {
         if (!reported) latest.current.showError(e);
         reported = true;
       }
     }).then(() => assistant.setLogReady());
+  }, [board, allRead]);
+
+  // "Agent finished" for board tasks: the task's runs, then a balloon. `key` = board + id.
+  const onTask = useRef(async (board: string, e: Omit<FinishedTask, 'board'>) => {
+    const known = latest.current.board?.find((t) => t.board === board && t.id === e.taskId);
+    const task: Pick<BoardTask, 'id' | 'title' | 'assignee'> = {
+      id: taskKey({ board, id: e.taskId }),
+      title: known?.title ?? e.taskId,
+      assignee: known?.assignee ?? e.assignee,
+    };
+    let runs: BoardRun[];
+    try {
+      runs = await kanbanRuns(THIS_MAC, board, e.taskId);
+    } catch (error) {
+      latest.current.showError(error);
+      return;
+    }
+    assistant.setRuns(task, runs);
+    // Blocked tasks get their Needs-you balloon from the board read.
+    if (e.kind === 'blocked') return;
+    const run = lastEnded(runs);
+    const who = run?.profile ?? task.assignee ?? 'An agent';
+    const summary = run?.summary ? `\nHermes summary: “${firstLine(run.summary)}”` : '';
+    const balloon = {
+      headline: `${who}: board task ${run?.outcome ?? e.kind}.`,
+      text: `“${task.title}”${summary}`,
+    };
+    // Once per run of the task, also over a restart.
+    const once = run ? `finished:${task.id}/${run.id}` : undefined;
+    if (assistant.finished(balloon, undefined, once) !== null) announceOutside([balloon]);
+  });
+
+  // The other boards have no watch (one `kanban watch` covers one board): their "finished"
+  // comes from the 60 s read, a task that was running there and no longer is (#128).
+  const seen = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!board) return;
+    const before = seen.current;
+    const next = new Map<string, string>();
+    for (const t of board) {
+      const key = taskKey(t);
+      next.set(key, t.status);
+      if (t.board === latest.current.current) continue;
+      if (before.get(key) === 'running' && t.status !== 'running' && t.status !== 'blocked') {
+        void onTask.current(t.board, { taskId: t.id, kind: t.status, assignee: t.assignee });
+      }
+    }
+    seen.current = next;
   }, [board]);
 
-  // "Agent finished" for board tasks: Hermes's watch line, then the task's runs.
+  // The watch runs on the current board and moves when Hermes's current board changes.
   useEffect(() => {
-    async function onTask(e: Extract<WatchEvent, { type: 'task' }>) {
-      const known = latest.current.board?.find((t) => t.id === e.taskId);
-      const task: Pick<BoardTask, 'id' | 'title' | 'assignee'> = {
-        id: e.taskId,
-        title: known?.title ?? e.taskId,
-        assignee: known?.assignee ?? e.assignee,
-      };
-      let runs: BoardRun[];
-      try {
-        runs = await kanbanRuns(THIS_MAC, e.taskId);
-      } catch (error) {
-        latest.current.showError(error);
-        return;
-      }
-      assistant.setRuns(task, runs);
-      // Blocked tasks get their Needs-you balloon from the board read.
-      if (e.kind === 'blocked') return;
-      const run = lastEnded(runs);
-      const who = run?.profile ?? task.assignee ?? 'An agent';
-      const summary = run?.summary ? `\nHermes summary: “${firstLine(run.summary)}”` : '';
-      const balloon = {
-        headline: `${who}: board task ${run?.outcome ?? e.kind}.`,
-        text: `“${task.title}”${summary}`,
-      };
-      // Once per run of the task, also over a restart.
-      const once = run ? `finished:${task.id}/${run.id}` : undefined;
-      if (assistant.finished(balloon, undefined, once) !== null) announceOutside([balloon]);
-    }
+    if (current === null) return;
+    watchBoard(THIS_MAC, current).catch((e: unknown) => latest.current.showError(e));
+  }, [current]);
 
-    const unlisten = onBoardWatch(({ connectionId, event }) => {
+  useEffect(() => {
+    const unlisten = onBoardWatch(({ connectionId, board, event }) => {
       if (connectionId !== THIS_MAC) return;
-      if (event.type === 'task') void onTask(event);
+      if (event.type === 'task') void onTask.current(board, event);
       else if (event.type === 'unreadable') {
         assistant.note({ at: Date.now(), profile: 'Hermes', text: event.line });
       } else {
@@ -256,7 +295,6 @@ export function AssistantAgent() {
         latest.current.showError(new HermesError(watchEndedFailure(event)));
       }
     });
-    watchBoard(THIS_MAC).catch((e: unknown) => latest.current.showError(e));
     return () => {
       void unlisten.then((stop) => stop());
     };

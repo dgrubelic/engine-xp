@@ -1,10 +1,17 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it } from 'vitest';
 import board from '../apps/chats/fixtures/kanban-list.json';
+import { boardJson, NEVER_PATH } from '../test/boards';
 import {
   blockReason,
+  boardsOf,
+  isBoardSlug,
   isTaskId,
+  kanbanBoards,
+  kanbanList,
+  kanbanRuns,
   kanbanShow,
+  watchBoard,
   placeTasks,
   runChats,
   taskDetail,
@@ -106,11 +113,74 @@ describe('task ids', () => {
   });
 });
 
+/** Not Hermes's slug form (`^[a-z0-9][a-z0-9_-]{0,63}$`, exact string). */
+const BAD_SLUGS = [
+  '',
+  '-h',
+  '--all',
+  'Default',
+  '_x',
+  'a b',
+  ' a',
+  'a\n',
+  'a/b',
+  '../a',
+  'a;id',
+  '$(id)',
+  'a'.repeat(65),
+];
+
+describe('boards (#128)', () => {
+  it('slug form on the exact string', () => {
+    for (const ok of ['default', 'a', '0', 'site-2', 'my_board', 'a'.repeat(64)]) {
+      expect(isBoardSlug(ok), ok).toBe(true);
+    }
+    for (const bad of BAD_SLUGS) expect(isBoardSlug(bad), JSON.stringify(bad)).toBe(false);
+  });
+
+  it('boards list: Hermes order, name or slug, current, binding; db_path and default_workdir never read', async () => {
+    const json = [
+      boardJson('default', { is_current: true }),
+      boardJson('site', { name: '', project_id: 'p_1', project_profile: 'pm' }),
+      boardJson('old', { archived: true }),
+      boardJson('Bad Slug'),
+      { slug: 'lab', name: 'Home lab' },
+    ];
+    const calls = mockDesktop(() => json);
+    const boards = await kanbanBoards(THIS_MAC);
+    expect(calls).toEqual([['kanban_boards', { connectionId: 'this-mac' }]]);
+    expect(boards).toEqual([
+      { slug: 'default', name: 'Default', isCurrent: true, projectId: null, projectProfile: null },
+      { slug: 'site', name: 'site', isCurrent: false, projectId: 'p_1', projectProfile: 'pm' },
+      { slug: 'lab', name: 'Home lab', isCurrent: false, projectId: null, projectProfile: null },
+    ]);
+    // Nothing of db_path / default_workdir is kept, so nothing can ever open them.
+    expect(JSON.stringify(boards)).not.toContain(NEVER_PATH);
+    expect(() => boardsOf({ boards: [] })).toThrow(HermesError);
+  });
+
+  it('every read names its board: list, runs, show and watch carry it', async () => {
+    const calls = mockDesktop((cmd) => (cmd === 'kanban_show' ? recorded : []));
+    await kanbanList(THIS_MAC, 'lab', true);
+    await kanbanRuns(THIS_MAC, 'lab', 't_1');
+    await kanbanShow(THIS_MAC, 'lab', 't_8835da72');
+    await watchBoard(THIS_MAC, 'lab');
+    expect(calls.map(([cmd, a]) => [cmd, a?.board])).toEqual([
+      ['kanban_list', 'lab'],
+      ['kanban_runs', 'lab'],
+      ['kanban_show', 'lab'],
+      ['board_watch', 'lab'],
+    ]);
+  });
+});
+
 describe('kanbanShow', () => {
   it('calls kanban_show with the connection and the task id, and returns Hermes JSON as is', async () => {
     const calls = mockDesktop(() => recorded);
-    const detail = await kanbanShow(THIS_MAC, 't_8835da72');
-    expect(calls).toEqual([['kanban_show', { connectionId: 'this-mac', taskId: 't_8835da72' }]]);
+    const detail = await kanbanShow(THIS_MAC, 'site', 't_8835da72');
+    expect(calls).toEqual([
+      ['kanban_show', { connectionId: 'this-mac', board: 'site', taskId: 't_8835da72' }],
+    ]);
     expect(detail).toEqual(recorded);
     expect(detail.task.title).toBe('Draft the menu page');
     expect(detail.parents).toEqual(['t_d30df51b']);
@@ -123,11 +193,26 @@ describe('kanbanShow', () => {
   it('refuses a bad id before anything is called, with an error for the XP dialog', async () => {
     const calls = mockDesktop(() => recorded);
     for (const id of ['', '--help', 't_x', 't_1; rm -rf ~', '../t_1', 't_1\n']) {
-      expect(await failure(kanbanShow(THIS_MAC, id))).toEqual({
+      expect(await failure(kanbanShow(THIS_MAC, 'default', id))).toEqual({
         kind: 'spawn',
         command: 'hermes kanban show',
         message: `not a task id Hermes uses: ${JSON.stringify(id)}`,
       });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a bad board slug before anything is called (#128)', async () => {
+    const calls = mockDesktop(() => recorded);
+    for (const board of BAD_SLUGS) {
+      expect(await failure(kanbanShow(THIS_MAC, board, 't_1'))).toEqual({
+        kind: 'spawn',
+        command: 'hermes kanban show',
+        message: `not a board name Hermes uses: ${JSON.stringify(board)}`,
+      });
+      expect((await failure(kanbanRuns(THIS_MAC, board, 't_1'))).kind).toBe('spawn');
+      expect((await failure(kanbanList(THIS_MAC, board))).kind).toBe('spawn');
+      expect((await failure(watchBoard(THIS_MAC, board))).kind).toBe('spawn');
     }
     expect(calls).toEqual([]);
   });
@@ -142,7 +227,7 @@ describe('kanbanShow', () => {
     };
     desktop.isTauri = true;
     mockIPC(() => Promise.reject(hermesSays as unknown as Error));
-    expect(await failure(kanbanShow(THIS_MAC, 't_0'))).toEqual(hermesSays);
+    expect(await failure(kanbanShow(THIS_MAC, 'default', 't_0'))).toEqual(hermesSays);
   });
 
   it('fails visibly on an answer that is not a task detail', () => {
@@ -274,6 +359,8 @@ describe('placeTasks', () => {
               project_id: null,
               workspace_kind: 'dir',
               workspace_path: '/Users/someone/code/site/sub',
+              board_project_id: null,
+              board_project_profile: null,
             },
           ],
         },

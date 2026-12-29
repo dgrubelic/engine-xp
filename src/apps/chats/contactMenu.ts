@@ -6,7 +6,7 @@
  * first in Hermes's order, the same task the contact list shows).
  */
 import type { ContextMenuItem } from '../../shell/ContextMenu';
-import type { BoardTask } from './contacts';
+import { taskKey, type BoardTask } from './contacts';
 
 /** Hermes statuses that are no longer open work (hidden on the Board unless asked for). */
 const CLOSED = new Set(['done', 'archived']);
@@ -45,7 +45,7 @@ export function contactMenuItems(
     items.push({
       label: `Show task ${task.id}`,
       separatorBefore: items.length === 1,
-      onSelect: () => act.showTask(task.id),
+      onSelect: () => act.showTask(taskKey(task)),
     });
   }
   return items;

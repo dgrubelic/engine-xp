@@ -8,6 +8,7 @@ import {
   contactsOf,
   isNeedsYou,
   sectionsOf,
+  taskKey,
   type StatusOf,
 } from './contacts';
 import board from './fixtures/kanban-list.json';
@@ -61,7 +62,7 @@ describe('contact list data', () => {
 /** `fixtures/kanban-list.json`: hand-written in the shape of Hermes 1.1.0's
  * `kanban list --json` (`_task_to_dict`), made-up tasks only. */
 describe('status from the Hermes board', () => {
-  const tasks = boardTasks(board);
+  const tasks = boardTasks(board, 'default');
   const team = [profile('default'), profile('coder'), profile('ops'), profile('writer')];
 
   it('maps running to Working with the title, blocked to Needs you, the rest to Online', () => {
@@ -88,40 +89,74 @@ describe('status from the Hermes board', () => {
   it('lists blocked tasks in the Needs-you box, with the task for Show task (#95)', () => {
     expect(blockedItems(tasks)).toEqual([
       {
-        id: 'task:t_c3d4e5f6',
-        once: 'task:t_c3d4e5f6',
+        id: 'task:default/t_c3d4e5f6',
+        once: 'task:default/t_c3d4e5f6',
         kind: 'task',
         profile: 'ops',
         title: 'blocked task',
         detail: 'Which colour for the logo?',
-        taskId: 't_c3d4e5f6',
+        taskId: 'default/t_c3d4e5f6',
       },
       // Board's Needs you folder lists it too, so the box does (it hid it before #95).
       {
-        id: 'task:t_a7b8c9d0',
-        once: 'task:t_a7b8c9d0',
+        id: 'task:default/t_a7b8c9d0',
+        once: 'task:default/t_a7b8c9d0',
         kind: 'task',
         profile: 'ghost',
         title: 'blocked task',
         detail: 'Task of a removed profile',
-        taskId: 't_a7b8c9d0',
+        taskId: 'default/t_a7b8c9d0',
       },
+    ]);
+  });
+
+  it('every board (#128): the same id on two boards is two Needs-you items, a Working line from any board', () => {
+    const lab = boardTasks(
+      [
+        { id: 't_c3d4e5f6', title: 'Same id, other board', assignee: 'writer', status: 'blocked' },
+        { id: 't_0b', title: 'Lab work', assignee: 'default', status: 'running' },
+      ],
+      'lab',
+    );
+    const all = [...tasks, ...lab];
+    expect(all.filter((t) => t.id === 't_c3d4e5f6').map((t) => t.board)).toEqual([
+      'default',
+      'lab',
+    ]);
+    const items = blockedItems(all);
+    expect(items.map((i) => i.taskId)).toEqual([
+      'default/t_c3d4e5f6',
+      'default/t_a7b8c9d0',
+      'lab/t_c3d4e5f6',
+    ]);
+    expect(new Set(items.map((i) => i.once)).size).toBe(3);
+    const contacts = contactsOf(team, boardStatus(all));
+    expect(contacts.map((c) => [c.profile.name, c.status, c.detail])).toEqual([
+      ['default', 'working', 'Lab work'],
+      ['coder', 'working', 'Fix the login page'],
+      ['ops', 'needs_you', 'Blocked: Which colour for the logo?'],
+      ['writer', 'needs_you', 'Blocked: Same id, other board'],
     ]);
   });
 
   it("one rule (#95): the box lists exactly Board's Needs you folder, whoever the assignee", () => {
     const mixed: BoardItem[] = [
       ...tasks,
-      { id: 't_a1', title: 'Nobody has it', assignee: null, status: 'blocked' },
-      { id: 't_a3', title: 'Waiting for a parent', assignee: 'ops', status: 'todo' },
-      { id: 't_a4', title: 'Answered', assignee: 'ops', status: 'done' },
-      { id: 't_a5', title: 'Old and blocked', assignee: 'ops', status: 'archived' },
+      ...boardTasks(
+        [
+          { id: 't_a1', title: 'Nobody has it', assignee: null, status: 'blocked' },
+          { id: 't_a3', title: 'Waiting for a parent', assignee: 'ops', status: 'todo' },
+          { id: 't_a4', title: 'Answered', assignee: 'ops', status: 'done' },
+          { id: 't_a5', title: 'Old and blocked', assignee: 'ops', status: 'archived' },
+        ],
+        'default',
+      ),
     ];
     const box = blockedItems(mixed).map((i) => i.taskId);
-    const folder = mixed.filter((t) => inFolder(NEEDS_YOU, t, new Map())).map((t) => t.id);
+    const folder = mixed.filter((t) => inFolder(NEEDS_YOU, t, new Map())).map((t) => taskKey(t));
     expect(box).toEqual(folder);
-    expect(box).toEqual(['t_c3d4e5f6', 't_a7b8c9d0', 't_a1']);
-    expect(mixed.filter(isNeedsYou).map((t) => t.id)).toEqual(box);
+    expect(box).toEqual(['default/t_c3d4e5f6', 'default/t_a7b8c9d0', 'default/t_a1']);
+    expect(mixed.filter(isNeedsYou).map((t) => taskKey(t))).toEqual(box);
     // No assignee, or one that is no profile any more: listed all the same.
     expect(blockedItems(mixed).map((i) => i.profile)).toEqual(['ops', 'ghost', '(no assignee)']);
     // Board's folder count follows the same rule.
@@ -136,13 +171,13 @@ describe('status from the Hermes board', () => {
   });
 
   it('an empty board leaves everyone Online', () => {
-    const contacts = contactsOf(team, boardStatus(boardTasks([])));
+    const contacts = contactsOf(team, boardStatus(boardTasks([], 'default')));
     expect(contacts.every((c) => c.status === 'online')).toBe(true);
   });
 
   it('fails visibly when Hermes answers something other than a list', () => {
-    expect(() => boardTasks({ error: 'x' })).toThrow(
-      'hermes kanban list --json did not answer with a list: {"error":"x"}',
+    expect(() => boardTasks({ error: 'x' }, 'lab')).toThrow(
+      'hermes kanban --board lab list --json did not answer with a list: {"error":"x"}',
     );
   });
 });

@@ -8,6 +8,7 @@ import { Clock } from './Clock';
 import { Desktop } from './Desktop';
 import { byName, windowMenuItems } from './desktopMenu';
 import { shortVersion, trayText } from './trayText';
+import { ONE_BOARD } from '../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -43,6 +44,7 @@ beforeEach(() => {
       if (cmd === 'connections') return connections;
       if (cmd === 'hermes_version') return version();
       if (cmd === 'profile_list') return profiles;
+      if (cmd === 'kanban_boards') return ONE_BOARD;
       if (cmd === 'kanban_list') return [];
       if (cmd === 'board_watch' || cmd === 'hermes_pause_state') return null;
       if (cmd === 'projects') return snapshot;

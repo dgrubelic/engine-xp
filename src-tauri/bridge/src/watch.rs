@@ -1,14 +1,16 @@
-//! "Agent finished" for board tasks (#31): one long-running `hermes kanban watch` per
-//! connection, started through [`start_hermes`] (the same single spawn site as every other
-//! Hermes call). Each event line Hermes prints is handed on; what the task did is then read
-//! with `kanban runs --json` (see `calls`), never from Hermes's files.
+//! "Agent finished" for board tasks (#31): one long-running `hermes kanban --board <slug>
+//! watch` per connection, on the CURRENT board (#128: named explicitly, so a `boards switch` in
+//! Hermes never tags new-board events with the old board; the UI restarts it on the new slug),
+//! started through [`start_hermes`] (the same single spawn site as every other Hermes call).
+//! Each event line Hermes prints is handed on; what the task did is then read with `kanban
+//! runs --json` (see `calls`), never from Hermes's files.
 //!
 //! Hermes 1.1.0 prints one line per event:
 //! `[2026-12-29 07:41] t_e5a68fe0 completed          (@hamon-dev) {'summary': '...'}`
 //! (time, task id, event kind, `@assignee` or `@-`, then the payload as Python text). Only the
 //! first three fields are read. Fragile by nature: a line we cannot read is handed on as is.
 
-use crate::calls::valid_task_id;
+use crate::calls::{valid_board_slug, valid_task_id};
 use crate::hermes::{start_hermes, HermesError};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
@@ -83,19 +85,28 @@ pub fn parse_line(line: &str) -> Option<WatchEvent> {
 
 /// A running `hermes kanban watch`. Dropping it does not stop it; call [`BoardWatch::stop`].
 pub struct BoardWatch {
+    board: String,
     child: Arc<Mutex<Option<Child>>>,
     stopped: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
 }
 
 impl BoardWatch {
-    /// Start `hermes kanban watch --kinds <KINDS>`; every event goes to `emit` (from a reader
-    /// thread), and [`WatchEvent::Ended`] once if Hermes exits on its own.
+    /// Start `hermes kanban --board <board> watch --kinds <KINDS>` (the slug is checked first;
+    /// a bad one never reaches argv); every event goes to `emit` (from a reader thread), and
+    /// [`WatchEvent::Ended`] once if Hermes exits on its own.
     pub fn start(
         hermes: &Path,
+        board: &str,
         emit: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, HermesError> {
-        let args = ["kanban", "watch", "--kinds", KINDS];
+        if !valid_board_slug(board) {
+            return Err(HermesError::Spawn {
+                command: "hermes kanban watch".into(),
+                message: format!("not a board name Hermes uses: {board:?}"),
+            });
+        }
+        let args = ["kanban", "--board", board, "watch", "--kinds", KINDS];
         let live = start_hermes(hermes, &args)?;
         let command = live.command;
         let mut child = live.child;
@@ -131,10 +142,16 @@ impl BoardWatch {
             }
         });
         Ok(Self {
+            board: board.to_string(),
             child,
             stopped,
             running,
         })
+    }
+
+    /// The board it watches.
+    pub fn board(&self) -> &str {
+        &self.board
     }
 
     /// Still watching (Hermes has not exited).
@@ -255,10 +272,11 @@ exit 3"#
             ),
         );
         let (tx, rx) = mpsc::channel();
-        let watch = BoardWatch::start(&h, move |e| {
+        let watch = BoardWatch::start(&h, "site-2", move |e| {
             let _ = tx.send(e);
         })
         .unwrap();
+        assert_eq!(watch.board(), "site-2");
         let events = collect(&rx, true);
         assert_eq!(events.len(), 3, "{events:?}");
         assert!(matches!(&events[0], WatchEvent::Task { task_id, .. } if task_id == "t_e5a68fe0"));
@@ -266,7 +284,7 @@ exit 3"#
         assert_eq!(
             events[2],
             WatchEvent::Ended {
-                command: format!("hermes kanban watch --kinds {KINDS}"),
+                command: format!("hermes kanban --board site-2 watch --kinds {KINDS}"),
                 code: Some(3),
                 stderr: "kanban: board 'default' is gone\n".into(),
             }
@@ -274,8 +292,23 @@ exit 3"#
         assert!(!watch.is_running());
         assert_eq!(
             std::fs::read_to_string(h.with_extension("argv")).unwrap(),
-            format!("kanban watch --kinds {KINDS}\n")
+            format!("kanban --board site-2 watch --kinds {KINDS}\n")
         );
+    }
+
+    #[test]
+    fn a_bad_board_slug_never_starts_a_watch() {
+        let h = fake_hermes(&tmp("watchbad"), "echo \"$*\" >> \"$0.argv\"");
+        for bad in ["", "-h", "Default", "a b", "--all"] {
+            assert!(
+                matches!(
+                    BoardWatch::start(&h, bad, |_| {}),
+                    Err(HermesError::Spawn { .. })
+                ),
+                "{bad:?}"
+            );
+        }
+        assert!(!h.with_extension("argv").exists());
     }
 
     #[test]
@@ -285,7 +318,7 @@ exit 3"#
             &format!("echo \"{LINE}\"\nexec sleep 30"),
         );
         let (tx, rx) = mpsc::channel();
-        let watch = BoardWatch::start(&h, move |e| {
+        let watch = BoardWatch::start(&h, "default", move |e| {
             let _ = tx.send(e);
         })
         .unwrap();

@@ -15,6 +15,7 @@ import { BOARD_APP, resetBoardAsk, showOnBoard } from './boardLinks';
 import { bigBoard, task } from './fixtures/bigBoard';
 import { admitted, blockedEvent, detail, run } from './fixtures/taskDetail';
 import { SHOW_DELAY_MS } from './paneModel';
+import { onDefault, ONE_BOARD } from '../../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -124,6 +125,8 @@ function fakeBridge(board: KanbanTask[] = BOARD, shows: Shows = {}): Fake {
     const a = (args ?? {}) as Record<string, unknown>;
     fake.calls.push({ cmd, args: a });
     switch (cmd) {
+      case 'kanban_boards':
+        return ONE_BOARD;
       case 'kanban_list':
         return a.archived === true ? [...board, ARCHIVED] : board;
       case 'hermes_version':
@@ -267,9 +270,14 @@ describe('Board window', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fake = fakeBridge();
     await renderBoard(<OtherReader />);
-    expect(reads(fake)).toHaveLength(1);
+    // The other reader's first read, plus at most one more: the Board window opening reads
+    // every board at once (#128). Every read names its board.
+    const first = reads(fake).length;
+    expect(first).toBeGreaterThanOrEqual(1);
+    expect(first).toBeLessThanOrEqual(2);
     await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
-    expect(reads(fake)).toHaveLength(2);
+    expect(reads(fake)).toHaveLength(first + 1);
+    expect(reads(fake).every((c) => c.args.board === 'default')).toBe(true);
     expect(fake.calls.some((c) => FORBIDDEN.test(c.cmd))).toBe(false);
     expect(fake.calls.filter((c) => c.cmd === 'kanban_show')).toHaveLength(0);
   });
@@ -437,8 +445,8 @@ describe('Board window', () => {
     expect(doneRows).toHaveLength(200);
     expect(all.slice(0, 8).every((r) => !r.classList.contains('board__row--done'))).toBe(true);
     // Newest first: coder's newest done task is index 0 of the fixture (completed 20 min ago).
-    expect(doneRows[0]?.dataset.task).toBe(task(100_000).id);
-    expect(doneRows[1]?.dataset.task).toBe(task(100_005).id);
+    expect(doneRows[0]?.dataset.task).toBe(onDefault(task(100_000).id));
+    expect(doneRows[1]?.dataset.task).toBe(onDefault(task(100_005).id));
     expect(status()).toContain('8 open · 600 done');
     expect(document.querySelector('.board__more')?.textContent).toBe(
       'Showing the newest 200 of 600 · Show older',
@@ -455,6 +463,7 @@ describe('Board window', () => {
     // Every read answers a fresh copy of the same JSON, like a real `kanban list` would.
     const fake = fakeBridge(board);
     mockIPC((cmd, args) => {
+      if (cmd === 'kanban_boards') return ONE_BOARD;
       if (cmd === 'kanban_list') {
         fake.calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
         return JSON.parse(JSON.stringify(board)) as KanbanTask[];
@@ -673,7 +682,9 @@ describe('Board reading pane', () => {
     });
     await renderBoard();
     await select('Compare 3 till systems');
-    expect(shows(fake).map((c) => c.args)).toEqual([{ connectionId: THIS_MAC, taskId: t1.id }]);
+    expect(shows(fake).map((c) => c.args)).toEqual([
+      { connectionId: THIS_MAC, board: 'default', taskId: t1.id },
+    ]);
     const info = within(pane()).getByRole('group', { name: 'Block reason' });
     expect(info.textContent).toBe(
       'Blocked: needs_inputWhich matters more: the monthly price or the card fees?',
@@ -958,7 +969,7 @@ describe('Board reading pane', () => {
     fireEvent.click(link);
     const focusAfterClick = document.activeElement;
     await settle();
-    const row = rows().find((r) => r.dataset.task === linked.id);
+    const row = rows().find((r) => r.dataset.task === onDefault(linked.id));
     expect(row?.classList.contains('board__row--selected')).toBe(true);
     expect(rows().indexOf(row as HTMLElement)).toBe(30);
     expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
@@ -1018,12 +1029,12 @@ describe('Board reading pane', () => {
       [child.id]: detail(child, { parents: [parent.id] }),
     });
     await renderBoard();
-    fireEvent.click(rows().find((r) => r.dataset.task === parent.id) as HTMLElement);
+    fireEvent.click(rows().find((r) => r.dataset.task === onDefault(parent.id)) as HTMLElement);
     await settle();
     fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /100451/ }));
     await settle();
     expect(folder(/^done/).getAttribute('aria-selected')).toBe('true');
-    const row = rows().find((r) => r.dataset.task === child.id);
+    const row = rows().find((r) => r.dataset.task === onDefault(child.id));
     expect(row?.classList.contains('board__row--selected')).toBe(true);
     expect(paneTitle()).toBe(child.title);
     expect(status()).toContain('newest 600 shown');
@@ -1043,12 +1054,12 @@ describe('Board reading pane', () => {
     await renderBoard();
     fireEvent.click(folder('coder (8)'));
     await tick();
-    fireEvent.click(rows().find((r) => r.dataset.task === parent.id) as HTMLElement);
+    fireEvent.click(rows().find((r) => r.dataset.task === onDefault(parent.id)) as HTMLElement);
     await settle();
     fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /101500/ }));
     await settle();
     expect(folder('coder (8)').getAttribute('aria-selected')).toBe('true');
-    const row = rows().find((r) => r.dataset.task === child.id);
+    const row = rows().find((r) => r.dataset.task === onDefault(child.id));
     expect(row?.classList.contains('board__row--selected')).toBe(true);
     expect(rows().filter((r) => r.classList.contains('board__row--done'))).toHaveLength(400);
   });
@@ -1236,7 +1247,7 @@ describe('Board links (#94)', () => {
     expect(viewer?.params).toMatchObject({
       profile: 'coder',
       sessionId: 'local-run-three',
-      task: t3.id,
+      task: onDefault(t3.id),
       run: '3',
     });
     expect(fake.calls.filter((c) => c.cmd === 'session_export').map((c) => c.args)).toEqual([
@@ -1342,7 +1353,7 @@ describe('Board links (#94)', () => {
       cwd: '/w/lab',
       place: 'home-lab',
       source: 'kanban',
-      task: t6.id,
+      task: onDefault(t6.id),
     });
     expect(fake.calls.filter((c) => c.cmd === 'session_export').map((c) => c.args)).toEqual([
       { connectionId: THIS_MAC, profile: 'coder', sessionId: 'local-run-one' },
@@ -1389,7 +1400,7 @@ describe('Board links (#94)', () => {
       cwd: '/w/site',
       place: 'bakery-site',
       source: 'cli',
-      task: t3.id,
+      task: onDefault(t3.id),
     });
   });
 
@@ -1415,7 +1426,7 @@ describe('Board links (#94)', () => {
 
     const t2 = BOARD[1] as KanbanTask;
     fakeBridge(BOARD, { [t2.id]: detail(t2) });
-    act(() => showOnBoard(wm?.openApp ?? (() => {}), { kind: 'task', task: t2.id }));
+    act(() => showOnBoard(wm?.openApp ?? (() => {}), { kind: 'task', task: onDefault(t2.id) }));
     await settle();
     // writer's task, not in coder's folder: By agent ▸ writer, selected, in the pane.
     expect(folder(/^writer/).getAttribute('aria-selected')).toBe('true');

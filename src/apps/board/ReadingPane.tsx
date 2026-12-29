@@ -4,9 +4,10 @@
  * `result` for a finished one (#126), then the body. Below the body: comments, runs and
  * linked tasks, as Hermes lists them.
  *
- * Everything comes from ONE `hermes kanban show --json <task>` for the selected task (#91's
- * `kanbanShow`, through the app's one spawn function), asked again on each tick of the shared
- * 10 s board read while the pane shows it: no timer of its own, never for the whole list.
+ * Everything comes from ONE `hermes kanban --board <its board> show --json <task>` for the
+ * selected task (#91's `kanbanShow`, through the app's one spawn function), asked again on each
+ * tick of its board's read while the pane shows it: no timer of its own, never for the whole
+ * list.
  * READ-ONLY. Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -15,6 +16,7 @@ import { THIS_MAC } from '../../hermes/bridge';
 import { toErrorText, type ErrorText } from '../../hermes/errorText';
 import type { ProjectFolder } from '../../hermes/projects';
 import type { ContextMenuItem } from '../../shell/ContextMenu';
+import { taskKey } from '../chats/contacts';
 import { NO_ASSIGNEE, timeText, type BoardItem } from './boardModel';
 import {
   chatChoices,
@@ -34,13 +36,20 @@ const NOT_READ = 'Not in the board read (archived tasks show with View ▸ Show 
 
 type Shown = { id: string; detail: TaskDetail } | { id: string; error: ErrorText };
 
-/** `kanban show` for `id`: after `SHOW_DELAY_MS` when the selection changes, at once on each
- * new board read (`tick`). The last answer stays on screen while the next one runs; a failure
+/** The task to show: its board and id (task ids repeat across boards, #128). */
+type Which = { board: string; id: string };
+
+/** `kanban show` for `which` (keyed `id` = its task key): after `SHOW_DELAY_MS` when the
+ * selection changes, at once on each new read of its board (`tick`). The last answer stays on
+ * screen while the next one runs; a failure
  * replaces it with Hermes's text. While a show for `id` is still running (slow Hermes, F5
  * pressed again), a tick for the same id starts none: the running one answers it and the next
  * tick catches up, so `hermes kanban show` processes never pile up. A newly selected id may
  * start its own show at once. */
-function useTaskDetail(id: string | null, tick: number): Shown | null {
+function useTaskDetail(which: Which | null, tick: number): Shown | null {
+  const id = which && taskKey(which);
+  const board = which?.board ?? '';
+  const taskId = which?.id ?? '';
   const [shown, setShown] = useState<Shown | null>(null);
   const asked = useRef<string | null>(null);
   /** The newest show started: only its answer is shown; `busy` while it runs. */
@@ -63,7 +72,7 @@ function useTaskDetail(id: string | null, tick: number): Shown | null {
           latest.current.busy = false;
           setShown(next);
         };
-        kanbanShow(THIS_MAC, id).then(
+        kanbanShow(THIS_MAC, board, taskId).then(
           (detail) => answer({ id, detail }),
           (e: unknown) => answer({ id, error: toErrorText(e) }),
         );
@@ -71,6 +80,8 @@ function useTaskDetail(id: string | null, tick: number): Shown | null {
       fresh ? SHOW_DELAY_MS : 0,
     );
     return () => clearTimeout(timer);
+    // `id` stands for `board` + `taskId`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, tick]);
   return shown !== null && shown.id === id ? shown : null;
 }
@@ -79,13 +90,17 @@ interface Props {
   paneRef: RefObject<HTMLElement | null>;
   /** The selected task, only while it is in the list (#92's rule); null = placeholder. */
   task: BoardItem | null;
+  /** Its board's name (the "Board:" line, always shown, #128). */
+  boardLabel: string;
+  /** When its board was last read (ms): re-runs `kanban show`. */
+  tick: number;
   placement: TaskPlacement | undefined;
   projects: readonly ProjectFolder[];
   /** Every task of the board read (titles of parents and children). */
   tasks: readonly BoardItem[];
-  /** `BoardRead.at` (ms): "now" for times, and the tick that re-runs `kanban show`. */
+  /** `BoardRead.at` (ms): "now" for times. */
   now: number;
-  /** A parent/child link: select that task in the Board. */
+  /** A parent/child link: select that task (its task key) in the Board. */
   onOpenTask: (id: string) => void;
   /** Chats the desktop knows (the projects snapshot): "Chat it was created in". */
   knownChats: readonly KnownChat[];
@@ -97,14 +112,14 @@ interface Props {
   onOpenProject: (folderKey: string) => void;
 }
 
-export function ReadingPane({ paneRef, task, ...rest }: Props) {
-  const shown = useTaskDetail(task?.id ?? null, rest.now);
+export function ReadingPane({ paneRef, task, tick, ...rest }: Props) {
+  const shown = useTaskDetail(task, tick);
   return (
     // A scroll box the keyboard can reach (Tab, F6) and scroll; its text is selectable.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <section className="board__reading" aria-label="Reading pane" tabIndex={0} ref={paneRef}>
       {task ? (
-        <TaskView key={task.id} task={task} shown={shown} {...rest} />
+        <TaskView key={taskKey(task)} task={task} shown={shown} {...rest} />
       ) : (
         <p className="board__reading-empty">Select a task to read it here.</p>
       )}
@@ -115,6 +130,7 @@ export function ReadingPane({ paneRef, task, ...rest }: Props) {
 function TaskView({
   task: listed,
   shown,
+  boardLabel,
   placement,
   projects,
   tasks,
@@ -124,7 +140,7 @@ function TaskView({
   onOpenChat,
   onMenu,
   onOpenProject,
-}: Omit<Props, 'paneRef' | 'task'> & { task: BoardItem; shown: Shown | null }) {
+}: Omit<Props, 'paneRef' | 'task' | 'tick'> & { task: BoardItem; shown: Shown | null }) {
   const detail = shown && 'detail' in shown ? shown.detail : null;
   const error = shown && 'error' in shown ? shown.error : null;
   // Fields from `show` once it answered, from the list read until then (the same 27 fields).
@@ -199,6 +215,8 @@ function TaskView({
               </dd>
             </>
           )}
+          <dt>Board:</dt>
+          <dd>{boardLabel}</dd>
         </dl>
         {detail && main && (
           <OpenChat
@@ -236,7 +254,15 @@ function TaskView({
         </div>
       )}
       {!detail && !error && <p className="board__rp-loading">Reading the task…</p>}
-      {detail && <Sections detail={detail} tasks={tasks} now={now} onOpenTask={onOpenTask} />}
+      {detail && (
+        <Sections
+          detail={detail}
+          board={listed.board}
+          tasks={tasks}
+          now={now}
+          onOpenTask={(id) => onOpenTask(taskKey({ board: listed.board, id }))}
+        />
+      )}
     </>
   );
 }
@@ -328,11 +354,13 @@ function Section({
 
 function Sections({
   detail,
+  board,
   tasks,
   now,
   onOpenTask,
 }: {
   detail: TaskDetail;
+  board: string;
   tasks: readonly BoardItem[];
   now: number;
   onOpenTask: (id: string) => void;
@@ -394,10 +422,12 @@ function Sections({
       </Section>
       <Section id={`${base}-linked`} title="Linked tasks">
         <p className="board__rp-linked">
-          Parents: <Links list={linkedTasks(detail.parents, tasks)} onOpenTask={onOpenTask} />
+          Parents:{' '}
+          <Links list={linkedTasks(detail.parents, tasks, board)} onOpenTask={onOpenTask} />
         </p>
         <p className="board__rp-linked">
-          Children: <Links list={linkedTasks(detail.children, tasks)} onOpenTask={onOpenTask} />
+          Children:{' '}
+          <Links list={linkedTasks(detail.children, tasks, board)} onOpenTask={onOpenTask} />
         </p>
       </Section>
     </>

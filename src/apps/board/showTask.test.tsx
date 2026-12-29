@@ -19,6 +19,7 @@ import { task } from './fixtures/bigBoard';
 import { blockedEvent, detail } from './fixtures/taskDetail';
 import { SHOW_DELAY_MS } from './paneModel';
 import { showTaskRequests } from './showTask';
+import { onDefault, ONE_BOARD } from '../../test/boards';
 
 vi.mock('../../hermes/notify', () => ({
   askNotifyPermission: () => Promise.resolve(true),
@@ -75,6 +76,8 @@ function fakeBridge() {
             gateway: 'stopped',
             active: false,
           }));
+        case 'kanban_boards':
+          return ONE_BOARD;
         case 'kanban_list':
           return BOARD;
         case 'kanban_runs':
@@ -156,7 +159,7 @@ function expectShown(t: KanbanTask, reason: string) {
       .getByRole('treeitem', { name: /^Needs you/ })
       .getAttribute('aria-selected'),
   ).toBe('true');
-  expect(selectedRow()?.dataset.task).toBe(t.id);
+  expect(selectedRow()?.dataset.task).toBe(onDefault(t.id));
   expect(within(pane()).getByRole('heading', { level: 2 }).textContent).toBe(t.title);
   expect(within(pane()).getByRole('group', { name: 'Block reason' }).textContent).toContain(reason);
   expect(document.activeElement).toBe(pane());
@@ -217,7 +220,9 @@ describe('Show task (#95)', () => {
     // The user looks at another folder with another task selected.
     fireEvent.click(within(boardWindow()).getByRole('treeitem', { name: /^running/ }));
     await tick();
-    fireEvent.click(document.querySelector(`[data-task="${RUNNING.id}"]`) as HTMLElement);
+    fireEvent.click(
+      document.querySelector(`[data-task="${onDefault(RUNNING.id)}"]`) as HTMLElement,
+    );
     await settle();
     expect(boardWindow().getAttribute('aria-label')).toBe('Board · running');
 

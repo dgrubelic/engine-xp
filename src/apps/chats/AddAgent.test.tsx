@@ -7,6 +7,7 @@ import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
 import { checkAgentName } from './agentName';
+import { ONE_BOARD } from '../../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 
@@ -59,6 +60,8 @@ function fakeBridge(state: { profiles: ReturnType<typeof profile>[]; fail?: unkn
         ];
       case 'profile_list':
         return state.profiles;
+      case 'kanban_boards':
+        return ONE_BOARD;
       case 'kanban_list':
         return [];
       case 'projects':

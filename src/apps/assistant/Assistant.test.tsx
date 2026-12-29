@@ -21,6 +21,7 @@ import {
   assistant,
   AssistantStore,
 } from './assistantStore';
+import { boardJson, ONE_BOARD } from '../../test/boards';
 
 const notifier = vi.hoisted(() => ({ background: false, sent: [] as [string, string][] }));
 vi.mock('../../hermes/notify', () => ({
@@ -38,6 +39,10 @@ const profile = (name: string) => ({ name, model: 'm', gateway: 'stopped', activ
 
 interface Hermes {
   board: unknown[];
+  /** `boards list` (#128); ONE_BOARD when unset. */
+  boards?: unknown[];
+  /** Tasks per board slug; `board` for a board not listed here. */
+  lists?: Record<string, unknown[]>;
   runs: Record<string, unknown[]>;
   calls: { cmd: string; args: unknown }[];
   answered: unknown[];
@@ -52,8 +57,10 @@ function fakeHermes(state: Hermes) {
       switch (cmd) {
         case 'profile_list':
           return [profile('coder'), profile('ops')];
+        case 'kanban_boards':
+          return state.boards ?? ONE_BOARD;
         case 'kanban_list':
-          return state.board;
+          return state.lists?.[(args as { board: string }).board] ?? state.board;
         case 'kanban_runs':
           return state.runs[(args as { taskId: string }).taskId] ?? [];
         case 'acp_prompt':
@@ -155,6 +162,68 @@ afterEach(async () => {
   await tick(); // closed chats and Wingy let go first
   clearMocks();
   delete desktop.isTauri;
+});
+
+describe('Wingy on every board (#128)', () => {
+  it('the watch runs on the current board and follows it; other boards finish from the 60 s read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = hermesState();
+    state.boards = [boardJson('default', { is_current: true }), boardJson('lab')];
+    const job = { id: 't_7', title: 'Lab job', assignee: 'ops', status: 'running' };
+    state.lists = { default: [], lab: [job] };
+    state.runs = {
+      t_7: [
+        {
+          id: 1,
+          profile: 'ops',
+          status: 'done',
+          outcome: 'completed',
+          started_at: 1_798_500_000,
+          ended_at: 1_798_500_600,
+          summary: 'Lab job done.',
+          error: null,
+        },
+      ],
+    };
+    fakeHermes(state);
+    render(<Desktop />);
+    for (let i = 0; i < 6; i += 1) await tick();
+    const watches = () => state.calls.filter((c) => c.cmd === 'board_watch').map((c) => c.args);
+    expect(watches()).toEqual([{ connectionId: 'this-mac', board: 'default' }]);
+
+    // lab has no watch: its task finishing shows up in lab's next read, about a minute later.
+    state.lists.lab = [{ ...job, status: 'done' }];
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(await screen.findByText('ops: board task completed.')).toBeTruthy();
+    const runs = state.calls.filter((c) => c.cmd === 'kanban_runs').map((c) => c.args);
+    expect(runs).toContainEqual({ connectionId: 'this-mac', board: 'lab', taskId: 't_7' });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    // `boards switch lab` in Hermes: the next boards list says so and the watch moves.
+    state.boards = [boardJson('default'), boardJson('lab', { is_current: true })];
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(watches().at(-1)).toEqual({ connectionId: 'this-mac', board: 'lab' });
+    // A watch line from the new current board is that board's task.
+    await act(async () => {
+      await emit('board-watch', {
+        connectionId: 'this-mac',
+        board: 'lab',
+        event: {
+          type: 'task',
+          taskId: 't_7',
+          kind: 'completed',
+          assignee: 'ops',
+          line: "[2026-12-29 07:41] t_7 completed (@ops) {'summary': 'Lab job done.'}",
+        },
+      } satisfies WatchPayload);
+    });
+    expect(state.calls.filter((c) => c.cmd === 'kanban_runs').at(-1)?.args).toEqual({
+      connectionId: 'this-mac',
+      board: 'lab',
+      taskId: 't_7',
+    });
+    expect(JSON.stringify(state.calls)).not.toMatch(/switch/);
+  });
 });
 
 describe('Wingy', () => {
@@ -543,7 +612,9 @@ describe('Wingy', () => {
       'ops board task “Rotate logs” · crashedHermes error: “worker exited 137”',
     ]);
     const runsCalls = () => state.calls.filter((c) => c.cmd === 'kanban_runs');
-    expect(runsCalls().map((c) => c.args)).toEqual([{ connectionId: 'this-mac', taskId: 't_9' }]);
+    expect(runsCalls().map((c) => c.args)).toEqual([
+      { connectionId: 'this-mac', board: 'default', taskId: 't_9' },
+    ]);
 
     // Restart: Wingy knows nothing, reads Hermes again, and shows the same list.
     cleanup();
@@ -581,6 +652,7 @@ describe('Wingy', () => {
     await act(async () => {
       await emit('board-watch', {
         connectionId: 'this-mac',
+        board: 'default',
         event: {
           type: 'task',
           taskId: 't_5',
@@ -634,6 +706,7 @@ describe('Wingy', () => {
     await act(async () => {
       await emit('board-watch', {
         connectionId: 'this-mac',
+        board: 'default',
         event: {
           type: 'ended',
           command: 'hermes kanban watch --kinds completed,blocked,gave_up,crashed,timed_out',

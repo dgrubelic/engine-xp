@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { ProjectFolder } from '../../hermes/projects';
+import type { BoardInfo } from '../../hermes/board';
 import {
+  ALL_BOARDS,
   ALL_PROJECTS,
   agentFolder,
+  boardName,
+  matchesBoard,
+  taskProject,
   dateGroups,
   donePage,
   folderTree,
@@ -20,6 +25,7 @@ import {
   type BoardItem,
 } from './boardModel';
 import { bigBoard, task } from './fixtures/bigBoard';
+import { parseTaskKey, taskKey } from '../chats/contacts';
 
 const site: ProjectFolder = {
   key: '/w/site',
@@ -41,13 +47,13 @@ const tasks: BoardItem[] = [
   task(7, { status: 'archived', assignee: 'ghost', completed_at: 1_798_000_050 }),
 ];
 const places = new Map<string, string | null>([
-  [task(1).id, site.key],
-  [task(2).id, site.key],
-  [task(3).id, site.key],
-  [task(4).id, lab.key],
-  [task(5).id, null],
-  [task(6).id, site.key],
-  [task(7).id, null],
+  [taskKey(task(1)), site.key],
+  [taskKey(task(2)), site.key],
+  [taskKey(task(3)), site.key],
+  [taskKey(task(4)), lab.key],
+  [taskKey(task(5)), null],
+  [taskKey(task(6)), site.key],
+  [taskKey(task(7)), null],
 ]);
 const base = {
   showArchived: false,
@@ -245,5 +251,68 @@ describe('same read', () => {
     expect(sameTasks(a, one({ result: 'another result' }))).toBe(false);
     expect(sameTasks(a, one({ skills: ['x'] }))).toBe(false);
     expect(sameTasks(a, one({ extra: 1 }))).toBe(false);
+  });
+});
+
+describe('every Hermes board (#128)', () => {
+  const boards: BoardInfo[] = [
+    { slug: 'default', name: 'Default', isCurrent: true, projectId: null, projectProfile: null },
+    { slug: 'lab', name: 'Home lab', isCurrent: false, projectId: null, projectProfile: null },
+  ];
+  // The SAME id on two boards: two tasks.
+  const same = [
+    task(1, { status: 'blocked', assignee: 'researcher', title: 'On default' }),
+    task(1, { board: 'lab', status: 'blocked', assignee: 'ops', title: 'On lab' }),
+    task(2, { board: 'lab', status: 'running', assignee: 'ops' }),
+  ];
+  const placed = new Map<string, string | null>([
+    ['default/t_00000001', site.key],
+    ['lab/t_00000001', lab.key],
+    ['lab/t_00000002', null],
+  ]);
+
+  test('task key = board + id; a key back to board + id; anything else is no key', () => {
+    expect(same.map((t) => taskKey(t))).toEqual([
+      'default/t_00000001',
+      'lab/t_00000001',
+      'lab/t_00000002',
+    ]);
+    expect(parseTaskKey('lab/t_00000001')).toEqual({ board: 'lab', id: 't_00000001' });
+    for (const bad of ['t_1', 'lab/', '/t_1', 'Lab/t_1', 'lab/t_x', 'a b/t_1', 'lab/t_1/x']) {
+      expect(parseTaskKey(bad)).toBeNull();
+    }
+  });
+
+  test('same id on two boards: two Needs-you tasks, each placed by its own key', () => {
+    const tree = folderTree(same, placed, { ...base, projects: [site, lab] });
+    expect(tree.needsYou.count).toBe(2);
+    expect(count(tree, projectFolder(site.key))).toBe(1);
+    expect(count(tree, projectFolder(lab.key))).toBe(1);
+    expect(taskProject(same[1] as BoardItem, placed, [site, lab])).toBe('home-lab');
+    expect(same.filter((t) => inFolder(projectFolder(lab.key), t, placed))).toEqual([same[1]]);
+  });
+
+  test('the Board: filter narrows lists and counts and combines with Project:', () => {
+    expect(same.filter((t) => matchesBoard(t, 'lab')).map((t) => t.title)).toEqual([
+      'On lab',
+      'Made-up task 2',
+    ]);
+    expect(same.every((t) => matchesBoard(t, ALL_BOARDS))).toBe(true);
+    const onLab = folderTree(same, placed, { ...base, boardFilter: 'lab' });
+    expect(onLab.needsYou.count).toBe(1);
+    expect(count(onLab, statusFolder('running'))).toBe(1);
+    const both = folderTree(same, placed, { ...base, boardFilter: 'lab', filter: site.key });
+    expect(both.needsYou.count).toBe(0);
+    const labAndLab = folderTree(same, placed, { ...base, boardFilter: 'lab', filter: lab.key });
+    expect(labAndLab.needsYou.count).toBe(1);
+  });
+
+  test('Group by board: boards list order, by name; a board left out of the list by slug', () => {
+    const groups = groupTasks(same, 'board', placed, [site, lab], boards);
+    expect(groups.map((g) => [g.title, g.tasks.length])).toEqual([
+      ['Default', 1],
+      ['Home lab', 2],
+    ]);
+    expect(boardName('gone', boards)).toBe('gone');
   });
 });

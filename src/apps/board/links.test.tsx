@@ -20,6 +20,7 @@ import { apps } from '../registry';
 import { resetBoardAsk } from './boardLinks';
 import { task } from './fixtures/bigBoard';
 import { RUN_CHAT_APP, runChatWindow } from './runChatModel';
+import { onDefault, ONE_BOARD } from '../../test/boards';
 
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -93,6 +94,8 @@ function fakeBridge(): Fake {
     const a = (args ?? {}) as Record<string, unknown>;
     fake.calls.push({ cmd, args: a });
     switch (cmd) {
+      case 'kanban_boards':
+        return ONE_BOARD;
       case 'kanban_list':
         return fake.board;
       case 'projects':
@@ -189,7 +192,7 @@ describe('agent window "Working on" (#94)', () => {
     fireEvent.click(within(line).getByRole('button', { name: 'Show task' }));
     await waitFor(() =>
       expect(document.querySelector('.board__row--selected')?.getAttribute('data-task')).toBe(
-        RUNNING.id,
+        onDefault(RUNNING.id),
       ),
     );
     expect(boardWindows()).toHaveLength(1);
@@ -251,7 +254,7 @@ describe('run viewer (#94)', () => {
   const open = runChatWindow({
     profile: 'coder',
     sessionId: 'local-run-one',
-    task: RUNNING.id,
+    task: onDefault(RUNNING.id),
     run: 1,
     title: 'Check deploy script',
   });
@@ -297,7 +300,7 @@ describe('run viewer (#94)', () => {
       cwd: '/w/site/sub',
       place: 'bakery-site',
       source: 'kanban',
-      task: RUNNING.id,
+      task: onDefault(RUNNING.id),
     });
     const placed = fake.calls.filter((c) => c.cmd === 'board_places').at(-1)?.args.tasks;
     expect(placed).toEqual([

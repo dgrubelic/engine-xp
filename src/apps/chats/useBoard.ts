@@ -1,14 +1,20 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { hermes } from '../../hermes/bridge';
+import { kanbanBoards, kanbanList, type BoardInfo } from '../../hermes/board';
 import type { ShowError } from '../../hermes/errorContext';
 import { boardTasks, type BoardTask } from './contacts';
 
-/** How often the board is read. */
+/** How often the CURRENT board is read: 10 s after its last answer. */
 export const BOARD_POLL_MS = 10_000;
+/** How often every other board is read: 60 s after its last answer (#128). */
+export const OTHER_BOARD_MS = 60_000;
+/** How often `boards list` is read: 60 s after its last answer (#128). */
+export const BOARDS_LIST_MS = 60_000;
 
 /** What the list says about its status source (help line). */
 export const BOARD_SOURCE_TEXT =
-  'Status reads the Hermes board (hermes kanban list) every 10 s; Wingy shares the same read.';
+  'Status reads every Hermes board (hermes kanban list): the current board every 10 s, the ' +
+  'other boards every 60 s, so a task on another board can show up to about a minute late. ' +
+  'Wingy shares the same read.';
 
 /** One reader of the shared board: where its errors go, and whether it wants archived tasks. */
 interface Reader {
@@ -16,34 +22,69 @@ interface Reader {
   archived: boolean;
 }
 
-/** What the last read returned: the tasks, and whether it was asked with `--archived`. */
+/** What the reads returned so far, every board together. */
 export interface BoardRead {
+  /** Every board's tasks (each tagged with its `board`), boards in `boards list` order. */
+  tasks: BoardTask[];
+  /** Every board's last read was asked with `--archived`. */
+  archived: boolean;
+  /** When the newest answer came (ms): the Board's Today / Yesterday groups count from it. */
+  at: number;
+  /** When each board's last answer came (ms), by slug: the reading pane re-reads a task's
+   * detail on its own board's tick. */
+  boardAt: Readonly<Record<string, number>>;
+  /** Hermes's boards (not archived), in its order. */
+  boards: readonly BoardInfo[];
+  /** The slug Hermes marks `is_current`; null if none. */
+  current: string | null;
+  /** Every board was read (or failed) at least once: a link to a task can be followed. */
+  complete: boolean;
+}
+
+/** One slot of the read queue: `boards list`, or one board's `list`. */
+type Job = { kind: 'boards' } | { kind: 'board'; slug: string };
+const BOARDS_JOB = '#boards';
+
+interface Kept {
   tasks: BoardTask[];
   archived: boolean;
-  /** When the answer came (ms): the Board's Today / Yesterday groups count from it. */
   at: number;
 }
 
 /**
- * One board read per connection, shared by everyone who shows it (the Chats contact list,
- * Wingy, #31, and the Board, #92): `hermes kanban list --json` now and then every
- * `BOARD_POLL_MS` after the last answer, only while at least one of them is mounted; the last
- * one leaving stops it and drops the tasks. While any reader wants archived tasks (the Board's
- * View ▸ Show archived tasks), the same read adds `--archived`; the others never see those.
- * A failed read keeps the last tasks and shows Hermes's error once (through the first reader's
- * error dialog); the next failure shows again only after a read worked.
+ * The board read per connection, shared by everyone who shows it (the Chats contact list,
+ * Wingy, #31, the Board, #92, and the peeks): only while at least one of them is mounted;
+ * the last one leaving stops it and drops the tasks.
+ *
+ * Every Hermes board is read (#128) through ONE serial queue (never two Hermes processes at
+ * once from here): `kanban boards list --json` first and then every `BOARDS_LIST_MS`; the
+ * current board's `kanban --board <slug> list --json` every `BOARD_POLL_MS` after its answer;
+ * every other board every `OTHER_BOARD_MS` after its answer. Every read names its board (the
+ * current one too), so a `boards switch` in Hermes never tags a task with the wrong board. A
+ * new board, the Board window opening (`refresh`) or the user picking a board (`readNow`)
+ * moves that read to the front. 1 / 5 / 20 boards = 7 / 11 / 26 reads a minute.
+ *
+ * While any reader wants archived tasks (the Board's View ▸ Show archived tasks), every board
+ * read adds `--archived`; the others never see those. A failed read keeps that board's last
+ * tasks and shows Hermes's error once (through the first reader's error dialog); the next
+ * failure of the same read shows again only after it worked. Other boards carry on.
  */
-class SharedBoard {
+export class SharedBoard {
+  private boards: BoardInfo[] | null = null;
+  private current: string | null = null;
+  private kept = new Map<string, Kept>();
+  /** Boards read (or failed) at least once. */
+  private tried = new Set<string>();
+  private due = new Map<string, number>();
+  private shown = new Set<string>();
   private read: BoardRead | null = null;
   /** `read` without archived tasks (what most readers get), kept per read. */
   private open: BoardTask[] | null = null;
   private readers: Reader[] = [];
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private shown = false;
+  private busy = false;
   private run = 0;
-  /** `--archived` of the read in flight or last made. */
-  private asked = false;
 
   constructor(private readonly connectionId: string) {}
 
@@ -52,68 +93,192 @@ class SharedBoard {
     return () => this.listeners.delete(listener);
   };
 
-  /** The tasks without archived ones; null until the first answer. */
+  /** Every board's tasks without archived ones; null until the first answer. */
   get = () => this.open;
 
-  /** The last read as is (archived tasks only if it was asked for them). */
+  /** The reads as they are (archived tasks only if they were asked for them). */
   getRead = () => this.read;
 
   join(reader: Reader): () => void {
     this.readers.push(reader);
-    if (this.readers.length === 1) this.restart();
-    else this.retune();
+    if (this.readers.length === 1) {
+      this.due.set(BOARDS_JOB, Date.now());
+      this.pump();
+    } else this.retune();
     return () => {
       this.readers = this.readers.filter((r) => r !== reader);
       if (this.readers.length > 0) return;
       this.run += 1;
+      this.busy = false;
       clearTimeout(this.timer);
-      this.shown = false;
-      this.set(null);
+      this.boards = null;
+      this.current = null;
+      this.kept.clear();
+      this.tried.clear();
+      this.due.clear();
+      this.shown.clear();
+      this.publish(true);
     };
   }
 
-  /** A reader changed its `archived` wish: read again now if the read must change. */
+  /** A reader changed its `archived` wish: read every board again now if the reads must
+   * change. */
   retune = () => {
-    if (this.readers.length > 0 && this.wantsArchived() !== this.asked) this.restart();
+    if (this.readers.length === 0 || this.boards === null) return;
+    const want = this.wantsArchived();
+    const stale = this.boards.filter((b) => (this.kept.get(b.slug)?.archived ?? want) !== want);
+    if (stale.length === 0) return;
+    const now = Date.now();
+    for (const b of stale) this.due.set(b.slug, now);
+    this.pump();
   };
 
-  /** Read now (Refresh / F5 in the Board) instead of waiting for the timer. Same one read. */
+  /** Read everything now (Refresh / F5, the Board window opening): `boards list`, then every
+   * board. Still one read at a time. */
   refresh = () => {
-    if (this.readers.length > 0) this.restart();
+    if (this.readers.length === 0) return;
+    const now = Date.now();
+    this.due.set(BOARDS_JOB, now);
+    for (const b of this.boards ?? []) this.due.set(b.slug, now);
+    this.pump();
+  };
+
+  /** Read this board next (the user picked it in the Board: drop-down). */
+  readNow = (slug: string) => {
+    if (this.readers.length === 0 || !this.due.has(slug)) return;
+    this.due.set(slug, Date.now());
+    this.pump();
   };
 
   private wantsArchived() {
     return this.readers.some((r) => r.archived);
   }
 
-  private restart() {
-    this.run += 1;
-    clearTimeout(this.timer);
-    void this.poll(this.run);
+  private interval(job: string): number {
+    if (job === BOARDS_JOB) return BOARDS_LIST_MS;
+    return job === this.current ? BOARD_POLL_MS : OTHER_BOARD_MS;
   }
 
-  private async poll(run: number) {
-    const archived = this.wantsArchived();
-    this.asked = archived;
+  /** The next read, if one is due and none is running; else the timer for the next one. */
+  private pump() {
+    clearTimeout(this.timer);
+    if (this.busy || this.readers.length === 0) return;
+    let next: string | null = null;
+    let at = Infinity;
+    // `boards list` first, then the current board, then Hermes's board order.
+    const order = [
+      BOARDS_JOB,
+      ...(this.current !== null ? [this.current] : []),
+      ...(this.boards ?? []).map((b) => b.slug).filter((s) => s !== this.current),
+    ];
+    for (const job of order) {
+      const when = this.due.get(job);
+      if (when !== undefined && when < at) {
+        at = when;
+        next = job;
+      }
+    }
+    if (next === null) return;
+    const wait = at - Date.now();
+    if (wait > 0) {
+      this.timer = setTimeout(() => this.pump(), wait);
+      return;
+    }
+    void this.take(next === BOARDS_JOB ? { kind: 'boards' } : { kind: 'board', slug: next });
+  }
+
+  private async take(job: Job) {
+    const run = this.run;
+    const key = job.kind === 'boards' ? BOARDS_JOB : job.slug;
+    this.busy = true;
+    this.due.delete(key);
     try {
-      const next = boardTasks(await hermes.kanbanList(this.connectionId, archived));
-      if (run !== this.run) return;
-      this.shown = false;
-      this.set({ tasks: next, archived, at: Date.now() });
+      if (job.kind === 'boards') {
+        const boards = await kanbanBoards(this.connectionId);
+        if (run !== this.run) return;
+        this.setBoards(boards);
+      } else {
+        const archived = this.wantsArchived();
+        const tasks = boardTasks(await kanbanList(this.connectionId, job.slug, archived), job.slug);
+        if (run !== this.run) return;
+        if (this.boards?.some((b) => b.slug === job.slug)) {
+          this.kept.set(job.slug, { tasks, archived, at: Date.now() });
+          this.tried.add(job.slug);
+        }
+      }
+      this.shown.delete(key);
     } catch (error) {
       if (run !== this.run) return;
-      if (!this.shown) {
-        this.shown = true;
+      if (job.kind === 'board') this.tried.add(job.slug);
+      if (!this.shown.has(key)) {
+        this.shown.add(key);
         this.readers[0]?.current(error);
       }
     }
-    if (run === this.run) this.timer = setTimeout(() => void this.poll(run), BOARD_POLL_MS);
+    if (run !== this.run) return;
+    this.busy = false;
+    const known = key === BOARDS_JOB || this.boards?.some((b) => b.slug === key);
+    if (known && !this.due.has(key)) this.due.set(key, Date.now() + this.interval(key));
+    this.publish();
+    this.pump();
   }
 
-  private set(read: BoardRead | null) {
-    this.read = read;
-    this.open =
-      read && (read.archived ? read.tasks.filter((t) => t.status !== 'archived') : read.tasks);
+  /** A new `boards list`: new boards are read at once, gone ones dropped (their tasks too);
+   * when Hermes's current board changed, the new one is read at once and every 10 s, the old
+   * one every 60 s. */
+  private setBoards(boards: BoardInfo[]) {
+    const now = Date.now();
+    const before = this.current;
+    this.boards = boards;
+    this.current = boards.find((b) => b.isCurrent)?.slug ?? null;
+    const slugs = new Set(boards.map((b) => b.slug));
+    for (const slug of [...this.kept.keys()]) if (!slugs.has(slug)) this.kept.delete(slug);
+    for (const slug of [...this.tried]) if (!slugs.has(slug)) this.tried.delete(slug);
+    for (const slug of [...this.due.keys()]) {
+      if (slug !== BOARDS_JOB && !slugs.has(slug)) this.due.delete(slug);
+    }
+    for (const b of boards) {
+      if (!this.due.has(b.slug) && !this.kept.has(b.slug)) this.due.set(b.slug, now);
+    }
+    if (before !== this.current) {
+      if (this.current !== null) this.due.set(this.current, now);
+      const old = before !== null ? this.kept.get(before) : undefined;
+      if (before !== null && slugs.has(before)) {
+        this.due.set(before, (old?.at ?? now) + OTHER_BOARD_MS);
+      }
+    }
+  }
+
+  private publish(clear = false) {
+    if (clear || this.boards === null) {
+      this.read = null;
+      this.open = null;
+    } else {
+      const boards = this.boards;
+      const tasks: BoardTask[] = [];
+      const boardAt: Record<string, number> = {};
+      let at = this.read?.at ?? 0;
+      for (const b of boards) {
+        const kept = this.kept.get(b.slug);
+        if (!kept) continue;
+        tasks.push(...kept.tasks);
+        boardAt[b.slug] = kept.at;
+        at = Math.max(at, kept.at);
+      }
+      const archived = boards.length > 0 && boards.every((b) => this.kept.get(b.slug)?.archived);
+      this.read = {
+        tasks,
+        archived,
+        at: at || Date.now(),
+        boardAt,
+        boards,
+        current: this.current,
+        complete: boards.every((b) => this.tried.has(b.slug)),
+      };
+      this.open = tasks.some((t) => t.status === 'archived')
+        ? tasks.filter((t) => t.status !== 'archived')
+        : tasks;
+    }
     for (const l of this.listeners) l();
   }
 }
@@ -142,7 +307,7 @@ function useJoin(board: SharedBoard, showError: ShowError, archived: boolean) {
   }, [board, archived]);
 }
 
-/** The current Hermes board of a connection (see `SharedBoard`), without archived tasks; null
+/** Every Hermes board of a connection (see `SharedBoard`), without archived tasks; null
  * until the first answer. */
 export function useBoard(connectionId: string, showError: ShowError): BoardTask[] | null {
   const board = boardOf(connectionId);
@@ -150,22 +315,30 @@ export function useBoard(connectionId: string, showError: ShowError): BoardTask[
   return useSyncExternalStore(board.subscribe, board.get);
 }
 
-/** The Board's view of the same read (#92). With `archived` the read adds `--archived`;
- * `read.archived` says whether the tasks already include them. `refresh` reads now. */
+/** The Board's view of the same reads (#92). With `archived` every board read adds
+ * `--archived`; `read.archived` says whether the tasks already include them. `refresh` reads
+ * everything now, `readNow` one board. */
 export function useBoardRead(
   connectionId: string,
   showError: ShowError,
   archived: boolean,
-): { read: BoardRead | null; refresh: () => void } {
+): { read: BoardRead | null; refresh: () => void; readNow: (slug: string) => void } {
   const board = boardOf(connectionId);
   useJoin(board, showError, archived);
   const read = useSyncExternalStore(board.subscribe, board.getRead);
-  return { read, refresh: board.refresh };
+  return { read, refresh: board.refresh, readNow: board.readNow };
 }
 
-/** The last board answer without joining the read (the Start menu's "N need you"): it never
+/** The last answers without joining the read (the Start menu's "N need you"): it never
  * starts a read of its own; null while nobody reads the board. */
 export function useBoardPeek(connectionId: string): BoardTask[] | null {
   const board = boardOf(connectionId);
   return useSyncExternalStore(board.subscribe, board.get);
+}
+
+/** The board list and current board without joining (Wingy's watch follows the current
+ * board; peeks name boards). */
+export function useBoardsPeek(connectionId: string): BoardRead | null {
+  const board = boardOf(connectionId);
+  return useSyncExternalStore(board.subscribe, board.getRead);
 }

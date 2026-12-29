@@ -96,7 +96,9 @@ export function projectLine(
     note:
       placement.placedBy === 'workingFolder' && placement.path
         ? `placed by working folder ${placement.path}`
-        : null,
+        : placement.placedBy === 'board'
+          ? 'the board is bound to this project'
+          : null,
   };
 }
 
@@ -107,8 +109,17 @@ export interface LinkedTask {
   task: BoardItem | null;
 }
 
-export function linkedTasks(ids: readonly string[], tasks: readonly BoardItem[]): LinkedTask[] {
-  return ids.map((id) => ({ id, task: tasks.find((t) => t.id === id) ?? null }));
+/** Parents and children live on the task's own board (one database per board), so a linked
+ * id is looked up on `board` only: the same id on another board is another task (#128). */
+export function linkedTasks(
+  ids: readonly string[],
+  tasks: readonly BoardItem[],
+  board: string,
+): LinkedTask[] {
+  return ids.map((id) => ({
+    id,
+    task: tasks.find((t) => t.id === id && t.board === board) ?? null,
+  }));
 }
 
 // ---- Open chat ▾ (#94) ----------------------------------------------------------------------

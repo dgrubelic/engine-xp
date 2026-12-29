@@ -3,6 +3,7 @@ import { LOG_TASKS, logTasks, runEntries, sortLog, timeLabel } from './assistant
 
 const task = (id: string, started: number | null, completed: number | null = null) => ({
   id,
+  board: 'default',
   title: id,
   assignee: 'ops',
   status: 'done',

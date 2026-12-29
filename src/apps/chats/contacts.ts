@@ -3,6 +3,7 @@
  * sections. No main agent, no filter. Which section a profile is in comes from a `StatusOf`
  * function: the Hermes board (#25, `boardStatus`) plus pending approvals (#24).
  */
+import { isBoardSlug, isTaskId } from '../../hermes/board';
 import type { Profile } from '../../hermes/bridge';
 import type { IconName } from '../../icons';
 
@@ -28,9 +29,12 @@ export type StatusOf = (profile: Profile) => ContactState;
 export const everyoneOnline: StatusOf = () => ({ status: 'online' });
 
 /** The fields of one `hermes kanban list --json` task that the list reads. Hermes's JSON is
- * kept as it comes; anything else in a task is ignored. */
+ * kept as it comes; anything else in a task is ignored. `board` is ours: the slug of the board
+ * whose `--board <slug> list` returned it (#128). */
 export interface BoardTask {
   id: string;
+  /** The board it is on. Task ids repeat across boards: board + id is the task. */
+  board: string;
   title: string;
   assignee: string | null;
   status: string;
@@ -39,15 +43,30 @@ export interface BoardTask {
   completed_at?: number | null;
 }
 
-/** Hermes's `kanban list --json` answer as is: a JSON list of tasks. Anything else fails
- * visibly (shown in the error dialog), no repair. */
-export function boardTasks(json: unknown): BoardTask[] {
+/** Hermes's `kanban --board <board> list --json` answer as is: a JSON list of tasks, each
+ * tagged with `board`. Anything else fails visibly (shown in the error dialog), no repair. */
+export function boardTasks(json: unknown, board: string): BoardTask[] {
   if (!Array.isArray(json)) {
     throw new Error(
-      `hermes kanban list --json did not answer with a list: ${JSON.stringify(json)}`,
+      `hermes kanban --board ${board} list --json did not answer with a list: ${JSON.stringify(json)}`,
     );
   }
-  return json as BoardTask[];
+  return (json as Omit<BoardTask, 'board'>[]).map((t) => ({ ...t, board }));
+}
+
+/** A task's identity everywhere in the app (selection, links, Wingy, the contact list): its
+ * board and its id (#128). Neither can hold a `/`. */
+export function taskKey(t: Pick<BoardTask, 'board' | 'id'>): string {
+  return `${t.board}/${t.id}`;
+}
+
+/** A task key back to board + id; null when it is not one (e.g. a link saved before #128). */
+export function parseTaskKey(key: string): { board: string; id: string } | null {
+  const at = key.indexOf('/');
+  if (at === -1) return null;
+  const board = key.slice(0, at);
+  const id = key.slice(at + 1);
+  return isBoardSlug(board) && isTaskId(id) ? { board, id } : null;
 }
 
 /**
@@ -89,13 +108,13 @@ export function isNeedsYou(t: Pick<BoardTask, 'status'>): boolean {
  * whoever it is assigned to (Board's Needs you folder lists the same ones). */
 export function blockedItems(tasks: readonly BoardTask[]): NeedsYouItem[] {
   return tasks.filter(isNeedsYou).map((t) => ({
-    id: `task:${t.id}`,
-    once: `task:${t.id}`,
+    id: `task:${taskKey(t)}`,
+    once: `task:${taskKey(t)}`,
     kind: 'task' as const,
     profile: t.assignee ?? NO_ASSIGNEE,
     title: 'blocked task',
     detail: t.title,
-    taskId: t.id,
+    taskId: taskKey(t),
   }));
 }
 
@@ -125,7 +144,8 @@ export interface NeedsYouItem {
   chatKey?: string;
   /** That chat window's title (for "Go to chat: <chat>"). */
   chat?: string;
-  /** The board task "Show task" opens in Board (#95): blocked tasks only. */
+  /** The board task "Show task" opens in Board (#95): blocked tasks only. Its task key (board +
+   * id, `taskKey`), not the bare id (#128). */
   taskId?: string;
 }
 
