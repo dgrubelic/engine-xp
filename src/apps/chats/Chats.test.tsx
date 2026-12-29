@@ -703,6 +703,33 @@ describe('Chats status from the Hermes board', () => {
       within(chats).getByRole('button', { name: 'default claude-sonnet-5' }),
     );
     expect(answered).toHaveLength(1);
+
+    // Focus left the group before it goes (#85): focus stays put, no window comes forward.
+    fireEvent.change(within(chatWindow).getByRole('textbox'), { target: { value: 'third' } });
+    fireEvent.submit(within(chatWindow).getByRole('textbox').closest('form') as HTMLFormElement);
+    await ask(2, 'Run: pwd');
+    await screen.findByText('coder · asks: Run: pwd');
+    const go2 = within(chats).getByRole('button', { name: 'Go to chat: Fix it' });
+    act(() => go2.focus());
+    await act(async () => {
+      go2.blur();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(document.activeElement).toBe(document.body);
+    // The chat window is in front, and focus is on the page (the case #83 got wrong).
+    fireEvent.pointerDown(chatWindow);
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
+    expect(chats.className).toContain('wm-window--inactive');
+    await act(async () => {
+      endTurn({ stopReason: 'cancelled' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await waitFor(() => expect(needsHeading()).toBeNull());
+    // Chats takes nothing (the chat window may move focus to its own card; that is its job).
+    expect(chats.contains(document.activeElement)).toBe(false);
+    expect(chats.className).toContain('wm-window--inactive');
+    expect(chatWindow.className).not.toContain('wm-window--inactive');
   });
 });
 

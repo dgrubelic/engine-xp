@@ -1,5 +1,13 @@
 import { homeDir } from '@tauri-apps/api/path';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+} from 'react';
 import { acpAgent } from '../../hermes/acp';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
@@ -200,6 +208,18 @@ function ContactList({ windowId }: { windowId: string }) {
   // The last element focused inside the group. Browsers differ on firing blur when a focused
   // element is removed, so this checks "removed and nothing focused" instead.
   const focusedInNeeds = useRef<Element | null>(null);
+  // Focus left the group (#85): forget it, so the group going later moves no focus. Checked a
+  // tick later, so a blur fired by the element's own removal (the group going) does not count:
+  // the layout effect below has handled that by then, and the element is no longer connected.
+  const leftNeeds = (e: FocusEvent<HTMLElement>) => {
+    const group = e.currentTarget;
+    const from = e.target;
+    setTimeout(() => {
+      if (focusedInNeeds.current !== from || !from.isConnected) return;
+      if (group.contains(document.activeElement)) return;
+      focusedInNeeds.current = null;
+    }, 0);
+  };
   useLayoutEffect(() => {
     const last = focusedInNeeds.current;
     if (waitingCount > 0 || last === null) return;
@@ -317,6 +337,7 @@ function ContactList({ windowId }: { windowId: string }) {
               className={`chats__section chats__section--${section.status}`}
               aria-labelledby={headId}
               onFocus={isNeeds ? (e) => (focusedInNeeds.current = e.target) : undefined}
+              onBlur={isNeeds ? leftNeeds : undefined}
             >
               <h2 className="chats__section-title" id={headId}>
                 <button
