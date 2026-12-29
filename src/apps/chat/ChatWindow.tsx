@@ -18,6 +18,7 @@ import { toErrorText } from '../../hermes/errorText';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import { RESTORED_PARAM } from '../../wm/desktopLayout';
+import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import type { WmState } from '../../wm/windowStore';
 import type { AppProps } from '../types';
 import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
@@ -120,23 +121,42 @@ export function ChatWindow({ windowId, params }: AppProps) {
         pressActivates.current = !inFront;
       }}
     >
+      {/* Messenger's menu bar (G-3, #65): File › Close, Actions › Stop reply. */}
+      <MenuBar
+        menus={[
+          {
+            label: 'File',
+            items: [{ label: 'Close', onSelect: () => dispatch({ type: 'close', id: windowId }) }],
+          },
+          {
+            label: 'Actions',
+            items: [
+              {
+                label: 'Stop reply',
+                disabled: status.replying === 0 || status.stopping,
+                onSelect: () => void session.stop(),
+              },
+            ],
+          },
+        ]}
+      />
       <div className="chat-window__head">
         <img src={iconUrl('agent', 32)} alt="" width={32} height={32} />
         <div>
           <p className="chat-window__to">To: {profile}</p>
           <p className="chat-window__where">{where}</p>
         </div>
-      </div>
-      <div className="chat-window__bar">
         {status.replying > 0 && (
           // Stop reply = ACP `session/cancel` (#26): only this reply; the chat stays open.
-          <button type="button" disabled={status.stopping} onClick={() => void session.stop()}>
+          <button
+            type="button"
+            className="chat-window__stop"
+            disabled={status.stopping}
+            onClick={() => void session.stop()}
+          >
             ■ Stop reply
           </button>
         )}
-        <span className="chat-window__status" role="status">
-          {statusText(status)}
-        </span>
       </div>
       {status.loadError != null && status.phase === 'ended' && (
         <LoadFailed
@@ -151,6 +171,12 @@ export function ChatWindow({ windowId, params }: AppProps) {
         disabled={status.phase === 'loading' || status.phase === 'reconnecting'}
         onSend={(text) => void session.send(text)}
       />
+      <div className="chat-window__statusbar xp-statusbar">
+        <p className="chat-window__status" role="status">
+          {statusText(status)}
+        </p>
+        <SizeGrip />
+      </div>
     </div>
   );
 }
@@ -285,15 +311,29 @@ const Row = memo(function Row({
       />
     );
   }
-  return <ItemView item={item} />;
+  return <ItemView item={item} profile={profile} />;
 });
 
-function ItemView({ item }: { item: Exclude<Item, ApprovalItem> }) {
+/** The user's name in the chat, as on the welcome screen's tile. */
+const USER_NAME = 'Guest';
+
+/** Messenger's message line (G-1, #65): a grey "<name> says:" line, then the message
+ * indented, with no box. */
+function Said({ who, kind, text }: { who: string; kind: 'user' | 'agent'; text: string }) {
+  return (
+    <div className={`chat-line chat-line--${kind}`}>
+      <p className="chat-line__who">{who} says:</p>
+      <div className={`chat-msg chat-msg--${kind}`}>{shown(text)}</div>
+    </div>
+  );
+}
+
+function ItemView({ item, profile }: { item: Exclude<Item, ApprovalItem>; profile: string }) {
   switch (item.kind) {
     case 'user':
-      return <div className="chat-msg chat-msg--user">{shown(item.text)}</div>;
+      return <Said who={USER_NAME} kind="user" text={item.text} />;
     case 'agent':
-      return <div className="chat-msg chat-msg--agent">{shown(item.text)}</div>;
+      return <Said who={profile} kind="agent" text={item.text} />;
     case 'thought':
       return (
         <div className="chat-msg chat-msg--thought">
@@ -398,11 +438,13 @@ function ApprovalCard({
       {details && <pre className="chat-approval__details">{details}</pre>}
       {asking ? (
         <>
+          {/* Messenger invitation links (G-2, #65): real buttons drawn as links. */}
           <div className="chat-approval__options">
             {item.request.options.map((option) => (
               <button
                 key={option.optionId}
                 type="button"
+                className="xp-plain chat-approval__option"
                 disabled={item.state === 'sending'}
                 onClick={() => onAnswer(option.optionId)}
               >

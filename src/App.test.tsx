@@ -443,6 +443,60 @@ describe('windows', () => {
     expect(win.style.height).toBe(`${parseFloat(height) + 20}px`);
   });
 
+  test('system menu: the title-bar icon and Alt+Space; double-click on the icon closes (E-1, #65)', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
+    const icon = within(win).getByRole('button', { name: 'System menu' });
+    const menuItems = () =>
+      [...within(win).getByRole('menu').querySelectorAll('[role^="menuitem"]')].map((el) => [
+        el.textContent,
+        el.getAttribute('aria-disabled') === 'true',
+      ]);
+
+    fireEvent.click(icon);
+    // A normal window: Restore greyed, as in XP.
+    expect(menuItems()).toEqual([
+      ['Restore', true],
+      ['Minimize', false],
+      ['Maximize', false],
+      ['Close', false],
+    ]);
+    fireEvent.click(within(within(win).getByRole('menu')).getByText('Maximize'));
+    expect(within(win).queryByRole('menu')).toBeNull();
+    expect(within(win).getByRole('button', { name: 'Restore' })).toBeTruthy();
+
+    // Alt+Space opens it from the keyboard with the first item focused.
+    fireEvent.keyDown(win, { key: ' ', code: 'Space', altKey: true });
+    const first = within(win).getByRole('menu').querySelector('[role^="menuitem"]');
+    expect(document.activeElement).toBe(first);
+    fireEvent.click(within(within(win).getByRole('menu')).getByText('Restore'));
+    expect(within(win).getByRole('button', { name: 'Maximize' })).toBeTruthy();
+
+    fireEvent.doubleClick(icon);
+    expect(screen.queryByRole('region', { name: 'Notepad' })).toBeNull();
+  });
+
+  test('Notepad has XP’s menu bar; Format › Word Wrap and View › Status Bar toggle (H-5, #65)', () => {
+    toDesktop();
+    openFromStart('Notepad');
+    const win = onlyWindow('Notepad');
+    const bar = within(win).getByRole('menubar');
+    expect(
+      within(bar)
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual(['File', 'Edit', 'Format', 'View', 'Help']);
+    const text = within(win).getByRole('textbox', { name: 'Text' });
+    expect(text.getAttribute('wrap')).toBe('soft');
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'Format' }));
+    fireEvent.click(within(within(win).getByRole('menu')).getByRole('menuitemcheckbox'));
+    expect(text.getAttribute('wrap')).toBe('off');
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'View' }));
+    fireEvent.click(within(within(win).getByRole('menu')).getByRole('menuitemcheckbox'));
+    expect(within(win).queryByText('Nothing you type here is saved.')).toBeNull();
+  });
+
   test('double-clicking the title bar maximises and restores', () => {
     toDesktop();
     openFromStart('Notepad');

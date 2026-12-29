@@ -152,7 +152,7 @@ describe('My Computer', () => {
   it('lists only Hermes’s “No project” chats, grouped by agent', async () => {
     fakeBridge();
     const win = await renderMyComputer();
-    expect(groupTitles(win)).toEqual(['coder · 2 chats', 'default · 1 chat', 'helper · 1 chat']);
+    expect(groupTitles(win)).toEqual(['coder', 'default', 'helper']);
     const coder = within(win).getByRole('region', { name: /^coder/ });
     expect(
       within(coder)
@@ -299,11 +299,23 @@ describe('My Computer', () => {
     expect(imgs.length).toBeGreaterThan(5);
     expect(imgs.filter((i) => i.getAttribute('draggable') !== 'false')).toEqual([]);
     const places = within(win).getByRole('region', { name: 'Other places' });
-    expect(
-      within(places)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['Desktop', 'Control Panel']);
+    expect([...places.querySelectorAll('.explorer__task')].map((b) => b.textContent)).toEqual([
+      'Desktop',
+      'Control Panel',
+    ]);
+    // The round chevron collapses the box (A-4, #65); its links leave the Tab order.
+    const toggle = within(places).getByRole('button', { name: 'Hide Other places' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-label')).toBe('Show Other places');
+    expect(places.querySelector('.explorer__task-slide')?.hasAttribute('inert')).toBe(true);
+    fireEvent.click(toggle);
+    expect(places.querySelector('.explorer__task-slide')?.hasAttribute('inert')).toBe(false);
+    // XP's Details box (A-10, #65).
+    expect(within(win).getByRole('region', { name: 'Details' }).textContent).toBe(
+      'DetailsMy ComputerSystem Folder',
+    );
     // Control Panel has its window since #68.
     expect(
       within(places).getByRole<HTMLButtonElement>('button', { name: 'Control Panel' }).disabled,

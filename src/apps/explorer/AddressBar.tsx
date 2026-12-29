@@ -27,11 +27,19 @@ interface Props {
   entries: AddressEntry[];
   /** Enter or Go with the typed text. */
   onGo: (typed: string) => void;
+  /** A change drops the typed text (the box shows `text` again) without rebuilding the box,
+   * so the keyboard focus stays in it (#65 item 0). */
+  resetKey?: number;
 }
 
-export function AddressBar({ icon, text, entries, onGo }: Props) {
+export function AddressBar({ icon, text, entries, onGo, resetKey = 0 }: Props) {
   const id = useId();
   const [typed, setTyped] = useState<string | null>(null);
+  const [shownReset, setShownReset] = useState(resetKey);
+  if (shownReset !== resetKey) {
+    setShownReset(resetKey);
+    setTyped(null);
+  }
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const comboRef = useRef<HTMLDivElement>(null);

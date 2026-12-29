@@ -4,7 +4,7 @@ import { NoticeError } from '../../hermes/errorText';
 import { iconUrl } from '../../icons';
 import { ownIcons as appOwnIcons, type OwnIcons } from '../../icons/ownIcons';
 import { AddressBar } from '../explorer/AddressBar';
-import { Explorer, TaskBox } from '../explorer/Explorer';
+import { Explorer, SizeGrip, TaskBox } from '../explorer/Explorer';
 import { notFoundText } from '../explorer/navigation';
 import { OtherPlaces } from '../explorer/OtherPlaces';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
@@ -136,10 +136,11 @@ export function ControlPanel({ windowId, store = appOwnIcons }: AppProps & { sto
           </>
         }
         status={
-          <div className="explorer__status">
+          <div className="explorer__status xp-statusbar">
             <p className="explorer__status-main" role="status">
               {statusText(state)}
             </p>
+            <SizeGrip />
           </div>
         }
       >

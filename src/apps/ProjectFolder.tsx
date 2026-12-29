@@ -476,7 +476,8 @@ export function ProjectFolder({ windowId, params }: AppProps) {
       toolbar={toolbar}
       address={
         <AddressBar
-          key={`${place?.path ?? ''}#${addressReset}`}
+          key={place?.path ?? ''}
+          resetKey={addressReset}
           icon="folder"
           text={place ? place.path : name}
           entries={tree}

@@ -1,6 +1,8 @@
 import { iconUrl } from '../icons';
-import { useEffect, useRef, type Dispatch, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type PointerEvent } from 'react';
 import type { AppDefinition } from '../apps/types';
+import { ContextMenu } from '../shell/ContextMenu';
+import { windowMenuItems } from '../shell/desktopMenu';
 import {
   displayRect,
   resizeRect,
@@ -46,6 +48,24 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
   const titleId = `${id}-title`;
   const rect = displayRect(win, viewport);
   const App = app.component;
+  /** The system menu (E-1, #65): open, whether the keyboard opened it, and where Esc puts
+   * the focus back. */
+  const [sysMenu, setSysMenu] = useState<{ byKey: boolean; back: HTMLElement | null } | null>(null);
+
+  // Alt+Space opens the system menu, as in XP (Option+Space on the Mac keyboard).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === 'Space' || e.key === ' ') && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setSysMenu({ byKey: true, back });
+      }
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, []);
 
   // Bring keyboard focus along when the window becomes active (opened, restored, or the
   // window above it closed), unless focus is already inside it or a dialog has it (#77).
@@ -123,14 +143,35 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
         {...dragHandlers}
       >
         <div className="wm-window__title">
-          <img
-            className="wm-window__icon"
-            src={app.picture?.[16].src ?? iconUrl(app.icon, 16)}
-            srcSet={app.picture?.[16].srcSet}
-            alt=""
-            width={16}
-            height={16}
-          />
+          {/* XP system menu (E-1, #65): click the icon (or Alt+Space) for Restore / Minimize /
+              Maximize / Close; double-click the icon closes the window. Not a Tab stop. */}
+          <button
+            type="button"
+            className="xp-plain wm-window__sysmenu"
+            tabIndex={-1}
+            aria-label="System menu"
+            aria-haspopup="menu"
+            aria-expanded={sysMenu !== null}
+            // A press on the icon while the menu is open closes it here (click), not twice.
+            onPointerDown={(e) => {
+              if (sysMenu) e.stopPropagation();
+            }}
+            onClick={(e) => {
+              const back = e.currentTarget;
+              setSysMenu((m) => (m ? null : { byKey: false, back }));
+            }}
+            onDoubleClick={() => dispatch({ type: 'close', id })}
+          >
+            <img
+              className="wm-window__icon"
+              src={app.picture?.[16].src ?? iconUrl(app.icon, 16)}
+              srcSet={app.picture?.[16].srcSet}
+              alt=""
+              width={16}
+              height={16}
+              draggable={false}
+            />
+          </button>
           <h2 className="title-bar-text" id={titleId}>
             {win.titleTail ? (
               <>
@@ -163,6 +204,17 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
       <div className="window-body wm-window__body">
         <App windowId={id} params={win.params} />
       </div>
+      {sysMenu && (
+        <ContextMenu
+          label={`${win.label} system menu`}
+          at={{ x: 4, y: 26 }}
+          focusFirst={sysMenu.byKey}
+          className={`wm-window__menu${sysMenu.byKey ? ' desktop-menu--key' : ''}`}
+          onClose={() => setSysMenu(null)}
+          returnFocus={sysMenu.back}
+          items={windowMenuItems(win, dispatch, () => setSysMenu(null))}
+        />
+      )}
       {!win.maximized &&
         EDGES.map((edge) => (
           <div

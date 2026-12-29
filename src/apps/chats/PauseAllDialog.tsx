@@ -88,7 +88,7 @@ export function PauseAllDialog({ onConfirm, onClose }: Props) {
             <button type="button" onClick={onConfirm}>
               Pause all
             </button>
-            <button type="button" ref={cancelRef} onClick={onClose}>
+            <button type="button" className="xp-default" ref={cancelRef} onClick={onClose}>
               Cancel
             </button>
           </div>

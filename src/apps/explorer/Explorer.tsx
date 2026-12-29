@@ -7,6 +7,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -254,14 +255,39 @@ export function MenuBar({ menus }: { menus: MenuSpec[] }) {
   );
 }
 
-/** One box of the task pane ("Project tasks", "Details", ...). */
+/** One box of the task pane ("Project tasks", "Details", ...). XP's round chevron button at
+ * the right of the header collapses the box with a slide (A-4, #65). */
 export function TaskBox({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  const bodyId = useId();
   return (
-    <section className="explorer__task-box" aria-label={title}>
-      <h2 className="explorer__task-title">{title}</h2>
-      <div className="explorer__task-body">{children}</div>
+    <section
+      className={`explorer__task-box${open ? '' : ' explorer__task-box--closed'}`}
+      aria-label={title}
+    >
+      <h2 className="explorer__task-title">
+        <span className="explorer__task-name">{title}</span>
+        <button
+          type="button"
+          className="xp-plain explorer__task-toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={open ? `Hide ${title}` : `Show ${title}`}
+          title={open ? 'Hide' : 'Show'}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </h2>
+      <div className="explorer__task-slide" id={bodyId} inert={!open}>
+        <div className="explorer__task-body">{children}</div>
+      </div>
     </section>
   );
+}
+
+/** XP's diagonal size grip at the right end of a status bar. Drawing only: the window
+ * manager's own bottom-right resize handle lies over it (A-8, #65). */
+export function SizeGrip() {
+  return <span className="xp-size-grip" aria-hidden="true" />;
 }
 
 interface TaskLinkProps {
@@ -307,13 +333,14 @@ export function ExplorerStatusBar({ parts, version }: StatusBarProps) {
         ? 'Hermes version: asking…'
         : 'Hermes version: not known';
   return (
-    <div className="explorer__status">
+    <div className="explorer__status xp-statusbar">
       <p className="explorer__status-main" role="status">
         {parts.filter(Boolean).join(' · ')}
       </p>
       <p className="explorer__status-version" title="hermes --version">
         {text}
       </p>
+      <SizeGrip />
     </div>
   );
 }
@@ -379,7 +406,9 @@ export function DetailsView({
       {details && (
         <div className="explorer__cols" aria-hidden="true">
           {columns.map((c) => (
-            <span key={c}>{c}</span>
+            <span key={c} className="explorer__col">
+              {c}
+            </span>
           ))}
         </div>
       )}
@@ -445,9 +474,10 @@ export function DetailsView({
         if (!g.title) return <div key={g.key}>{list}</div>;
         return (
           <section key={g.key} className="explorer__group" aria-labelledby={headId}>
-            <h2 className="explorer__group-title" id={headId}>
+            {/* XP group header (A-5, #65): the name only (the status bar counts), over a
+                fading line. `note` stays as the tooltip. */}
+            <h2 className="explorer__group-title" id={headId} title={g.note}>
               {g.title}
-              {g.note && <span className="explorer__group-note"> · {g.note}</span>}
             </h2>
             {list}
           </section>

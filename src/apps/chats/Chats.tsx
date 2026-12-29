@@ -5,6 +5,7 @@ import { HermesGate } from '../../hermes/HermesGate';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
+import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import { AddAgentDialog } from './AddAgentDialog';
 import { PauseAllDialog } from './PauseAllDialog';
 import { usePause } from './usePause';
@@ -53,7 +54,8 @@ async function load(connectionId: string): Promise<Loaded> {
 
 function ContactList({ windowId }: { windowId: string }) {
   const showError = useShowError();
-  const { openApp } = useWindowManager();
+  const { openApp, dispatch } = useWindowManager();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -107,6 +109,24 @@ function ContactList({ windowId }: { windowId: string }) {
     apply(await load(THIS_MAC));
   }
 
+  // F5 anywhere in the window refreshes, as Actions › Refresh does (F-3, #65). The ref keeps
+  // the listener on the latest `refresh` without re-adding it each render.
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.defaultPrevented) return;
+      e.preventDefault();
+      void refreshRef.current();
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, []);
+
   function openAgent(profile: Profile) {
     openApp('agent', {
       title: profile.name,
@@ -152,26 +172,61 @@ function ContactList({ windowId }: { windowId: string }) {
   }, [waitingCount]);
 
   return (
-    <div className="chats">
+    <div className="chats" ref={rootRef}>
+      {/* Messenger's menu bar (F-1, #65). */}
+      <MenuBar
+        menus={[
+          {
+            label: 'File',
+            items: [
+              { label: 'Add an agent…', disabled: !snapshot, onSelect: () => setAdding(true) },
+              {
+                label: 'Close',
+                separatorBefore: true,
+                onSelect: () => dispatch({ type: 'close', id: windowId }),
+              },
+            ],
+          },
+          {
+            label: 'Actions',
+            items: [
+              {
+                label: 'Pause all agents…',
+                disabled: pause.busy || pause.paused !== null,
+                onSelect: () => setConfirmPause(true),
+              },
+              {
+                label: 'Refresh',
+                shortcut: 'F5',
+                separatorBefore: true,
+                disabled: busy,
+                onSelect: () => void refresh(),
+              },
+            ],
+          },
+          {
+            label: 'Help',
+            items: [{ label: 'About Engine XP', onSelect: () => openApp('about') }],
+          },
+        ]}
+      />
+      {/* Messenger's header: who/where and the connection state (F-3, #65). */}
       <div className="chats__head">
         <img src={iconUrl('my-computer', 32)} alt="" width={32} height={32} />
         <div className="chats__where">
           {snapshot ? (
             <>
               <p className="chats__version" title={`${snapshot.where} · ${snapshot.version}`}>
-                {snapshot.where} · {snapshot.version}
+                {snapshot.where} (Connected)
               </p>
               <p className="chats__count">
-                connected · {count} {count === 1 ? 'agent' : 'agents'}
+                {count} {count === 1 ? 'agent' : 'agents'}
               </p>
             </>
           ) : (
             <p className="chats__version">{busy ? 'Asking Hermes…' : 'No answer from Hermes'}</p>
           )}
         </div>
-        <button type="button" disabled={busy} onClick={() => void refresh()}>
-          Refresh
-        </button>
       </div>
       <p className="chats__busy" role="status">
         {busy && snapshot ? 'Refreshing…' : ''}
@@ -247,19 +302,41 @@ function ContactList({ windowId }: { windowId: string }) {
         })}
       </div>
 
-      <div className="chats__foot">
-        <p className="chats__source">{BOARD_SOURCE_TEXT}</p>
-        <button type="button" disabled={!snapshot} onClick={() => setAdding(true)}>
-          + Add an agent
+      {/* Messenger 4.7's "I want to…" box (F-2, #65): link-style tasks with 16 px icons. */}
+      <section className="chats__want" aria-labelledby={`${windowId}-want`}>
+        <h2 className="chats__want-title" id={`${windowId}-want`}>
+          I want to…
+        </h2>
+        <button
+          type="button"
+          className="xp-plain chats__task"
+          disabled={!snapshot}
+          onClick={() => setAdding(true)}
+        >
+          <img src={iconUrl('agent', 16)} alt="" width={16} height={16} draggable={false} />
+          <span>Add an agent</span>
         </button>
         <button
           type="button"
+          className="xp-plain chats__task"
           ref={pauseRef}
           disabled={pause.busy || pause.paused !== null}
           onClick={() => setConfirmPause(true)}
         >
-          Pause all…
+          <img src={iconUrl('power', 16)} alt="" width={16} height={16} draggable={false} />
+          <span>Pause all agents…</span>
         </button>
+      </section>
+      <div className="chats__statusbar xp-statusbar">
+        <p className="chats__source" title={BOARD_SOURCE_TEXT}>
+          {BOARD_SOURCE_TEXT}
+        </p>
+        {snapshot && (
+          <p className="chats__status-version" title="hermes --version">
+            {snapshot.version}
+          </p>
+        )}
+        <SizeGrip />
       </div>
       {confirmPause && (
         <PauseAllDialog

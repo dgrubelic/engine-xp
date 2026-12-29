@@ -90,7 +90,7 @@ async function openDialog() {
       </WindowManager>
     </ErrorDialogProvider>,
   );
-  const add = await screen.findByRole('button', { name: '+ Add an agent' });
+  const add = await screen.findByRole('button', { name: 'Add an agent' });
   await waitFor(() => expect(add.hasAttribute('disabled')).toBe(false));
   fireEvent.click(add);
   return screen.getByRole('dialog', { name: 'Add an agent' });
@@ -196,7 +196,7 @@ describe('Add agent', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Add an agent' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Add an agent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add an agent' }));
     dialog = screen.getByRole('dialog', { name: 'Add an agent' });
     fireEvent.keyDown(within(dialog).getByLabelText('Name:'), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Add an agent' })).toBeNull();
@@ -212,7 +212,7 @@ describe('Add agent', () => {
         </WindowManager>
       </ErrorDialogProvider>,
     );
-    const add = await screen.findByRole('button', { name: '+ Add an agent' });
+    const add = await screen.findByRole('button', { name: 'Add an agent' });
     await waitFor(() => expect(add.hasAttribute('disabled')).toBe(false));
     const open = () => {
       add.focus();

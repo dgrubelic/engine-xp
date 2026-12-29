@@ -17,6 +17,31 @@ body {
   display: none;
 }
 
+/* The one UI font stack (#69 puts the user's own Tahoma first). */
+:root {
+  --shell-font: Tahoma, 'Segoe UI', Verdana, sans-serif;
+  --title-font: 'Trebuchet MS', var(--shell-font);
+}
+
+/* A-3 (#65): XP Luna controls use Tahoma 11px, not XP.css's pixel font. Element selectors
+   after XP.css win over its own; single-class rules elsewhere still set their own font. */
+button,
+input,
+select,
+option,
+textarea,
+label,
+ul.tree-view,
+.status-bar-field {
+  font-family: var(--shell-font);
+}
+
+/* E-2 (#65): Luna title text = Trebuchet MS bold 13px, white, 1 px dark-blue shadow. */
+.title-bar {
+  font-family: var(--title-font);
+  text-shadow: 1px 1px #0a1883;
+}
+
 /* Own-folder icons (#68) are PNGs of exactly their slot size (ours are SVG): keep XP's hard
    pixels on 2x screens instead of a smoothed upscale. Only where an image is shown at a slot
    size; shell glyphs shown at other sizes (22 px Log off) keep smooth scaling. */
@@ -27,7 +52,6 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 /* Fills the page today; the shell inside sizes from this box, never from `window`. */
 .desktop {
   --taskbar-height: 30px;
-  --shell-font: Tahoma, 'Segoe UI', Verdana, sans-serif;
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -255,9 +279,32 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 /* ---------- Apps ---------- */
 
 .notepad {
+  /* Holds the menu bar's drop-downs (H-5, #65). */
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+.notepad > .explorer__menubar {
+  margin: 0;
+}
+
+.notepad .explorer__menubar-item {
+  --btn-focus: transparent;
+  padding: 2px 7px;
+}
+
+.notepad .explorer__menubar-item:hover,
+.notepad .explorer__menubar-item:focus-visible,
+.notepad .explorer__menubar-item--open {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.notepad .desktop-menu {
+  z-index: 3;
+  white-space: nowrap;
 }
 
 .notepad__text {
@@ -435,11 +482,22 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   white-space: nowrap;
 }
 
-/* The Needs-you box: orange edge, on top of the list. */
+/* The Needs-you box as a Messenger alert strip (F-4, #65): pale yellow, thin grey edge,
+   16 px warning mark. */
 .chats__needs {
   margin: 2px 4px 4px;
-  border: 2px solid #e98b2a;
-  border-radius: 3px;
+  background: #ffffe1;
+  border: 1px solid #aca899;
+}
+
+.chats__need::before {
+  content: '';
+  flex: none;
+  align-self: flex-start;
+  width: 16px;
+  height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M8 1.5L15 14.5H1z' fill='%23fc0' stroke='%23a67c00'/%3E%3Cpath d='M8 6v4.5M8 11.8v1.2' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat;
 }
 
 .chats__need {
@@ -461,15 +519,88 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 }
 
 .chats__need + .chats__need {
-  border-top: 1px dashed #e0c09a;
+  border-top: 1px solid #e3e0c4;
 }
 
-.chats__foot {
+/* Messenger's menu bar, edge to edge (F-1, #65). */
+.chats > .explorer__menubar {
+  margin: 0;
+}
+
+.chats .explorer__menubar-item {
+  --btn-focus: transparent;
+  padding: 2px 7px;
+}
+
+.chats .explorer__menubar-item:hover,
+.chats .explorer__menubar-item:focus-visible,
+.chats .explorer__menubar-item--open {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.chats .desktop-menu {
+  z-index: 3;
+  white-space: nowrap;
+}
+
+/* "I want to…" (F-2, #65): a box of link-style tasks with 16 px icons. */
+.chats__want {
   flex: none;
+  margin: 4px;
+  padding: 4px 8px 6px;
+  border: 1px solid #aca899;
+  background: #fff;
+}
+
+.chats__want-title {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #215dc6;
+}
+
+.chats .chats__task {
+  --btn-bg: transparent;
+  --btn-focus: #000;
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 6px 4px 4px;
+  padding: 2px 0;
+  color: #215dc6;
+  text-align: left;
+}
+
+.chats .chats__task:hover:not(:disabled) {
+  color: #428eff;
+  text-decoration: underline;
+}
+
+.chats .chats__task:disabled {
+  color: #6f6f6f;
+}
+
+.chats__statusbar p {
+  margin: 0;
+  padding: 1px 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+
+.chats .chats__statusbar .chats__source {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  line-height: 16px;
+}
+
+.chats .chats__statusbar .chats__status-version {
+  flex: 0 1 auto;
+  max-width: 45%;
+  display: block;
+  line-height: 16px;
 }
 
 /* Add agent (#27): a dialog owned by the Chats window, centred over it. */
@@ -578,13 +709,6 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   color: #555;
 }
 
-/* Help line: what the status reads and how often. */
-.chats__source {
-  flex: 1 0 100%;
-  margin: 0;
-  color: #555;
-}
-
 /* ---------- Agent window (#22) and the chat placeholder ---------- */
 
 .agent-window {
@@ -664,13 +788,46 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 
 /* Chat window (#23, wireframe 05): head, bar, transcript, send box. */
 .chat-window {
+  /* Holds the menu bar's drop-downs. */
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
+  padding: 0 8px;
   font-size: 12px;
   box-sizing: border-box;
+}
+
+/* Messenger menu bar (G-3, #65), edge to edge like the agent window's. */
+.chat-window > .explorer__menubar {
+  margin: 0 -8px;
+}
+
+.chat-window .explorer__menubar-item {
+  --btn-focus: transparent;
+  padding: 2px 7px;
+}
+
+.chat-window .explorer__menubar-item:hover,
+.chat-window .explorer__menubar-item:focus-visible,
+.chat-window .explorer__menubar-item--open {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.chat-window .desktop-menu {
+  z-index: 3;
+  white-space: nowrap;
+}
+
+.chat-window__stop {
+  margin-left: auto;
+}
+
+/* Status bar at the bottom edge (G-3), one sunken pane. */
+.chat-window__statusbar {
+  margin: 0 -8px;
 }
 
 .chat-window__head {
@@ -691,19 +848,16 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   color: #555;
 }
 
-.chat-window__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 23px;
-  border-bottom: 1px solid #c8c4b4;
-  padding-bottom: 4px;
-}
-
 .chat-window__status {
-  margin-left: auto;
-  color: #555;
+  flex: 1;
+  margin: 0;
+  padding: 1px 4px;
+  min-height: 14px;
+  color: #000;
+  font-size: 11px;
+  box-shadow:
+    inset 1px 1px #aca899,
+    inset -1px -1px #fff;
 }
 
 /* session/load failed (#82): Hermes's error in the window, plus Close. */
@@ -745,31 +899,31 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   border: 1px solid #7f9db9;
 }
 
+/* Messenger lines (G-1, #65): grey "<name> says:", then the message indented 8 px, black
+   Tahoma, no box. */
+.chat-line {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-line__who {
+  margin: 0;
+  color: #808080;
+}
+
 .chat-msg {
-  max-width: 85%;
-  padding: 6px 8px;
-  border: 1px solid #c8c4b4;
+  padding-left: 8px;
+  color: #000;
+  font-family: var(--shell-font);
+  font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.4;
-}
-
-.chat-msg--user {
-  align-self: flex-end;
-  background: #ecf2fb;
-  border-color: #b9c9e3;
-}
-
-.chat-msg--agent {
-  align-self: flex-start;
-  background: #fff;
+  line-height: 1.35;
 }
 
 .chat-msg--thought {
-  align-self: flex-start;
   color: #666;
   font-style: italic;
-  border-style: dashed;
 }
 
 .chat-note {
@@ -781,7 +935,7 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 .chat-tool {
   align-self: flex-start;
   max-width: 85%;
-  margin-left: 12px;
+  margin-left: 8px;
   padding: 3px 6px;
   border: 1px dashed #9a9a9a;
   background: #fafaf7;
@@ -842,12 +996,12 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   font-size: 11px;
 }
 
-/* An approval Hermes asks for (wireframe 05, item 4). */
+/* An approval Hermes asks for (wireframe 05, item 4), drawn as a Messenger invitation
+   (G-2, #65): text with link-style answers, a thin rule above and below. */
 .chat-approval {
   align-self: stretch;
-  padding: 6px 8px;
-  border: 2px solid #e08a00;
-  border-radius: 3px;
+  padding: 4px 0 4px 8px;
+  border-block: 1px solid #aca899;
   background: #fff;
 }
 
@@ -858,9 +1012,7 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 
 .chat-approval--answered,
 .chat-approval--gone {
-  border-width: 1px;
-  border-color: #b5b5b5;
-  background: #fafaf7;
+  color: #555;
 }
 
 .chat-approval__head {
@@ -910,8 +1062,36 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 .chat-approval__options {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 14px;
   margin-top: 6px;
+}
+
+/* Real buttons, drawn as Messenger's blue underlined links. Higher specificity:
+   shell.css's .xp-plain `color: inherit` loads later and would win. */
+button.xp-plain.chat-approval__option {
+  --btn-bg: transparent;
+  --btn-shadow: none;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: #0000ff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+button.xp-plain.chat-approval__option:not(:disabled):hover {
+  color: #428eff;
+}
+
+button.xp-plain.chat-approval__option:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
+button.xp-plain.chat-approval__option:disabled {
+  color: #808080;
+  cursor: default;
 }
 
 .chat-approval__hint,
@@ -920,18 +1100,30 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   color: #555;
 }
 
+/* Messenger send area (G-4, #65): a taller white box with a big Send the box's height. */
 .chat-window__send {
   flex: none;
   display: flex;
   gap: 6px;
-  align-items: flex-start;
+  align-items: stretch;
+}
+
+.chat-window__send button[type='submit'] {
+  flex: none;
+  width: 60px;
+  /* XP.css gives every button min-width: 75px. */
+  min-width: 60px;
+  min-height: 58px;
+  font-size: 12px;
 }
 
 .chat-window__send textarea {
   flex: 1;
-  height: 48px;
+  height: 58px;
+  box-sizing: border-box;
   resize: none;
   font: inherit;
+  background: #fff;
   /* XP.css resets textareas to no border and no focus mark. */
   border: 1px solid #7f9db9;
 }
@@ -1102,15 +1294,23 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 
 /* Always one line (full text in the tooltip): a wrapping status bar changed height when a
    row was selected, so the list grew under the pointer between mousedown and contextmenu. */
+.agent-window__statusbar {
+  margin: 0 -8px -8px;
+}
+
 .agent-window__status {
-  flex: none;
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: 2px 4px;
   overflow: hidden;
   color: #333;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border-top: 1px solid #aca899;
+}
+
+.agent-window__status.agent-window__status {
+  display: block;
 }
 
 /* ---------- Explorer windows (project folder #29, later My Computer #30) ---------- */
@@ -1469,23 +1669,28 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 }
 
 /* XP task pane: blue-grey column of boxes on the left. */
+/* A-4 (#65): XP's pane is about 200 wide, boxes 12 px from the edges, 15 px apart. */
 .explorer__tasks {
   flex: none;
-  width: 180px;
-  padding: 8px;
+  width: 200px;
+  box-sizing: border-box;
+  padding: 12px;
   overflow: auto;
   background: linear-gradient(#7ba2e7, #6375d6);
 }
 
 .explorer__task-box {
-  margin-bottom: 10px;
+  margin-bottom: 15px;
   background: #d6dff7;
   border-radius: 3px 3px 0 0;
 }
 
 .explorer__task-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
-  padding: 4px 8px;
+  padding: 4px 4px 4px 8px;
   font-size: 11px;
   font-weight: 700;
   color: #215dc6;
@@ -1493,8 +1698,63 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   border-radius: 3px 3px 0 0;
 }
 
+.explorer__task-name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* XP's white 16 px circle with a double chevron (up = open, down = closed). */
+.explorer .explorer__task-toggle {
+  /* The chevron lives in --btn-bg: shell.css's .xp-plain hover/active rule resets
+     `background` to var(--btn-bg), which would wipe a separate background-image. */
+  --btn-bg:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M1 4.5l3.5-3.5 3.5 3.5M1 8l3.5-3.5L8 8' fill='none' stroke='%23215dc6' stroke-width='1.6'/%3E%3C/svg%3E")
+      center / 9px 9px no-repeat,
+    radial-gradient(circle at 40% 35%, #fff 55%, #dbe4f8);
+  --btn-shadow: inset 0 0 0 1px #b1c3eb;
+  --btn-focus: #000;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.explorer .explorer__task-box--closed .explorer__task-toggle {
+  transform: rotate(180deg);
+}
+
+.explorer .explorer__task-toggle:hover {
+  --btn-shadow: inset 0 0 0 1px #6f8fd8;
+}
+
+/* The slide: the body's row shrinks to 0 (no slide under reduced motion). */
+.explorer__task-slide {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.2s ease;
+}
+
+.explorer__task-box--closed .explorer__task-slide {
+  grid-template-rows: 0fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explorer__task-slide {
+    transition: none;
+  }
+}
+
 .explorer__task-body {
+  min-height: 0;
+  overflow: hidden;
   padding: 4px 8px 6px;
+}
+
+.explorer__task-box--closed .explorer__task-body {
+  padding-block: 0;
 }
 
 .explorer__task-body p {
@@ -1516,6 +1776,7 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 
 .explorer .explorer__task:hover:not(:disabled) {
   text-decoration: underline;
+  color: #428eff;
 }
 
 .explorer .explorer__task:disabled {
@@ -1555,13 +1816,43 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   align-items: center;
 }
 
+/* A-6 (#65): Luna column headers, 19 px, white to #ebeadb, 1 px dividers, orange underline
+   on hover (look only; sorting stays in View › Arrange Icons by). */
 .explorer__cols {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 2px 6px;
-  background: #ece9d8;
-  border-bottom: 1px solid #aca899;
+  height: 19px;
+  padding: 0 6px 0 0;
+  box-sizing: border-box;
+  background: linear-gradient(#fff, #f3f2ea 70%, #ebeadb);
+  border-bottom: 1px solid #d6d2c2;
+}
+
+.explorer__col {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-left: 6px;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+/* The divider sits in the middle of the 8 px column gap, so it lines up with the rows. */
+.explorer__col::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  right: -5px;
+  width: 1px;
+  background: #d6d2c2;
+  box-shadow: 1px 0 #fff;
+}
+
+.explorer__col:hover {
+  box-shadow: inset 0 -3px #f8a900;
 }
 
 /* At the window's 520 px minSize the Name column would collapse to 0; scroll instead. */
@@ -1575,17 +1866,15 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   list-style: none;
 }
 
+/* A-5 (#65): XP group header: the name in #215dc6, normal weight, over a line that fades
+   from blue to nothing at the right. */
 .explorer__group-title {
   margin: 8px 6px 2px;
-  padding-bottom: 2px;
+  padding-bottom: 3px;
   font-size: 12px;
-  color: #215dc6;
-  border-bottom: 1px solid #c0c0c0;
-}
-
-.explorer__group-note {
   font-weight: 400;
-  color: #555;
+  color: #215dc6;
+  background: linear-gradient(90deg, #a5b6e3, transparent) no-repeat left bottom / 100% 1px;
 }
 
 .explorer__row {
@@ -1627,6 +1916,21 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 .explorer .explorer__row--selected {
   --btn-bg: #316ac5;
   color: #fff;
+}
+
+/* A-9 (#65): XP shows the blue selection only while the list has focus; else grey. */
+.explorer .explorer__body:not(:focus-within) .explorer__row--selected {
+  --btn-bg: #ece9d8;
+  color: #000;
+}
+
+.explorer
+  .explorer__body:not(:focus-within)
+  .explorer__details--icons
+  .explorer__row--selected
+  .explorer__name-text {
+  color: #000;
+  background: #ece9d8;
 }
 
 /* Not seen to resume over ACP (#17): greyed (5.0:1 on white), reason in the tooltip. */
@@ -1707,11 +2011,49 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
   color: #555;
 }
 
-.explorer__status {
+/* A-8 (#65): XP status bar, 22 high, sunken panes, size grip at the right. Shared by the
+   Explorer windows, the agent window and the chat window (`.xp-statusbar`). */
+.xp-statusbar {
   flex: none;
   display: flex;
-  gap: 8px;
-  border-top: 1px solid #aca899;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 22px;
+  box-sizing: border-box;
+  padding: 2px 0 2px 2px;
+  background: #ece9d8;
+  border-top: 1px solid #fff;
+  box-shadow: 0 -1px #aca899;
+}
+
+.xp-statusbar > p {
+  display: flex;
+  align-items: center;
+  box-shadow:
+    inset 1px 1px #aca899,
+    inset -1px -1px #fff;
+}
+
+.xp-size-grip {
+  flex: none;
+  align-self: flex-end;
+  width: 13px;
+  height: 13px;
+  margin-left: 1px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cg fill='%23fff'%3E%3Crect x='10' y='2' width='2' height='2'/%3E%3Crect x='6' y='6' width='2' height='2'/%3E%3Crect x='10' y='6' width='2' height='2'/%3E%3Crect x='2' y='10' width='2' height='2'/%3E%3Crect x='6' y='10' width='2' height='2'/%3E%3Crect x='10' y='10' width='2' height='2'/%3E%3C/g%3E%3Cg fill='%23aca899'%3E%3Crect x='9' y='1' width='2' height='2'/%3E%3Crect x='5' y='5' width='2' height='2'/%3E%3Crect x='9' y='5' width='2' height='2'/%3E%3Crect x='1' y='9' width='2' height='2'/%3E%3Crect x='5' y='9' width='2' height='2'/%3E%3Crect x='9' y='9' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E")
+    no-repeat right bottom;
+}
+
+/* The window manager's bottom-right resize handle covers the grip (it is the grip). */
+.wm-window:has(.xp-statusbar) > .wm-resize--se {
+  width: 18px;
+  height: 18px;
+  right: 0;
+  bottom: 0;
+}
+
+.explorer__status {
+  gap: 2px;
 }
 
 .explorer__status p {
@@ -1731,7 +2073,6 @@ img[src^='data:image/png']:is([width='16'], [width='24'], [width='32']) {
 .explorer__status-version {
   flex: 0 1 auto;
   max-width: 50%;
-  border-left: 1px solid #aca899;
 }
 
 /* My Computer (#30): holds the window-owned System Properties dialog. */
@@ -2156,4 +2497,32 @@ button.xp-plain.clippy__figure:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* E-1 (#65): the title-bar icon is the system menu button. */
+.wm-window__bar .wm-window__sysmenu {
+  --btn-bg: transparent;
+  --btn-shadow: none;
+  --btn-focus: transparent;
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.wm-window__menu {
+  z-index: 5;
+  white-space: nowrap;
+}
+
+/* E-4 (#65): XP dialogs mark the default button (Enter) with the blue inner ring. XP.css
+   already gives dialog buttons 75×23 and our rows use 6 px gaps. */
+button.xp-default:not(:disabled) {
+  box-shadow:
+    inset -1px 1px #cee7ff,
+    inset 1px 2px #98b8ea,
+    inset -2px 2px #bcd4f6,
+    inset 1px -1px #89ade4,
+    inset 2px -2px #89ade4;
 }

@@ -132,7 +132,7 @@ export function ErrorDialog({ text, onClose, title = 'Hermes' }: Props) {
             {copied === 'failed' && 'Could not copy the text.'}
           </p>
           <div className="error-dialog__buttons">
-            <button type="button" ref={okRef} onClick={onClose}>
+            <button type="button" className="xp-default" ref={okRef} onClick={onClose}>
               OK
             </button>
             <button type="button" ref={copyRef} onClick={() => void copy()}>

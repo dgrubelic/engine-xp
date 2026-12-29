@@ -165,6 +165,41 @@ describe('chat window', () => {
       'terminal: echo xp17',
       'The command printed xp17.',
     ]);
+    // Messenger lines (G-1, #65): "<name> says:" before each message, no bubbles.
+    expect([...log(win).querySelectorAll('.chat-line__who')].map((el) => el.textContent)).toEqual([
+      'Guest says:',
+      'xptest says:',
+      'Guest says:',
+      'xptest says:',
+    ]);
+  });
+
+  it('menu bar: Actions › Stop reply only while a reply runs; File › Close closes (G-3, #65)', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest({ fresh: true, source: null, title: 'New chat' })]);
+    const win = windowOf('New chat · xptest');
+    const bar = within(win).getByRole('menubar');
+    const stopItem = () => {
+      fireEvent.click(within(bar).getByRole('menuitem', { name: 'Actions' }));
+      const menu = within(win).getByRole('menu');
+      return within(menu).getByRole('menuitem', { name: 'Stop reply' });
+    };
+    expect(stopItem().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.keyDown(within(win).getByRole('menu'), { key: 'Escape' });
+
+    const box = within(win).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message xptest' });
+    fireEvent.change(box, { target: { value: 'xp17-stream hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await tick();
+    const item = stopItem();
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(item);
+    await tick();
+    expect(calls.some((c) => c.cmd === 'acp_cancel')).toBe(true);
+
+    fireEvent.click(within(bar).getByRole('menuitem', { name: 'File' }));
+    fireEvent.click(within(within(win).getByRole('menu')).getByRole('menuitem', { name: 'Close' }));
+    expect(screen.queryByRole('region', { name: 'New chat · xptest' })).toBeNull();
   });
 
   it('Enter sends, Shift+Enter does not; the reply streams in by messageId', async () => {

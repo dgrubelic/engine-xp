@@ -9,7 +9,7 @@ import { iconUrl } from '../../icons';
 import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { openChatWindow } from '../chat/openChatWindow';
-import { MenuBar } from '../explorer/Explorer';
+import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import { Toolbar, ToolbarButton } from '../explorer/Toolbar';
 import type { AppProps } from '../types';
 import { ChangeModelDialog } from './ChangeModelDialog';
@@ -302,9 +302,13 @@ export function AgentWindow({ windowId, params }: AppProps) {
         />
       )}
 
-      <p className="agent-window__status" role="status" title={statusText}>
-        {statusText}
-      </p>
+      {/* Full-width status bar with the size grip (H-1 part 2 / A-8, #65). */}
+      <div className="agent-window__statusbar xp-statusbar">
+        <p className="agent-window__status" role="status" title={statusText}>
+          {statusText}
+        </p>
+        <SizeGrip />
+      </div>
     </div>
   );
 }

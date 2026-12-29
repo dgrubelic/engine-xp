@@ -180,11 +180,9 @@ describe('project folder window', () => {
   it('shows the project’s chats grouped by agent across every agent, then its real folders', async () => {
     fakeBridge();
     const win = await renderFolder();
-    expect(groupTitles(win)).toEqual([
-      'coder · 2 chats',
-      'writer · 1 chat',
-      "Files in this project · the project's real folders",
-    ]);
+    // XP group headers carry the name only (A-5, #65); the count is the tooltip.
+    expect(groupTitles(win)).toEqual(['coder', 'writer', 'Files in this project']);
+    expect(win.querySelector('.explorer__group-title')?.getAttribute('title')).toBe('2 chats');
     const coder = within(win).getByRole('region', { name: /^coder/ });
     expect(
       within(coder)
@@ -739,8 +737,10 @@ describe('project folder toolbar and Address band (#64)', () => {
   it('a typed path to a file opens the file like a double-click; never lists it (fix 3)', async () => {
     const calls = fakeBridge();
     const win = await renderFolder();
-    fireEvent.change(address(win), { target: { value: '/w/bakery/menu winter $(x).pdf' } });
-    fireEvent.keyDown(address(win), { key: 'Enter' });
+    const box = address(win);
+    box.focus();
+    fireEvent.change(box, { target: { value: '/w/bakery/menu winter $(x).pdf' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(calls.some((c) => c.cmd === 'open_path')).toBe(true));
     expect(calls.filter((c) => c.cmd === 'open_path').map((c) => c.args.path)).toEqual([
       '/w/bakery/menu winter $(x).pdf',
@@ -752,6 +752,9 @@ describe('project folder toolbar and Address band (#64)', () => {
     expect(within(win).getByText('Fix the checkout form')).toBeTruthy();
     // The Address box shows the current place again, not the file's path.
     await waitFor(() => expect(address(win).value).toBe('bakery-site'));
+    // The same box, still focused: F5 / Backspace / Option+← keep working (#65 item 0).
+    expect(address(win)).toBe(box);
+    expect(document.activeElement).toBe(box);
 
     // A name that is not in its folder is not found.
     fireEvent.change(address(win), { target: { value: '/w/bakery/missing' } });

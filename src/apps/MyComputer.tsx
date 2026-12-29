@@ -258,6 +258,11 @@ export function MyComputer({ windowId }: AppProps) {
               </TaskLink>
             </TaskBox>
             <OtherPlaces from="my-computer" />
+            {/* XP's Details box (A-10, #65). */}
+            <TaskBox title="Details">
+              <p className="explorer__detail-name">My Computer</p>
+              <p className="explorer__detail-path">System Folder</p>
+            </TaskBox>
           </>
         }
         status={

@@ -209,7 +209,7 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
             {busy ? 'Hermes is creating the agent…' : ''}
           </p>
           <div className="add-agent__buttons">
-            <button type="submit" disabled={busy}>
+            <button type="submit" className="xp-default" disabled={busy}>
               Create
             </button>
             <button type="button" disabled={busy} onClick={onClose}>

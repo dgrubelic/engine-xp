@@ -120,6 +120,9 @@ function renderChats() {
   );
 }
 
+/** Refresh moved to Actions › Refresh and F5 (F-3, #65). */
+const pressF5 = () =>
+  fireEvent.keyDown(document.querySelector('.chats') as HTMLElement, { key: 'F5' });
 function windowNamed(name: string) {
   return screen.queryAllByRole('region', { name });
 }
@@ -145,9 +148,14 @@ describe('Chats contact list', () => {
       'coder claude-sonnet-5',
       'ops ',
     ]);
-    const header = screen.getByText('This Mac · Hermes Agent v1.1.0');
+    // Messenger header (F-3, #65): the connection and its state; the version in the tooltip
+    // and the status bar.
+    const header = screen.getByText('This Mac (Connected)');
     expect(header.getAttribute('title')).toBe('This Mac · Hermes Agent v1.1.0');
-    expect(screen.getByText('connected · 3 agents')).toBeTruthy();
+    expect(screen.getByText('3 agents')).toBeTruthy();
+    expect(document.querySelector('.chats__status-version')?.textContent).toBe(
+      'Hermes Agent v1.1.0',
+    );
 
     const toggles = screen
       .getAllByRole('button', { expanded: true })
@@ -158,7 +166,7 @@ describe('Chats contact list', () => {
     expect(document.querySelector('.chats__needs')).toBeNull();
     expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
     expect(waitingStatus().textContent).toBe('');
-    expect(screen.getByRole('button', { name: '+ Add an agent' }).hasAttribute('disabled')).toBe(
+    expect(screen.getByRole('button', { name: 'Add an agent' }).hasAttribute('disabled')).toBe(
       false,
     );
     expect(calls).toContain('profile_list');
@@ -210,9 +218,35 @@ describe('Chats contact list', () => {
     await screen.findByRole('list', { name: 'Online (1)' });
 
     state.profiles = [profile('default'), profile('helper')];
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    pressF5();
     expect(await screen.findByRole('list', { name: 'Online (2)' })).toBeTruthy();
-    expect(screen.getByText('connected · 2 agents')).toBeTruthy();
+    expect(screen.getByText('2 agents')).toBeTruthy();
+  });
+
+  it('menu bar (F-1, #65): Actions › Refresh (F5) and File › Add an agent…', async () => {
+    const state = { profiles: [profile('default')] };
+    fakeBridge(state);
+    renderChats();
+    await screen.findByRole('list', { name: 'Online (1)' });
+    const bar = screen.getByRole('menubar');
+    const pick = (menu: string, item: string) => {
+      fireEvent.click(within(bar).getByRole('menuitem', { name: menu }));
+      const list = screen.getByRole('menu');
+      const entry = [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (el) => el.firstChild?.textContent === item || el.textContent?.startsWith(item),
+      );
+      if (!entry) throw new Error(`no ${item}`);
+      fireEvent.click(entry);
+    };
+
+    state.profiles = [profile('default'), profile('helper')];
+    pick('Actions', 'Refresh');
+    expect(await screen.findByRole('list', { name: 'Online (2)' })).toBeTruthy();
+    // No Refresh push button any more: the menu and F5 do it.
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+
+    pick('File', 'Add an agent…');
+    expect(screen.getByRole('dialog', { name: 'Add an agent' })).toBeTruthy();
   });
 
   it("shows a Hermes failure in the error dialog, Hermes's text verbatim", async () => {
@@ -222,7 +256,7 @@ describe('Chats contact list', () => {
     await screen.findByRole('list', { name: 'Online (1)' });
 
     state.fail = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    pressF5();
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('hermes profile list failed (exit code 1).');
     expect(dialog.querySelector('pre')?.textContent).toBe(FAILED.stderr);
@@ -239,7 +273,8 @@ describe('Chats contact list', () => {
 });
 
 describe('Pause all (#26)', () => {
-  const pauseButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Pause all…' });
+  const pauseButton = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Pause all agents…' });
   const banner = () => document.querySelector('.chats__paused');
 
   it('asks first in Hermes’s words, runs hermes pause, then shows Hermes is paused', async () => {
@@ -316,7 +351,7 @@ describe('Pause all (#26)', () => {
 
     // Paused again elsewhere: Refresh reads it from Hermes.
     state.paused = PAUSED_LINE;
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    pressF5();
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(banner()?.textContent).toContain(PAUSED_LINE);
   });
