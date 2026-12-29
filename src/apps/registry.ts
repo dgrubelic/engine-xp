@@ -1,4 +1,5 @@
 import { About } from './About';
+import { APP_MARK } from './appMark';
 import { AgentWindow } from './agent/AgentWindow';
 import { ChatWindow } from './chat/ChatWindow';
 import { CHAT_APP } from './chat/openChatWindow';
@@ -60,6 +61,7 @@ export const apps: readonly AppDefinition[] = [
     id: 'about',
     name: 'About Engine XP',
     icon: 'about',
+    picture: APP_MARK,
     component: About,
     defaultSize: { width: 440, height: 420 },
     singleInstance: true,

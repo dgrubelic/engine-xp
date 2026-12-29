@@ -1,5 +1,5 @@
 import { APP_TITLE } from '../config';
-import { iconUrl } from '../icons';
+import { APP_MARK } from './appMark';
 import type { AppProps } from './types';
 
 /** What this is, the trademark notice, and credits/licences for everything we ship. */
@@ -8,7 +8,7 @@ export function About({ windowId }: AppProps) {
   return (
     <div className="about">
       <div className="about__head">
-        <img src={iconUrl('about', 32)} alt="" width={32} height={32} />
+        <img src={APP_MARK[32].src} srcSet={APP_MARK[32].srcSet} alt="" width={32} height={32} />
         <p className="about__name">{APP_TITLE}</p>
       </div>
       <p>
@@ -48,7 +48,8 @@ export function About({ windowId }: AppProps) {
           Icons: our own line set, drawn for {APP_TITLE} after the generic system icons of the XP
           era (no Microsoft files). Wallpaper, shell icons, boot and welcome screens: also drawn for{' '}
           {APP_TITLE} (our own SVG and CSS). Clippy is our own paper-clip look-alike, not
-          Microsoft&rsquo;s Office Assistant art.
+          Microsoft&rsquo;s Office Assistant art. The app icon, a wing after the messenger god
+          Hermes, is drawn for {APP_TITLE} too.
         </li>
         <li>
           Desktop text uses Tahoma, Segoe UI or Verdana if your system has one of them; no font file

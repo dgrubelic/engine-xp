@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { App } from './App';
+import { APP_MARK } from './apps/appMark';
 import { apps } from './apps/registry';
 import { isLauncher } from './apps/types';
 import { APP_TITLE } from './config';
@@ -344,6 +345,22 @@ describe('windows', () => {
     expect(within(about).getByRole('link', { name: 'XP.css' })).toBeTruthy();
     expect(about.textContent).toMatch(/MIT licence/);
     expect(about.textContent).toMatch(/Icons: our own line set/);
+  });
+
+  test('About shows the app icon: 32 px in its header, 16 px in its title bar and taskbar button', () => {
+    toDesktop();
+    openFromStart('About Engine XP');
+
+    const about = onlyWindow('About Engine XP');
+    const head = about.querySelector<HTMLImageElement>('.about__head img');
+    expect(head?.getAttribute('src')).toBe(APP_MARK[32].src);
+    expect(head?.getAttribute('srcset')).toBe(APP_MARK[32].srcSet);
+    const bar = about.querySelector<HTMLImageElement>('.wm-window__icon');
+    expect(bar?.getAttribute('src')).toBe(APP_MARK[16].src);
+    expect(bar?.getAttribute('srcset')).toBe(APP_MARK[16].srcSet);
+    const button = screen.getByRole('button', { name: 'About Engine XP', pressed: true });
+    expect(button.querySelector('img')?.getAttribute('src')).toBe(APP_MARK[16].src);
+    expect(APP_MARK[16].src).not.toBe(APP_MARK[32].src);
   });
 
   test('clicking a back window makes it active and puts it in front', () => {

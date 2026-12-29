@@ -93,7 +93,15 @@ export function Taskbar({ startOpen, startButtonRef, onToggleStart }: Props) {
                     }
                   }}
                 >
-                  {app && <img src={iconUrl(app.icon, 16)} alt="" width={16} height={16} />}
+                  {app && (
+                    <img
+                      src={app.picture?.[16].src ?? iconUrl(app.icon, 16)}
+                      srcSet={app.picture?.[16].srcSet}
+                      alt=""
+                      width={16}
+                      height={16}
+                    />
+                  )}
                   <span className="taskbar__label">{win.label}</span>
                 </button>
               </li>

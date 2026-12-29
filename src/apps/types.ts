@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { IconName } from '../icons';
 import type { Size } from '../wm/windowStore';
+import type { AppMark } from './appMark';
 
 /** Props every app component gets from its window. */
 export interface AppProps {
@@ -24,6 +25,8 @@ export interface AppDefinition {
   /** Icon name in the icon lookup (src/icons); shown at 32 px on the desktop and Start
    * menu, 16 px in title bars and the taskbar. */
   icon: IconName;
+  /** A picture shown instead of `icon` in the title bar and taskbar (About: the app mark). */
+  picture?: Readonly<Record<16 | 32, AppMark>>;
   component: ComponentType<AppProps>;
   defaultSize: Size;
   /** Larger than the window manager's own minimum, if the app needs it. */

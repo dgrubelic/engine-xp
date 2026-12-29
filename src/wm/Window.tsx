@@ -125,7 +125,8 @@ export function Window({ win, app, active, viewport, dispatch }: Props) {
         <div className="wm-window__title">
           <img
             className="wm-window__icon"
-            src={iconUrl(app.icon, 16)}
+            src={app.picture?.[16].src ?? iconUrl(app.icon, 16)}
+            srcSet={app.picture?.[16].srcSet}
             alt=""
             width={16}
             height={16}
