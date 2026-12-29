@@ -3,7 +3,9 @@
  * holds, which tasks a folder lists and how the list groups them. Everything comes from the
  * shared `hermes kanban list --json` read (`useBoardRead`), word for word: Hermes's statuses,
  * assignees and titles. Nothing of our own on top: "Needs you" is Hermes's `blocked`, the same
- * rule as the contact list's box. Display grouping and hiding done/archived happen here.
+ * rule as the contact list's box. Display grouping and hiding archived happen here. Done is
+ * always on (#126): the Done folder, and done tasks below the open ones in agent and project
+ * folders.
  */
 import { isNeedsYou, NO_ASSIGNEE, type BoardTask } from '../chats/contacts';
 import type { KanbanTask } from '../../hermes/board';
@@ -14,7 +16,7 @@ export type BoardItem = BoardTask &
   Partial<
     Pick<
       KanbanTask,
-      'created_at' | 'created_by' | 'project_id' | 'workspace_kind' | 'workspace_path'
+      'created_at' | 'created_by' | 'project_id' | 'workspace_kind' | 'workspace_path' | 'result'
     >
   >;
 
@@ -69,7 +71,8 @@ export function matchesFind(t: BoardTask, find: string): boolean {
   return t.title.toLowerCase().includes(q) || t.id.toLowerCase().includes(q);
 }
 
-/** The tasks a folder holds, before the project filter and Find. */
+/** The tasks a folder holds, before the project filter and Find. Agent and project folders
+ * hold open and done tasks (archived ones only show in Archived). */
 export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolean {
   if (folder === NEEDS_YOU) return isNeedsYou(t);
   const [kind, ...rest] = folder.split(':');
@@ -78,9 +81,11 @@ export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolea
     case 'status':
       return t.status === value;
     case 'agent':
-      return isOpen(t) && (t.assignee ?? '') === value;
+      return t.status !== 'archived' && (t.assignee ?? '') === value;
     case 'project':
-      return isOpen(t) && places.has(t.id) && (places.get(t.id) ?? NO_PROJECT) === value;
+      return (
+        t.status !== 'archived' && places.has(t.id) && (places.get(t.id) ?? NO_PROJECT) === value
+      );
     default:
       return false;
   }
@@ -89,6 +94,16 @@ export function inFolder(folder: FolderId, t: BoardItem, places: Places): boolea
 /** The project filter a folder sets when picked (By project folders), else unchanged. */
 export function filterOfFolder(folder: FolderId): string | null {
   return folder.startsWith('project:') ? folder.slice('project:'.length) : null;
+}
+
+/** A folder that lists open tasks, then its done tasks below (agent and project folders). */
+export function splitsDone(folder: FolderId): boolean {
+  return folder.startsWith('agent:') || folder.startsWith('project:');
+}
+
+/** A folder arranged by completion date only (Done, Archived). */
+export function isDated(folder: FolderId): boolean {
+  return folder === statusFolder('done') || folder === statusFolder('archived');
 }
 
 export interface FolderNode {
@@ -113,7 +128,6 @@ export interface FolderTree {
 }
 
 export interface TreeOptions {
-  showDone: boolean;
   showArchived: boolean;
   /** The read already holds archived tasks (it ran with `--archived`). */
   archivedKnown: boolean;
@@ -124,10 +138,10 @@ export interface TreeOptions {
   placed: boolean;
 }
 
-/** The folder list: Needs you, By status (Hermes's order, then Done / Archived when ticked),
- * By agent (assignees, A-Z, "(no assignee)" last), By project (desktop folders + No project).
- * Counts follow the project filter, as Outlook's did with a filter on. Agent and project
- * folders count open tasks only (done ones are in Done). */
+/** The folder list: Needs you, By status (Hermes's order, then Done, then Archived when
+ * ticked), By agent (assignees, A-Z, "(no assignee)" last), By project (desktop folders + No
+ * project). Counts follow the project filter, as Outlook's did with a filter on. Agent and
+ * project folders count open tasks only (what is left); they list their done ones too. */
 export function folderTree(
   tasks: readonly BoardItem[],
   places: Places,
@@ -140,7 +154,6 @@ export function folderTree(
   let needsYou = 0;
   for (const t of tasks) {
     if (t.status === 'archived' && !o.showArchived) continue;
-    if (t.status === 'done' && !o.showDone) continue;
     agents.add(t.assignee ?? '');
     if (!matchesProject(t, o.filter, places)) continue;
     if (isNeedsYou(t)) needsYou += 1;
@@ -157,8 +170,7 @@ export function folderTree(
     label: s,
     count: byStatus.get(s) ?? 0,
   }));
-  if (o.showDone)
-    statuses.push({ id: statusFolder('done'), label: 'done', count: byStatus.get('done') ?? 0 });
+  statuses.push({ id: statusFolder('done'), label: 'done', count: byStatus.get('done') ?? 0 });
   if (o.showArchived) {
     statuses.push({
       id: statusFolder('archived'),
@@ -235,7 +247,12 @@ export interface TaskGroup {
   tasks: BoardItem[];
   /** Starts closed (Done's older date groups). */
   closed?: boolean;
+  /** Tasks in the group when only the newest page of it is loaded (the done group). */
+  total?: number;
 }
+
+/** The done tasks below the open ones in an agent or project folder (one group). */
+export const DONE_GROUP = 'done-below';
 
 /** Group by status (Hermes's order), agent (A-Z, no assignee last), project (desktop folder
  * order, No project last) or none. Within a group: Hermes's list order. */
@@ -299,9 +316,38 @@ export function doneTime(t: BoardItem): number {
   return t.completed_at ?? t.created_at ?? 0;
 }
 
-/** Done / Archived: newest first, the first `limit` only. */
-export function newestFirst(tasks: readonly BoardItem[], limit: number): BoardItem[] {
+/** Done / Archived: newest first, the first `limit` only (all without one). */
+export function newestFirst(tasks: readonly BoardItem[], limit = Infinity): BoardItem[] {
   return [...tasks].sort((a, b) => doneTime(b) - doneTime(a)).slice(0, limit);
+}
+
+/** How many done rows must be loaded (whole pages of `DONE_PAGE`) to show the row at `rank`
+ * (0 = newest). */
+export function donePage(rank: number): number {
+  return Math.max(1, Math.ceil((rank + 1) / DONE_PAGE)) * DONE_PAGE;
+}
+
+/** Two reads hold the same tasks, field for field, in the same order: the Board keeps the
+ * older list then, so a 10 s tick that changed nothing sorts and groups nothing again. */
+export function sameTasks(a: readonly BoardItem[], b: readonly BoardItem[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i] as unknown as Record<string, unknown>;
+    const y = b[i] as unknown as Record<string, unknown>;
+    if (x === y) continue;
+    const keys = Object.keys(x);
+    if (keys.length !== Object.keys(y).length) return false;
+    for (const k of keys) {
+      const u = x[k];
+      const v = y[k];
+      if (u === v) continue;
+      // Lists such as `skills`: compare their contents.
+      if (typeof u !== 'object' || typeof v !== 'object' || u === null || v === null) return false;
+      if (JSON.stringify(u) !== JSON.stringify(v)) return false;
+    }
+  }
+  return true;
 }
 
 function startOfDay(ms: number): number {

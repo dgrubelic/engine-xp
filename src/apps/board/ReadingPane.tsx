@@ -1,7 +1,8 @@
 /**
  * The Board's reading pane (#93), held against Outlook 2003's reading pane on a task item: a
- * header block (subject, then the item's fields), the InfoBar for a blocked task, then the
- * body. Below the body: comments, runs and linked tasks, as Hermes lists them.
+ * header block (subject, then the item's fields), the InfoBar for a blocked task, Hermes's
+ * `result` for a finished one (#126), then the body. Below the body: comments, runs and
+ * linked tasks, as Hermes lists them.
  *
  * Everything comes from ONE `hermes kanban show --json <task>` for the selected task (#91's
  * `kanbanShow`, through the app's one spawn function), asked again on each tick of the shared
@@ -181,6 +182,13 @@ function TaskView({
           {block.reason !== null && <p className="board__rp-text">{block.reason}</p>}
         </div>
       )}
+      {t.result != null && t.result !== '' && (
+        // Hermes's own result line (the list read has it, so it shows before `show` answers),
+        // word for word. No result: no block; run summaries stay under Runs.
+        <Section id={`rp-${t.id}-result`} title="Result" className="board__rp-result">
+          <div className="board__rp-text">{t.result}</div>
+        </Section>
+      )}
       {error && (
         <div className="board__rp-error" role="alert">
           <p className="board__rp-error-summary">{error.summary}</p>
@@ -193,9 +201,22 @@ function TaskView({
   );
 }
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="board__rp-section" aria-labelledby={id}>
+    <section
+      className={`board__rp-section${className ? ` ${className}` : ''}`}
+      aria-labelledby={id}
+    >
       <h3 className="board__rp-section-title" id={id}>
         {title}
       </h3>

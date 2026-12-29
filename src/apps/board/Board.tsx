@@ -7,6 +7,8 @@
  *
  * READ-ONLY. Every task comes from the shared 10 s `hermes kanban list --json` read
  * (`useBoardRead`, the same one Chats and Clippy use): no second poll, no `kanban stats`.
+ * Done tasks are in that read: the Done folder and the done part of agent and project folders
+ * (#126) load the newest `DONE_PAGE` rows, "Show older" adds a page.
  */
 import {
   useEffect,
@@ -35,12 +37,16 @@ import { showTaskRequests, type ShowTaskRequest } from './showTask';
 import {
   ALL_PROJECTS,
   dateGroups,
+  DONE_GROUP,
   DONE_PAGE,
+  donePage,
   filterOfFolder,
   folderLabel,
   folderTree,
   groupTasks,
   inFolder,
+  isDated,
+  isOpen,
   matchesFind,
   matchesProject,
   NEEDS_YOU,
@@ -51,6 +57,8 @@ import {
   placeKey,
   projectLabel,
   rowTime,
+  sameTasks,
+  splitsDone,
   statusFolder,
   taskProject,
   timeText,
@@ -88,7 +96,6 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const [back, setBack] = useState<FolderId[]>([]);
   const [filter, setFilter] = useState(ALL_PROJECTS);
   const [find, setFind] = useState('');
-  const [showDone, setShowDone] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [groupBy, setGroupBy] = useState<GroupBy>('status');
   const [readingPane, setReadingPane] = useState(true);
@@ -113,17 +120,26 @@ function BoardWindow({ windowId }: { windowId: string }) {
 
   const { read, refresh } = useBoardRead(THIS_MAC, showError, showArchived);
   const projects = useMemo(() => snapshot?.folders ?? [], [snapshot]);
-  const tasks = useMemo<BoardItem[]>(() => {
+  const readTasks = useMemo<BoardItem[]>(() => {
     const all = (read?.tasks ?? []) as BoardItem[];
     return showArchived ? all : all.filter((t) => t.status !== 'archived');
   }, [read, showArchived]);
+  // A tick whose read holds the same tasks keeps the list from before, so nothing below is
+  // filtered, sorted or grouped again (thousands of done tasks on a busy board, #126).
+  const [held, setHeld] = useState<{ from: BoardItem[] | null; tasks: BoardItem[] }>({
+    from: null,
+    tasks: [],
+  });
+  if (held.from !== readTasks) {
+    setHeld({ from: readTasks, tasks: sameTasks(held.tasks, readTasks) ? held.tasks : readTasks });
+  }
+  const tasks = held.tasks;
   const now = read?.at ?? 0;
 
   // Where each task shows (#91's `board_places`, the same rule that places chats), asked again
   // only when a field it reads changes or the desktop's projects change.
-  const wantKey = snapshot
-    ? `${projects.map((p) => p.key).join('\n')}\n\n${placeKey(tasks)}`
-    : null;
+  const tasksKey = useMemo(() => placeKey(tasks), [tasks]);
+  const wantKey = snapshot ? `${projects.map((p) => p.key).join('\n')}\n\n${tasksKey}` : null;
   useEffect(() => {
     if (!snapshot || wantKey === null) return;
     let live = true;
@@ -163,17 +179,17 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const tree = useMemo(
     () =>
       folderTree(tasks, places, {
-        showDone,
         showArchived,
         archivedKnown: read?.archived ?? false,
         filter,
         projects,
         placed: isPlaced,
       }),
-    [tasks, places, showDone, showArchived, read, filter, projects, isPlaced],
+    [tasks, places, showArchived, read?.archived, filter, projects, isPlaced],
   );
   const allFolders = [tree.needsYou, ...tree.sections.flatMap((s) => s.folders)];
-  // A folder that went away (Show done unticked, an agent without tasks) falls back to Needs you.
+  // A folder that went away (Show archived unticked, an agent without tasks) falls back to
+  // Needs you.
   const current: FolderId = allFolders.some((f) => f.id === folder) ? folder : NEEDS_YOU;
   // "Show task" from the Needs-you box or Clippy (#95): Needs you opens with that task selected
   // and the reading pane on (its block reason is the pane's first part). Look for and the
@@ -191,7 +207,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
     }
   }
   const currentLabel = folderLabel(current, projects);
-  const dated = current === statusFolder('done') || current === statusFolder('archived');
+  const dated = isDated(current);
+  const split = splitsDone(current);
   const inCurrent = useMemo(
     () => tasks.filter((t) => inFolder(current, t, places) && matchesFind(t, find)),
     [tasks, current, places, find],
@@ -200,13 +217,26 @@ function BoardWindow({ windowId }: { windowId: string }) {
     () => inCurrent.filter((t) => matchesProject(t, filter, places)),
     [inCurrent, filter, places],
   );
-  const groups: TaskGroup[] = useMemo(
-    () =>
-      dated
-        ? dateGroups(newestFirst(shown, doneLimit), now)
-        : groupTasks(shown, groupBy, places, projects),
-    [dated, shown, doneLimit, now, groupBy, places, projects],
+  // The open part (grouped as View ▸ Group By says) and the done part (newest first; sorted once
+  // per changed list, not per page or tick). Done and Archived are all done part.
+  const { openPart, donePart } = useMemo(() => {
+    if (dated) return { openPart: [], donePart: newestFirst(shown) };
+    if (!split) return { openPart: shown, donePart: [] };
+    return {
+      openPart: shown.filter(isOpen),
+      donePart: newestFirst(shown.filter((t) => t.status === 'done')),
+    };
+  }, [dated, split, shown]);
+  const openGroups = useMemo(
+    () => (openPart.length > 0 ? groupTasks(openPart, groupBy, places, projects) : []),
+    [openPart, groupBy, places, projects],
   );
+  const groups: TaskGroup[] = useMemo(() => {
+    const page = donePart.slice(0, doneLimit);
+    if (dated) return dateGroups(page, now);
+    if (page.length === 0) return openGroups;
+    return [...openGroups, { key: DONE_GROUP, title: 'done', tasks: page, total: donePart.length }];
+  }, [dated, donePart, doneLimit, now, openGroups]);
   const filtered = filter !== ALL_PROJECTS;
   const isOpenGroup = (g: TaskGroup) => groupOpen.get(`${current}/${g.key}`) ?? !g.closed;
   // A task revealed by a reading-pane link (`revealTask`): on the first render of its folder,
@@ -239,16 +269,21 @@ function BoardWindow({ windowId }: { windowId: string }) {
     paneRef.current?.focus();
   });
 
-  // A revealed task's row scrolls into the list's view once it renders (its group just opened):
-  // the nearest edge, no smooth scroll (XP lists jump), and focus stays where it is.
+  // A revealed task's row scrolls into the list's view once it renders (its group just opened,
+  // its page just loaded): the nearest edge, no smooth scroll (XP lists jump), and focus stays
+  // where it is. Kept until the row is there (also before the first read, when "Show task"
+  // just opened the Board), dropped once another task is selected.
   useEffect(() => {
     const id = scrollToRow.current;
     if (id === null) return;
+    if (selected !== id) {
+      scrollToRow.current = null;
+      return;
+    }
     const row = listRef.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
-    // Before the first read (Board just opened by "Show task") the row is still to come.
-    if (!row && !read) return;
+    if (!row) return;
     scrollToRow.current = null;
-    row?.scrollIntoView({ block: 'nearest' });
+    row.scrollIntoView({ block: 'nearest' });
   });
 
   // "Show task" handled: the request is taken, the pane shows the task from its top (the block
@@ -273,6 +308,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (next === current) return;
     setBack((b) => [...b, current]);
     setFolder(next);
+    setDoneLimit(DONE_PAGE);
     const f = filterOfFolder(next);
     if (f !== null) setFilter(f);
   }
@@ -282,6 +318,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (!prev) return;
     setBack((b) => b.slice(0, -1));
     setFolder(prev);
+    setDoneLimit(DONE_PAGE);
   }
 
   function openTask(id: string) {
@@ -293,18 +330,31 @@ function BoardWindow({ windowId }: { windowId: string }) {
 
   /** A parent/child link in the reading pane: select that task where the list shows it. Look
    * for and the Project: filter step aside if they hide it, and the list moves to the task's
-   * status folder when the open one does not hold it (Show done turns on for a done task); the
-   * group that holds it opens. */
+   * status folder when the open one does not hold it; the group that holds it opens. A done
+   * (or archived) task older than the loaded rows loads the pages down to it (#126). */
   function revealTask(id: string) {
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
     setRevealing(id);
     scrollToRow.current = id;
-    if (!matchesFind(t, find)) setFind('');
-    if (!matchesProject(t, filter, places)) setFilter(ALL_PROJECTS);
-    if (!inFolder(current, t, places)) {
-      if (t.status === 'done') setShowDone(true);
-      go(statusFolder(t.status));
+    const nextFind = matchesFind(t, find) ? find : '';
+    const nextFilter = matchesProject(t, filter, places) ? filter : ALL_PROJECTS;
+    if (nextFind !== find) setFind('');
+    if (nextFilter !== filter) setFilter(ALL_PROJECTS);
+    const target = inFolder(current, t, places) ? current : statusFolder(t.status);
+    if (target !== current) go(target);
+    if (!isOpen(t)) {
+      const rank = newestFirst(
+        tasks.filter(
+          (x) =>
+            x.status === t.status &&
+            inFolder(target, x, places) &&
+            matchesFind(x, nextFind) &&
+            matchesProject(x, nextFilter, places),
+        ),
+      ).findIndex((x) => x.id === id);
+      const need = donePage(rank);
+      setDoneLimit(target === current ? Math.max(doneLimit, need) : need);
     }
     openTask(id);
   }
@@ -376,18 +426,13 @@ function BoardWindow({ windowId }: { windowId: string }) {
           ],
         },
         {
-          label: 'Show done tasks',
-          checked: showDone,
-          separatorBefore: true,
-          onSelect: () => {
-            setShowDone(!showDone);
-            setDoneLimit(DONE_PAGE);
-          },
-        },
-        {
           label: 'Show archived tasks',
           checked: showArchived,
-          onSelect: () => setShowArchived(!showArchived),
+          separatorBefore: true,
+          onSelect: () => {
+            setShowArchived(!showArchived);
+            setDoneLimit(DONE_PAGE);
+          },
         },
         { label: 'Group By', separatorBefore: true, submenu: groupItems },
         { label: 'Refresh', shortcut: 'F5', separatorBefore: true, onSelect: refresh },
@@ -416,10 +461,13 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (!read) return 'Reading the board…';
     const parts: string[] = [];
     const n = shown.length;
+    const num = (x: number) => x.toLocaleString('en-US');
     if (dated) {
       const loaded = Math.min(n, doneLimit);
-      parts.push(n > loaded ? `${n} tasks · newest ${loaded} shown` : `${n} tasks`);
-    } else parts.push(`${n} ${n === 1 ? 'task' : 'tasks'}`);
+      parts.push(n > loaded ? `${num(n)} tasks · newest ${num(loaded)} shown` : `${num(n)} tasks`);
+    } else if (split) {
+      parts.push(`${num(openPart.length)} open · ${num(donePart.length)} done`);
+    } else parts.push(`${num(n)} ${n === 1 ? 'task' : 'tasks'}`);
     if (find.trim() !== '') parts.push(`Look for "${find.trim()}": ${n} found`);
     if (filtered) parts.push(`${n} of ${inCurrent.length} shown`);
     return parts.join(' · ');
@@ -559,7 +607,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
                       </span>
                       <span className="board__group-name">{groupTitle(g, groupBy, dated)}</span>
                       <span className="board__group-count">
-                        : {g.tasks.length} {g.tasks.length === 1 ? 'item' : 'items'}
+                        : {(g.total ?? g.tasks.length).toLocaleString('en-US')}{' '}
+                        {(g.total ?? g.tasks.length) === 1 ? 'item' : 'items'}
                       </span>
                     </button>
                   )}
@@ -590,9 +639,10 @@ function BoardWindow({ windowId }: { windowId: string }) {
                 </div>
               );
             })}
-            {dated && shown.length > doneLimit && (
+            {donePart.length > doneLimit && (
               <p className="board__more">
-                Newest {doneLimit} loaded ·{' '}
+                Showing the newest {doneLimit.toLocaleString('en-US')} of{' '}
+                {donePart.length.toLocaleString('en-US')} ·{' '}
                 <button
                   type="button"
                   className="xp-plain board__link"
@@ -628,6 +678,8 @@ function BoardWindow({ windowId }: { windowId: string }) {
 
 function groupTitle(g: TaskGroup, by: GroupBy, dated: boolean): string {
   if (dated) return g.title;
+  // The done part below an agent's or project's open tasks: Outlook's "Status: Completed".
+  if (g.key === DONE_GROUP) return `Status: ${g.title}`;
   return `${GROUP_LABEL[by]}: ${g.title}`;
 }
 
@@ -710,7 +762,7 @@ function TaskRow({
   return (
     <button
       type="button"
-      className={`xp-plain board__row${wide ? ' board__row--wide' : ''}${selected ? ' board__row--selected' : ''}`}
+      className={`xp-plain board__row${wide ? ' board__row--wide' : ''}${selected ? ' board__row--selected' : ''}${t.status === 'done' ? ' board__row--done' : ''}`}
       data-nav=""
       data-task={t.id}
       aria-current={selected ? 'true' : undefined}

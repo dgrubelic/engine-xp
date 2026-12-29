@@ -330,6 +330,13 @@
   font-weight: 400;
 }
 
+/* Outlook 2003 strikes a completed task's subject through in every task list (#126). The
+ * colour stays (its grey text would fall under 4.5:1 on white). */
+.board__row--done .board__title,
+.board__row--done .board__cell--title {
+  text-decoration: line-through;
+}
+
 .board__group-rows {
   margin: 0;
   padding: 0;
@@ -526,7 +533,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Hermes's result, first under the header: the body's font in a pale band, so the outcome of
+ * a finished task is the first thing read (#126). */
+.board__rp-result > .board__rp-text {
+  padding: 3px 6px;
+  background: #f3f7fd;
+  border: 1px solid #c3daf9;
+}
+
 .board__rp-body,
+.board__rp-result .board__rp-text,
 .board__rp-comment .board__rp-text,
 .board__rp-run .board__rp-text {
   font:

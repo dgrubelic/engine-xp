@@ -4,6 +4,7 @@ import {
   ALL_PROJECTS,
   agentFolder,
   dateGroups,
+  donePage,
   folderTree,
   groupTasks,
   inFolder,
@@ -13,6 +14,7 @@ import {
   newestFirst,
   NO_PROJECT,
   projectFolder,
+  sameTasks,
   statusFolder,
   timeText,
   type BoardItem,
@@ -48,7 +50,6 @@ const places = new Map<string, string | null>([
   [task(7).id, null],
 ]);
 const base = {
-  showDone: false,
   showArchived: false,
   archivedKnown: false,
   filter: ALL_PROJECTS,
@@ -73,6 +74,7 @@ describe('folder list', () => {
       'running',
       'blocked',
       'review',
+      'done',
     ]);
     // Agents A-Z, no assignee last; the archived task's agent stays hidden with archived off.
     expect(tree.sections[1]?.folders.map((f) => f.label)).toEqual([
@@ -100,11 +102,17 @@ describe('folder list', () => {
     expect(count(tree, projectFolder(NO_PROJECT))).toBe(1);
   });
 
-  test('Done and Archived are hidden until ticked; archived counts wait for --archived', () => {
-    expect(ids(folderTree(tasks, places, base))).not.toContain(statusFolder('done'));
-    expect(ids(folderTree(tasks, places, base))).not.toContain(statusFolder('archived'));
-    const done = folderTree(tasks, places, { ...base, showDone: true });
-    expect(count(done, statusFolder('done'))).toBe(1);
+  test('Done is always there (#126); Archived waits until ticked and for --archived', () => {
+    const tree = folderTree(tasks, places, base);
+    expect(count(tree, statusFolder('done'))).toBe(1);
+    expect(ids(tree)).not.toContain(statusFolder('archived'));
+    // An agent with only done tasks still has its folder (what did it finish?), count 0.
+    const finished = folderTree(
+      [...tasks, task(8, { status: 'done', assignee: 'tester', completed_at: 1 })],
+      places,
+      base,
+    );
+    expect(count(finished, agentFolder('tester'))).toBe(0);
     const asked = folderTree(tasks, places, { ...base, showArchived: true });
     expect(count(asked, statusFolder('archived'))).toBeNull();
     const known = folderTree(tasks, places, { ...base, showArchived: true, archivedKnown: true });
@@ -130,13 +138,15 @@ describe('folder list', () => {
 });
 
 describe('what a folder lists', () => {
-  test('Needs you = Hermes blocked; agent and project folders hold open tasks only', () => {
+  test('Needs you = Hermes blocked; agent and project folders hold open and done, never archived', () => {
     const of = (f: Parameters<typeof inFolder>[0]) =>
       tasks.filter((t) => inFolder(f, t, places)).map((t) => t.id);
     expect(of(NEEDS_YOU)).toEqual([task(1).id, task(2).id]);
-    expect(of(agentFolder('coder'))).toEqual([task(3).id, task(4).id]);
-    expect(of(projectFolder(site.key))).toEqual([task(1).id, task(2).id, task(3).id]);
+    expect(of(agentFolder('coder'))).toEqual([task(3).id, task(4).id, task(6).id]);
+    expect(of(projectFolder(site.key))).toEqual([task(1).id, task(2).id, task(3).id, task(6).id]);
+    // Task 7 is archived in No project: not listed there.
     expect(of(projectFolder(NO_PROJECT))).toEqual([task(5).id]);
+    expect(of(agentFolder('ghost'))).toEqual([]);
     expect(of(statusFolder('done'))).toEqual([task(6).id]);
   });
 
@@ -199,12 +209,41 @@ describe('grouping', () => {
   test('a Hamon-size board: Done keeps the newest 200, counted in full', () => {
     const nowSec = Math.floor(new Date(2026, 11, 29, 15, 0).getTime() / 1000);
     const board = bigBoard(nowSec);
-    const tree = folderTree(board, new Map(), { ...base, showDone: true, placed: false });
+    const tree = folderTree(board, new Map(), { ...base, placed: false });
     expect(count(tree, statusFolder('done'))).toBe(3000);
+    // Agent folders count what is left: 40 open tasks over 5 agents.
+    expect(count(tree, agentFolder('coder'))).toBe(8);
     const done = board.filter((t) => t.status === 'done');
     const newest = newestFirst(done, 200);
     expect(newest).toHaveLength(200);
     expect(newest[0]?.completed_at).toBe(nowSec - 1200);
     expect(dateGroups(newest, nowSec * 1000).reduce((n, g) => n + g.tasks.length, 0)).toBe(200);
+  });
+
+  test('donePage: whole pages of 200 down to a row', () => {
+    expect(donePage(-1)).toBe(200);
+    expect(donePage(0)).toBe(200);
+    expect(donePage(199)).toBe(200);
+    expect(donePage(200)).toBe(400);
+    expect(donePage(2999)).toBe(3000);
+  });
+});
+
+describe('same read', () => {
+  test('a read with equal tasks is the same; any changed field is not', () => {
+    const nowSec = 1_798_000_000;
+    const a = bigBoard(nowSec);
+    // A new parse of the same JSON: new objects and lists, the same values.
+    const b = JSON.parse(JSON.stringify(a)) as BoardItem[];
+    expect(sameTasks(a, b)).toBe(true);
+    expect(sameTasks(a, b.slice(1))).toBe(false);
+    const moved = [...b.slice(1), b[0] as BoardItem];
+    expect(sameTasks(a, moved)).toBe(false);
+    const one = (over: Partial<BoardItem> & Record<string, unknown>) =>
+      b.map((t, i) => (i === 41 ? { ...t, ...over } : t));
+    expect(sameTasks(a, one({ status: 'archived' }))).toBe(false);
+    expect(sameTasks(a, one({ result: 'another result' }))).toBe(false);
+    expect(sameTasks(a, one({ skills: ['x'] }))).toBe(false);
+    expect(sameTasks(a, one({ extra: 1 }))).toBe(false);
   });
 });

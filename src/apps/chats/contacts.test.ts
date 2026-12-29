@@ -126,7 +126,6 @@ describe('status from the Hermes board', () => {
     expect(blockedItems(mixed).map((i) => i.profile)).toEqual(['ops', 'ghost', '(no assignee)']);
     // Board's folder count follows the same rule.
     const tree = folderTree(mixed, new Map(), {
-      showDone: false,
       showArchived: false,
       archivedKnown: false,
       filter: ALL_PROJECTS,

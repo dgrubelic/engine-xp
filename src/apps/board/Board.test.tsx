@@ -225,7 +225,21 @@ describe('Board window', () => {
     expect(folder('bakery-site (3)')).toBeTruthy();
     expect(folder('home-lab (1)')).toBeTruthy();
     expect(folder('No project (1)')).toBeTruthy();
-    expect(within(tree()).queryByRole('treeitem', { name: /^done/ })).toBeNull();
+    // Done is always in the list, after the open statuses, with its count (#126).
+    expect(folder('done (1)')).toBeTruthy();
+    const statuses = [...tree().querySelectorAll('[aria-level="2"]')]
+      .map((el) => el.querySelector('.board__tree-name')?.textContent)
+      .slice(0, 8);
+    expect(statuses).toEqual([
+      'triage',
+      'todo',
+      'scheduled',
+      'ready',
+      'running',
+      'blocked',
+      'review',
+      'done',
+    ]);
   });
 
   it('reads the shared store: one kanban list for every reader, no second poll, no stats', async () => {
@@ -309,10 +323,15 @@ describe('Board window', () => {
     expect(screen.getByText('There are no items to show in this view.')).toBeTruthy();
   });
 
-  it('View ▸ Show done tasks adds Done; Show archived reads with --archived only while ticked', async () => {
+  it('no Show done tasks item any more; Show archived reads with --archived only while ticked', async () => {
     const fake = fakeBridge();
     await renderBoard();
-    await viewMenu('Show done tasks');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+    const view = screen.getByRole('menu', { name: 'View' });
+    expect(view.textContent).not.toContain('Show done tasks');
+    expect(view.textContent).toContain('Show archived tasks');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+    await tick();
     fireEvent.click(folder('done (1)'));
     await tick();
     expect(document.querySelector('.board__group-head')?.textContent).toContain('Older');
@@ -333,18 +352,107 @@ describe('Board window', () => {
     const nowSec = Math.floor(Date.now() / 1000);
     fakeBridge(bigBoard(nowSec));
     await renderBoard();
-    await viewMenu('Show done tasks');
     fireEvent.click(folder('done (3,000)'));
     await tick();
     const heads = [...document.querySelectorAll('.board__group-head')];
     expect(heads.map((h) => h.getAttribute('aria-expanded'))).toEqual(
       heads.map((_, i) => (i === 0 ? 'true' : 'false')),
     );
-    expect(rows().length).toBeLessThanOrEqual(200);
-    expect(status()).toContain('3000 tasks · newest 200 shown');
+    // Open every date group: still at most one page of rows in the DOM.
+    for (const h of heads) if (h.getAttribute('aria-expanded') === 'false') fireEvent.click(h);
+    await tick();
+    expect(rows()).toHaveLength(200);
+    expect(status()).toContain('3,000 tasks · newest 200 shown');
+    expect(document.querySelector('.board__more')?.textContent).toBe(
+      'Showing the newest 200 of 3,000 · Show older',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
     await tick();
     expect(status()).toContain('newest 400 shown');
+    expect(document.querySelector('.board__more')?.textContent).toContain(
+      'Showing the newest 400 of 3,000',
+    );
+    // Another folder starts again at one page.
+    fireEvent.click(folder(/^Needs you/));
+    await tick();
+    fireEvent.click(folder('done (3,000)'));
+    await tick();
+    expect(status()).toContain('newest 200 shown');
+  });
+
+  it('a busy agent folder: open tasks, then its done ones below, newest first, one page', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    fakeBridge(bigBoard(nowSec));
+    await renderBoard();
+    // Counts stay open tasks only: 40 open over 5 agents.
+    fireEvent.click(folder('coder (8)'));
+    await tick();
+    const heads = [...document.querySelectorAll('.board__group-head')].map((h) => h.textContent);
+    expect(heads.at(-1)).toBe('−Status: done: 600 items');
+    // Open groups first, in Hermes's status order, the done group last.
+    expect(heads.slice(0, -1).every((h) => !h?.includes('done'))).toBe(true);
+    const all = rows();
+    const doneRows = all.filter((r) => r.classList.contains('board__row--done'));
+    expect(all.length - doneRows.length).toBe(8);
+    expect(doneRows).toHaveLength(200);
+    expect(all.slice(0, 8).every((r) => !r.classList.contains('board__row--done'))).toBe(true);
+    // Newest first: coder's newest done task is index 0 of the fixture (completed 20 min ago).
+    expect(doneRows[0]?.dataset.task).toBe(task(100_000).id);
+    expect(doneRows[1]?.dataset.task).toBe(task(100_005).id);
+    expect(status()).toContain('8 open · 600 done');
+    expect(document.querySelector('.board__more')?.textContent).toBe(
+      'Showing the newest 200 of 600 · Show older',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    await tick();
+    expect(rows().filter((r) => r.classList.contains('board__row--done'))).toHaveLength(400);
+  });
+
+  it('a tick with the same read sorts and groups nothing again (big board, Done and agent)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const nowSec = Math.floor(Date.now() / 1000);
+    const board = bigBoard(nowSec);
+    // Every read answers a fresh copy of the same JSON, like a real `kanban list` would.
+    const fake = fakeBridge(board);
+    mockIPC((cmd, args) => {
+      if (cmd === 'kanban_list') {
+        fake.calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        return JSON.parse(JSON.stringify(board)) as KanbanTask[];
+      }
+      if (cmd === 'board_places') {
+        const tasks = (args as { tasks: { id: string }[] }).tasks;
+        return tasks.map((t) => ({
+          taskId: t.id,
+          folder: null,
+          profile: null,
+          projectId: null,
+          placedBy: null,
+          path: null,
+        }));
+      }
+      if (cmd === 'projects') return SNAPSHOT;
+      if (cmd === 'hermes_version') return 'Hermes Agent v1.1.0';
+      return null;
+    });
+    await renderBoard();
+    const big = (spy: { mock: { contexts: unknown[] } }) =>
+      spy.mock.contexts.filter((c) => Array.isArray(c) && c.length >= 500).length;
+    for (const name of ['done (3,000)', 'coder (8)']) {
+      fireEvent.click(folder(name));
+      await tick();
+      const before = rows().map((r) => r.dataset.task);
+      const sort = vi.spyOn(Array.prototype, 'sort');
+      const placesBefore = fake.calls.filter((c) => c.cmd === 'board_places').length;
+      const readsBefore = reads(fake).length;
+      await act(() => vi.advanceTimersByTimeAsync(BOARD_POLL_MS));
+      for (let i = 0; i < 3; i += 1) await tick();
+      expect(reads(fake).length).toBe(readsBefore + 1);
+      expect(big(sort)).toBe(0);
+      sort.mockRestore();
+      // Nothing re-placed either, and the list is the same.
+      expect(fake.calls.filter((c) => c.cmd === 'board_places').length).toBe(placesBefore);
+      expect(rows().map((r) => r.dataset.task)).toEqual(before);
+    }
   });
 
   it('Find filters the open folder by title or id', async () => {
@@ -371,7 +479,13 @@ describe('Board window', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Project' }));
     await tick();
     const heads = [...document.querySelectorAll('.board__group-name')].map((h) => h.textContent);
-    expect(heads).toEqual(['Project: bakery-site', 'Project: home-lab', 'Project: No project']);
+    // coder's done task stays below the open groups, whatever they are grouped by (#126).
+    expect(heads).toEqual([
+      'Project: bakery-site',
+      'Project: home-lab',
+      'Project: No project',
+      'Status: done',
+    ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
     fireEvent.click(
       within(screen.getByRole('menu', { name: 'View' })).getByRole('menuitem', {
@@ -409,7 +523,6 @@ describe('Board window', () => {
   it('every date group closed: the first group header is the list Tab stop, one stop only', async () => {
     fakeBridge();
     await renderBoard();
-    await viewMenu('Show done tasks');
     fireEvent.click(folder('done (1)'));
     await tick();
     // The only done task is from 2023: "Older" is closed, so no row is visible.
@@ -625,7 +738,7 @@ describe('Board reading pane', () => {
     expect(paneTitle()).toBe('Resize the menu photos');
     expect(folder(/^ready/).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(pane());
-    // Back through the child link, then on to a done task: Show done turns on.
+    // Back through the child link, then on to a done task: the Done folder opens.
     fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /Check deploy/ }));
     await settle();
     expect(paneTitle()).toBe('Check deploy script');
@@ -814,6 +927,90 @@ describe('Board reading pane', () => {
     expect(document.activeElement).toBe(focusAfterClick);
     expect(document.activeElement).not.toBe(row);
     scroll.mockRestore();
+  });
+
+  it('a done task shows Hermes result word for word, first under the header; none without', async () => {
+    const result = 'Merged PR #12.\n  Tests: 41 passed\n<b>not bold</b>';
+    const withResult = task(21, {
+      title: 'Ship the menu page',
+      status: 'done',
+      assignee: 'coder',
+      completed_at: Math.floor(Date.now() / 1000) - 60,
+      result,
+    });
+    const without = task(22, {
+      title: 'Tidy the notes',
+      status: 'done',
+      assignee: 'coder',
+      completed_at: Math.floor(Date.now() / 1000) - 120,
+    });
+    const board = [withResult, without];
+    fakeBridge(board, Object.fromEntries(board.map((t) => [t.id, detail(t)])));
+    await renderBoard();
+    fireEvent.click(folder('done (2)'));
+    await tick();
+    fireEvent.click(rows()[0] as HTMLElement);
+    // Before `show` answers: the list read already has it.
+    await tick();
+    expect(section('Result').querySelector('.board__rp-text')?.textContent).toBe(result);
+    await settle();
+    const block = section('Result');
+    expect(block.querySelector('.board__rp-text')?.textContent).toBe(result);
+    expect(block.querySelector('b')).toBeNull();
+    // First section of the pane, above Task.
+    const regions = [...pane().querySelectorAll('section[aria-labelledby]')];
+    expect(regions[0]).toBe(block);
+    expect(regions[1]).toBe(section('Task'));
+    await select('Tidy the notes');
+    expect(paneTitle()).toBe('Tidy the notes');
+    expect(within(pane()).queryByRole('region', { name: 'Result' })).toBeNull();
+  });
+
+  it('a link to a done task beyond the loaded 200 loads down to it and selects its row', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const board = bigBoard(nowSec);
+    // task(6) is blocked (Needs you, writer); done task 100_451 is writer's, 452nd newest.
+    const parent = board.find((t) => t.id === task(6).id) as KanbanTask;
+    const child = board.find((t) => t.id === task(100_451).id) as KanbanTask;
+    expect(parent.status).toBe('blocked');
+    fakeBridge(board, {
+      [parent.id]: detail(parent, { children: [child.id] }),
+      [child.id]: detail(child, { parents: [parent.id] }),
+    });
+    await renderBoard();
+    fireEvent.click(rows().find((r) => r.dataset.task === parent.id) as HTMLElement);
+    await settle();
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /100451/ }));
+    await settle();
+    expect(folder(/^done/).getAttribute('aria-selected')).toBe('true');
+    const row = rows().find((r) => r.dataset.task === child.id);
+    expect(row?.classList.contains('board__row--selected')).toBe(true);
+    expect(paneTitle()).toBe(child.title);
+    expect(status()).toContain('newest 600 shown');
+  });
+
+  it('a link inside an agent folder stays there and loads that folder’s done part far enough', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const board = bigBoard(nowSec);
+    // task(5) is coder's running task; done task 101_500 is coder's 301st newest.
+    const parent = board.find((t) => t.id === task(5).id) as KanbanTask;
+    const child = board.find((t) => t.id === task(101_500).id) as KanbanTask;
+    expect([parent.assignee, child.assignee]).toEqual(['coder', 'coder']);
+    fakeBridge(board, {
+      [parent.id]: detail(parent, { children: [child.id] }),
+      [child.id]: detail(child, { parents: [parent.id] }),
+    });
+    await renderBoard();
+    fireEvent.click(folder('coder (8)'));
+    await tick();
+    fireEvent.click(rows().find((r) => r.dataset.task === parent.id) as HTMLElement);
+    await settle();
+    fireEvent.click(within(section('Linked tasks')).getByRole('button', { name: /101500/ }));
+    await settle();
+    expect(folder('coder (8)').getAttribute('aria-selected')).toBe('true');
+    const row = rows().find((r) => r.dataset.task === child.id);
+    expect(row?.classList.contains('board__row--selected')).toBe(true);
+    expect(rows().filter((r) => r.classList.contains('board__row--done'))).toHaveLength(400);
   });
 
   it('a show error appears in the pane as Hermes text, not a crash or a dialog', async () => {
