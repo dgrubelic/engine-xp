@@ -30,7 +30,7 @@ interface Turn {
   result: { stopReason: string };
 }
 const SID = recorded.sessionId;
-const [streamTurn, toolTurn] = recorded.turns as unknown as [Turn, Turn];
+const [streamTurn, toolTurn, permTurn] = recorded.turns as unknown as [Turn, Turn, Turn];
 const reloadEvents = recorded.reload.events as unknown as AcpEvent[];
 
 /** Tauri rejects with the Rust error value as is (an object or a string), not an Error. */
@@ -45,7 +45,7 @@ interface Call {
 }
 
 /** The desktop app's commands; `acp_prompt` waits until the test ends the turn. */
-function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown } = {}) {
+function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown; failAnswer?: unknown } = {}) {
   const calls: Call[] = [];
   const turns: ((result: unknown) => void)[] = [];
   desktop.isTauri = true;
@@ -56,6 +56,8 @@ function fakeBridge(opts: { failPrompt?: unknown; failLoad?: unknown } = {}) {
         case 'acp_prompt':
           if (opts.failPrompt) return reject(opts.failPrompt);
           return new Promise((resolve) => turns.push(resolve));
+        case 'acp_answer_permission':
+          return opts.failAnswer ? reject(opts.failAnswer) : null;
         case 'acp_load_session':
           if (opts.failLoad) return reject(opts.failLoad);
           return {};
@@ -282,7 +284,6 @@ describe('chat window', () => {
     );
     await hermesSends(reloadEvents.slice(1));
     expect(bubbles(win)).toHaveLength(12);
-    // The approval asked again waits for #24's card; nothing answered it.
     expect(within(win).getByRole('status').textContent).toBe('Waiting for your approval');
   });
 
@@ -305,5 +306,156 @@ describe('chat window', () => {
     expect(dialog.textContent).toContain(
       '{"code":-32603,"message":"Claude login expired: run hermes model"}',
     );
+  });
+});
+
+describe('approval card', () => {
+  const card = (win: HTMLElement) =>
+    within(log(win)).getByRole('group', {
+      name: 'xptest asks: Approve edit: /tmp/xp17test/note.txt',
+    });
+  const answers = (calls: Call[]) => calls.filter((c) => c.cmd === 'acp_answer_permission');
+
+  it('shows exactly Hermes’s options, verbatim, nothing preselected or sent', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    const box = within(win).getByRole('textbox', { name: 'Message xptest' });
+    await hermesSends(permTurn.events);
+    const c = card(win);
+    // Hermes's options in Hermes's order, labels as sent; no others.
+    const buttons = within(c).getAllByRole<HTMLButtonElement>('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Allow once', 'Deny']);
+    expect(c.querySelector('pre')?.textContent).toContain('/tmp/xp17test/note.txt');
+    // Nothing preselected: no default, no pressed state, and focus stays in the message box,
+    // so Enter while typing cannot answer it.
+    for (const b of buttons) {
+      expect(b.getAttribute('aria-pressed')).toBeNull();
+      expect(b.getAttribute('type')).toBe('button');
+    }
+    expect(document.activeElement).toBe(box);
+    expect(within(win).getByRole('status').textContent).toBe('Waiting for your approval');
+    await tick();
+    expect(answers(calls)).toEqual([]);
+  });
+
+  it('sends the clicked option only, then shows the answer instead of the buttons', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(permTurn.events);
+    const ask = permTurn.events.find((e) => e.type === 'permission_request');
+    fireEvent.click(within(card(win)).getByRole('button', { name: 'Deny' }));
+    await tick();
+    expect(answers(calls).map((c) => c.args)).toEqual([
+      {
+        connectionId: THIS_MAC,
+        profile: 'xptest',
+        generation: ask?.type === 'permission_request' ? ask.generation : -1,
+        requestId: 0,
+        optionId: 'deny',
+      },
+    ]);
+    const c = card(win);
+    expect(within(c).queryAllByRole('button')).toEqual([]);
+    expect(c.textContent).toContain('You answered: Deny');
+    expect(within(win).getByRole('status').textContent).toBe('');
+  });
+
+  it('a refused answer shows Hermes’s error and keeps the buttons', async () => {
+    fakeBridge({
+      failAnswer: {
+        kind: 'acp',
+        command: 'session/request_permission',
+        message: 'stale',
+        output: '',
+      },
+    });
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(permTurn.events);
+    fireEvent.click(within(card(win)).getByRole('button', { name: 'Allow once' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('session/request_permission: stale');
+    expect(
+      within(card(win))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Allow once', 'Deny']);
+  });
+
+  it('buttons are keyboard reachable native buttons; focus stays on the card after', async () => {
+    fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(permTurn.events);
+    const c = card(win);
+    const allow = within(c).getByRole<HTMLButtonElement>('button', { name: 'Allow once' });
+    expect(allow.tagName).toBe('BUTTON');
+    expect(allow.disabled).toBe(false);
+    expect(allow.tabIndex).toBe(0);
+    allow.focus();
+    expect(document.activeElement).toBe(allow);
+    fireEvent.click(allow);
+    await tick();
+    // The button is gone; the keyboard user is left on the card, not on the page.
+    expect(document.activeElement).toBe(card(win));
+  });
+
+  it('after a reconnect the open approval is shown again, unanswered', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    await hermesSends(permTurn.events);
+    await hermesSends([
+      { type: 'exited', generation: 1, code: null, stderr: '', restarting: true },
+      ...reloadEvents,
+    ]);
+    const cards = [...log(win).querySelectorAll<HTMLElement>('.chat-approval')];
+    expect(cards).toHaveLength(1);
+    expect(
+      within(cards[0] as HTMLElement)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Allow once', 'Deny']);
+    await tick();
+    expect(answers(calls)).toEqual([]);
+    // The click answers the NEW request (generation 2).
+    fireEvent.click(within(cards[0] as HTMLElement).getByRole('button', { name: 'Allow once' }));
+    await tick();
+    expect(answers(calls).map((c) => c.args.generation)).toEqual([2]);
+  });
+
+  it('a question Hermes sends as a permission request gets the same card', async () => {
+    const { calls } = fakeBridge();
+    await renderChats([xptest({ fresh: true })]);
+    const win = windowOf('xp17-stream hi · xptest');
+    // The shape Hermes's acp_adapter/elicitation.py would send (one option per choice + Skip).
+    await hermesSends([
+      {
+        type: 'permission_request',
+        generation: 1,
+        requestId: 7,
+        sessionId: SID,
+        toolCall: { toolCallId: 'clarify-1', title: 'Which colour?', kind: 'other' },
+        options: [
+          { optionId: 'choice_0', name: 'Red', kind: 'allow_once' },
+          { optionId: 'choice_1', name: 'Blue', kind: 'allow_once' },
+          { optionId: 'skip', name: 'Skip', kind: 'reject_once' },
+        ],
+      },
+    ]);
+    const c = within(log(win)).getByRole('group', { name: 'xptest asks: Which colour?' });
+    expect(
+      within(c)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Red', 'Blue', 'Skip']);
+    fireEvent.click(within(c).getByRole('button', { name: 'Blue' }));
+    await tick();
+    expect(answers(calls).map((x) => [x.args.requestId, x.args.optionId])).toEqual([
+      [7, 'choice_1'],
+    ]);
+    expect(c.textContent).toContain('You answered: Blue');
   });
 });

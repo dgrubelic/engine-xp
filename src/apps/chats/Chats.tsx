@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { hermes, THIS_MAC, type Profile } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
+import { openApprovals, subscribePendingApprovals } from '../chat/openChats';
+import { CHAT_APP } from '../chat/openChatWindow';
 import type { AppProps } from '../types';
 import { AddAgentDialog } from './AddAgentDialog';
 import {
+  approvalItems,
   blockedItems,
   boardStatus,
   contactsOf,
-  everyoneOnline,
   sectionsOf,
   type Contact,
   type ContactStatus,
@@ -50,19 +52,22 @@ async function load(connectionId: string): Promise<Loaded> {
   }
 }
 
-/** Profiles with an approval waiting in an open chat: the one input #24 feeds (empty until
- * then; no approval UI here). */
-const PENDING_APPROVALS: ReadonlySet<string> = new Set();
-
 function ContactList({ windowId }: { windowId: string }) {
   const showError = useShowError();
-  const { openApp } = useWindowManager();
+  const { openApp, state: wm, dispatch } = useWindowManager();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<ContactStatus>>(new Set());
   const [adding, setAdding] = useState(false);
   const board = useBoard(THIS_MAC, showError);
+  const approvals = useSyncExternalStore(subscribePendingApprovals, openApprovals);
+  // Approvals of this connection waiting in an open chat window, and their agents.
+  const ours = useMemo(
+    () => approvals.filter((a) => a.target.connectionId === THIS_MAC),
+    [approvals],
+  );
+  const waiting = useMemo(() => new Set(ours.map((a) => a.target.profile)), [ours]);
 
   const apply = useCallback(
     (result: Loaded) => {
@@ -107,9 +112,25 @@ function ContactList({ windowId }: { windowId: string }) {
   }
 
   const profiles = snapshot?.profiles ?? [];
-  const statusOf = board ? boardStatus(board, PENDING_APPROVALS) : everyoneOnline;
+  // Before the first board answer only approvals count; everyone else is Online.
+  const statusOf = boardStatus(board ?? [], waiting);
   const sections = sectionsOf(contactsOf(profiles, statusOf));
-  const needsYou: readonly NeedsYouItem[] = board ? blockedItems(board, profiles) : [];
+  const chatWindows = wm.windows.filter((w) => w.appId === CHAT_APP);
+  const needsYou: readonly NeedsYouItem[] = [
+    ...approvalItems(
+      ours.map((a) => {
+        const chatKey = `${THIS_MAC}/${a.target.profile}/${a.target.sessionId}`;
+        const chat = chatWindows.find((w) => w.key === chatKey)?.title ?? 'a chat';
+        return { id: a.id, profile: a.target.profile, asks: a.asks, chatKey, chat };
+      }),
+    ),
+    ...(board ? blockedItems(board, profiles) : []),
+  ];
+
+  function goToChat(chatKey: string) {
+    const win = chatWindows.find((w) => w.key === chatKey);
+    if (win) dispatch({ type: 'focus', id: win.id });
+  }
   const count = snapshot?.profiles.length ?? 0;
 
   return (
@@ -160,7 +181,7 @@ function ContactList({ windowId }: { windowId: string }) {
                   <span aria-hidden="true">{open ? '▼' : '▶'}</span> {section.title} ({total})
                 </button>
               </h2>
-              {open && items && <NeedsYouBox items={items} />}
+              {open && items && <NeedsYouBox items={items} onGoToChat={goToChat} />}
               {open && section.contacts.length > 0 && (
                 <ul className="chats__contacts" aria-labelledby={headId}>
                   {section.contacts.map((contact) => (
@@ -237,8 +258,15 @@ function ContactRow({ contact, icon, selected, onSelect, onOpen }: RowProps) {
   );
 }
 
-/** The box on top of the list: everything waiting for the user, oldest first. */
-function NeedsYouBox({ items }: { items: readonly NeedsYouItem[] }) {
+/** The box on top of the list: everything waiting for the user (open approvals, then
+ * blocked tasks). An approval's item only leads to its chat; it never answers anything. */
+function NeedsYouBox({
+  items,
+  onGoToChat,
+}: {
+  items: readonly NeedsYouItem[];
+  onGoToChat: (chatKey: string) => void;
+}) {
   if (items.length === 0) {
     return <p className="chats__needs chats__needs--empty">Nothing is waiting for you.</p>;
   }
@@ -246,10 +274,22 @@ function NeedsYouBox({ items }: { items: readonly NeedsYouItem[] }) {
     <ul className="chats__needs">
       {items.map((item) => (
         <li key={item.id} className="chats__need">
-          <span className="chats__name">
-            {item.profile} · {item.title}
-          </span>{' '}
-          <span className="chats__detail">{item.detail}</span>
+          <span className="chats__need-text">
+            <span className="chats__name">
+              {item.profile} · {item.title}
+            </span>{' '}
+            <span className="chats__detail">{item.detail}</span>
+          </span>
+          {item.chatKey !== undefined && (
+            <button
+              type="button"
+              className="chats__go"
+              aria-label={`Go to chat: ${item.detail}`}
+              onClick={() => onGoToChat(item.chatKey ?? '')}
+            >
+              Go to chat
+            </button>
+          )}
         </li>
       ))}
     </ul>

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AcpEvent, AcpPayload } from '../../hermes/acp';
 import { HermesError, THIS_MAC } from '../../hermes/bridge';
-import { ChatSession, type Agent } from './chatSession';
+import { ChatSession, type Agent, type ApprovalItem } from './chatSession';
 import recorded from './fixtures/acp-events.json';
 
 // Recorded from a throwaway Hermes profile (see the fixture's "about").
@@ -46,8 +46,16 @@ function chat(agent = fakeAgent()) {
 }
 
 const items = (s: ChatSession) => s.getOrder().map((id) => s.item(id));
+const approvals = (s: ChatSession) =>
+  items(s).filter((i): i is ApprovalItem => i?.kind === 'approval');
 const texts = (s: ChatSession) =>
-  items(s).map((i) => (i && 'text' in i ? `${i.kind}: ${i.text}` : `${i?.kind}: ${i?.id}`));
+  items(s).map((i) =>
+    i?.kind === 'approval'
+      ? 'approval'
+      : i && 'text' in i
+        ? `${i.kind}: ${i.text}`
+        : `${i?.kind}: ${i?.id}`,
+  );
 
 describe('chat session', () => {
   it('assembles a streamed reply by messageId, replacing only that message per chunk', () => {
@@ -103,13 +111,103 @@ describe('chat session', () => {
     expect(texts(session)).toEqual(['tool: tool:call_t0', 'agent: \n\nThe command printed xp17. ']);
   });
 
-  it('keeps a permission request for #24 and never answers it', () => {
+  it('turns a permission request into an open card and never answers it by itself', () => {
     const { session, agent } = chat();
     for (const e of permTurn.events) session.handle(at(e));
     expect(session.permissions).toHaveLength(1);
-    expect(session.permissions[0]?.options.map((o) => o.name)).toEqual(['Allow once', 'Deny']);
+    const card = approvals(session)[0];
+    expect(card?.state).toBe('open');
+    expect(card?.answer).toBeNull();
+    expect(card?.request.options.map((o) => o.name)).toEqual(['Allow once', 'Deny']);
     expect(session.getStatus().waiting).toBe(1);
     expect(agent.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it('answer() sends exactly the clicked option, then the card shows it', async () => {
+    const agent = fakeAgent({ answerPermission: vi.fn(() => Promise.resolve(null)) });
+    const { session } = chat(agent);
+    for (const e of permTurn.events) session.handle(at(e));
+    const card = approvals(session)[0] as ApprovalItem;
+    const sent = session.answer(card.id, 'deny');
+    expect(approvals(session)[0]?.state).toBe('sending');
+    await sent;
+    expect(agent.answerPermission).toHaveBeenCalledTimes(1);
+    expect(agent.answerPermission).toHaveBeenCalledWith(card.request, 'deny');
+    expect(approvals(session)[0]).toMatchObject({ state: 'answered', answer: 'Deny' });
+    expect(session.permissions).toEqual([]);
+    expect(session.getStatus().waiting).toBe(0);
+    // A second click (or an option Hermes never sent) sends nothing more.
+    await session.answer(card.id, 'allow_once');
+    expect(agent.answerPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('answer() ignores an option Hermes did not send', async () => {
+    const { session, agent } = chat();
+    for (const e of permTurn.events) session.handle(at(e));
+    await session.answer((approvals(session)[0] as ApprovalItem).id, 'allow_always');
+    expect(agent.answerPermission).not.toHaveBeenCalled();
+    expect(approvals(session)[0]?.state).toBe('open');
+  });
+
+  it('a refused answer shows Hermes’s error and leaves the card open', async () => {
+    const failure = { kind: 'acp', command: 'session/request_permission', message: 'gone' };
+    // Tauri rejects with the Rust error value as is, not an Error.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    const agent = fakeAgent({ answerPermission: vi.fn(() => Promise.reject(failure)) });
+    const { session } = chat(agent);
+    const onError = vi.fn();
+    session.setOnError(onError);
+    for (const e of permTurn.events) session.handle(at(e));
+    await session.answer((approvals(session)[0] as ApprovalItem).id, 'allow_once');
+    expect(onError).toHaveBeenCalledWith(failure);
+    expect(approvals(session)[0]?.state).toBe('open');
+    expect(session.getStatus().waiting).toBe(1);
+  });
+
+  it('a refused answer does not revive a card Hermes dropped while it was sending', async () => {
+    let refuse: (e: unknown) => void = () => {};
+    let end: (r: unknown) => void = () => {};
+    const agent = fakeAgent({
+      prompt: vi.fn(() => new Promise((r) => (end = r))),
+      answerPermission: vi.fn(() => new Promise((_, r) => (refuse = r))),
+    });
+    const { session } = chat(agent);
+    session.setOnError(vi.fn());
+    const turn = session.send('xp17-perm please');
+    for (const e of permTurn.events) session.handle(at(e));
+    const sent = session.answer((approvals(session)[0] as ApprovalItem).id, 'allow_once');
+    end({ stopReason: 'cancelled' });
+    await turn;
+    expect(approvals(session)[0]?.state).toBe('gone');
+    refuse({ kind: 'acp', command: 'session/request_permission', message: 'gone' });
+    await sent;
+    expect(approvals(session)[0]?.state).toBe('gone');
+    expect(session.getStatus().waiting).toBe(0);
+  });
+
+  it('a turn that ends with the card unanswered marks it gone, nothing sent', async () => {
+    let end: (r: unknown) => void = () => {};
+    const agent = fakeAgent({ prompt: vi.fn(() => new Promise((r) => (end = r))) });
+    const { session } = chat(agent);
+    const turn = session.send('xp17-perm please');
+    for (const e of permTurn.events) session.handle(at(e));
+    end({ stopReason: 'cancelled' });
+    await turn;
+    expect(approvals(session)[0]?.state).toBe('gone');
+    expect(session.getStatus().waiting).toBe(0);
+    expect(agent.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it('the old turn ending after a restart leaves the re-asked card open', async () => {
+    let fail: (e: unknown) => void = () => {};
+    const agent = fakeAgent({ prompt: vi.fn(() => new Promise((_, r) => (fail = r))) });
+    const { session } = chat(agent);
+    const turn = session.send('xp17-perm again');
+    for (const e of reloadEvents) session.handle(at(e));
+    fail({ kind: 'acp', command: 'session/prompt', message: 'acp exited' });
+    await turn;
+    expect(approvals(session).map((a) => [a.request.generation, a.state])).toEqual([[2, 'open']]);
+    expect(session.getStatus().waiting).toBe(1);
   });
 
   it('on restart clears the window, shows reconnecting, then the replayed history', () => {
@@ -136,9 +234,11 @@ describe('chat session', () => {
       'agent: word0 word1 word2',
       'user: xp17-perm again',
       'tool: tool:call_p0_d2',
+      'approval',
     ]);
-    // The still-open approval is asked again (new generation) and kept for #24.
+    // The still-open approval is asked again (new generation) as a new open card.
     expect(session.permissions.map((p) => p.generation)).toEqual([2]);
+    expect(approvals(session).map((a) => a.state)).toEqual(['open']);
   });
 
   it('a failed reload ends the chat and shows Hermes’s error', () => {

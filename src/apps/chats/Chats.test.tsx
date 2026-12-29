@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AcpPayload } from '../../hermes/acp';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import { ProjectsProvider } from '../../hermes/ProjectsProvider';
+import { openChatWindow } from '../chat/openChatWindow';
 import { useWindowManager } from '../../wm/context';
 import { WindowManager } from '../../wm/WindowManager';
 import { apps } from '../registry';
@@ -12,8 +15,9 @@ import { BOARD_POLL_MS } from './useBoard';
 
 const desktop = globalThis as { isTauri?: boolean };
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await act(() => new Promise((r) => setTimeout(r, 0))); // closed chats let go first
   clearMocks();
   delete desktop.isTauri;
 });
@@ -304,5 +308,197 @@ describe('Chats status from the Hermes board', () => {
     expect(await screen.findByRole('alertdialog')).toBeTruthy();
     // The last board answer stays on screen.
     expect(screen.getByRole('list', { name: 'Working (1)' })).toBeTruthy();
+  });
+
+  it('an approval waiting in an open chat puts that agent in Needs you until answered', async () => {
+    const answered: unknown[] = [];
+    desktop.isTauri = true;
+    mockIPC(
+      (cmd, args) => {
+        switch (cmd) {
+          case 'kanban_list':
+            return [];
+          case 'hermes_version':
+            return 'Hermes Agent v1.1.0';
+          case 'connections':
+            return [
+              { id: 'this-mac', name: 'This Mac', hermesPath: '/x/hermes', pathSource: 'probed' },
+            ];
+          case 'profile_list':
+            return [profile('default'), profile('coder')];
+          case 'projects':
+            return { folders: [], chats: [], errors: [] };
+          case 'acp_answer_permission':
+            answered.push(args);
+            return null;
+          default:
+            return null;
+        }
+      },
+      { shouldMockEvents: true },
+    );
+    function OpenBoth() {
+      const { openApp } = useWindowManager();
+      useEffect(() => {
+        openApp('chats');
+        openChatWindow(openApp, {
+          profile: 'coder',
+          sessionId: 's1',
+          title: 'Fix it',
+          cwd: '/tmp/x',
+          place: 'No project',
+          source: null,
+          fresh: true,
+        });
+      }, [openApp]);
+      return null;
+    }
+    render(
+      <ErrorDialogProvider>
+        <WindowManager apps={apps}>
+          <OpenBoth />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    await screen.findByRole('list', { name: 'Online (2)' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      await emit('acp', {
+        connectionId: 'this-mac',
+        profile: 'coder',
+        event: {
+          type: 'permission_request',
+          generation: 1,
+          requestId: 0,
+          sessionId: 's1',
+          toolCall: { title: 'Run: ls' },
+          options: [
+            { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      } satisfies AcpPayload);
+    });
+    const needsYou = await screen.findByRole('list', { name: 'Needs you (1)' });
+    expect(within(needsYou).getByRole('button').textContent).toBe(
+      'coder Waiting for your approval',
+    );
+    expect(answered).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+    expect(await screen.findByRole('list', { name: 'Online (2)' })).toBeTruthy();
+    expect(answered).toHaveLength(1);
+  });
+
+  it('the Needs-you box shows each open approval until it is answered or gone', async () => {
+    const answered: unknown[] = [];
+    let endTurn: (r: unknown) => void = () => {};
+    desktop.isTauri = true;
+    mockIPC(
+      (cmd, args) => {
+        switch (cmd) {
+          case 'kanban_list':
+            return [];
+          case 'hermes_version':
+            return 'Hermes Agent v1.1.0';
+          case 'connections':
+            return [
+              { id: 'this-mac', name: 'This Mac', hermesPath: '/x/hermes', pathSource: 'probed' },
+            ];
+          case 'profile_list':
+            return [profile('default'), profile('coder')];
+          case 'projects':
+            return { folders: [], chats: [], errors: [] };
+          case 'acp_prompt':
+            return new Promise((r) => (endTurn = r));
+          case 'acp_answer_permission':
+            answered.push(args);
+            return null;
+          default:
+            return null;
+        }
+      },
+      { shouldMockEvents: true },
+    );
+    function OpenBoth() {
+      const { openApp } = useWindowManager();
+      useEffect(() => {
+        openApp('chats');
+        openChatWindow(openApp, {
+          profile: 'coder',
+          sessionId: 's1',
+          title: 'Fix it',
+          cwd: '/tmp/x',
+          place: 'No project',
+          source: null,
+          fresh: true,
+        });
+      }, [openApp]);
+      return null;
+    }
+    render(
+      <ErrorDialogProvider>
+        <WindowManager apps={apps}>
+          <OpenBoth />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    await screen.findByRole('list', { name: 'Online (2)' });
+    const ask = (requestId: number, title: string) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+        await emit('acp', {
+          connectionId: 'this-mac',
+          profile: 'coder',
+          event: {
+            type: 'permission_request',
+            generation: 1,
+            requestId,
+            sessionId: 's1',
+            toolCall: { title },
+            options: [
+              { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+              { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+            ],
+          },
+        } satisfies AcpPayload);
+      });
+    const box = () => document.querySelector('.chats__needs') as HTMLElement;
+    const boxItems = () =>
+      [...box().querySelectorAll('.chats__need-text')].map((e) => e.textContent);
+    expect(box().textContent).toBe('Nothing is waiting for you.');
+
+    await ask(0, 'Run: ls');
+    await screen.findByText('coder · asks: Run: ls');
+    expect(boxItems()).toEqual(['coder · asks: Run: ls Fix it']);
+    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+
+    // The item leads to the chat (brings its window to the front) and answers nothing.
+    const chats = windowNamed('Chats')[0] as HTMLElement;
+    const chatWindow = windowNamed('Fix it · coder')[0] as HTMLElement;
+    fireEvent.pointerDown(chats);
+    expect(chatWindow.className).toContain('wm-window--inactive');
+    fireEvent.click(within(chats).getByRole('button', { name: 'Go to chat: Fix it' }));
+    expect(chatWindow.className).not.toContain('wm-window--inactive');
+    expect(chats.className).toContain('wm-window--inactive');
+    expect(answered).toEqual([]);
+    expect(boxItems()).toHaveLength(1);
+
+    // Answered on the card: the item goes, the empty text comes back.
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+    expect(await screen.findByText('Nothing is waiting for you.')).toBeTruthy();
+    expect(answered).toHaveLength(1);
+
+    // Gone: Hermes's turn ends with the card unanswered.
+    fireEvent.change(within(chatWindow).getByRole('textbox'), { target: { value: 'again' } });
+    fireEvent.submit(within(chatWindow).getByRole('textbox').closest('form') as HTMLFormElement);
+    await ask(1, 'Run: rm x');
+    await screen.findByText('coder · asks: Run: rm x');
+    await act(async () => {
+      endTurn({ stopReason: 'cancelled' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(await screen.findByText('Nothing is waiting for you.')).toBeTruthy();
+    expect(answered).toHaveLength(1);
   });
 });

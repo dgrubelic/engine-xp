@@ -435,8 +435,20 @@ body {
 
 .chats__need {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   padding: 6px 8px;
+}
+
+.chats__need-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chats__go {
+  flex: none;
 }
 
 .chats__need + .chats__need {
@@ -677,6 +689,84 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+
+/* An approval Hermes asks for (wireframe 05, item 4). */
+.chat-approval {
+  align-self: stretch;
+  padding: 6px 8px;
+  border: 2px solid #e08a00;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.chat-approval:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 2px;
+}
+
+.chat-approval--answered,
+.chat-approval--gone {
+  border-width: 1px;
+  border-color: #b5b5b5;
+  background: #fafaf7;
+}
+
+.chat-approval__head {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.chat-approval__mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e08a00;
+  color: #fff;
+  font-weight: bold;
+  line-height: 14px;
+  text-align: center;
+}
+
+.chat-approval--answered .chat-approval__mark,
+.chat-approval--gone .chat-approval__mark {
+  background: #9a9a9a;
+}
+
+/* Two classes: XP.css `.window-body pre` (margin -8px, silver DOS font) must not win. */
+.chat-approval .chat-approval__details {
+  margin: 6px 0 0;
+  padding: 4px 6px;
+  max-height: 160px;
+  overflow: auto;
+  color: #000;
+  background: #fff;
+  box-shadow:
+    inset 1px 1px #7f9db9,
+    inset -1px -1px #7f9db9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    11px/1.4 Menlo,
+    Monaco,
+    monospace;
+}
+
+.chat-approval__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-approval__hint,
+.chat-approval__answer {
+  margin: 4px 0 0;
+  color: #555;
 }
 
 .chat-window__send {

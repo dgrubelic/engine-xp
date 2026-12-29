@@ -8,8 +8,11 @@
  * - One tool card per `toolCallId`; later updates change its status, title and content.
  * - The transcript is a list of ids plus one object per item. A chunk replaces only its own
  *   item, so a long reply re-renders one message, not the transcript.
- * - Permission requests are kept in `permissions` for the approval cards of #24 and are never
- *   answered here.
+ * - Permission requests (approvals; agent questions too, if Hermes ever sends them this way)
+ *   become an approval card in the transcript, with exactly the options Hermes sent. Only
+ *   `answer()`, called from the user's click, answers one. Nothing is preselected or answered
+ *   automatically, ever. After a restart Hermes asks again (new generation) and a new card
+ *   shows; the old one is gone with the cleared transcript.
  */
 import { acpAgent, type AcpEvent, type AcpPayload, type HermesJson } from '../../hermes/acp';
 import { HermesError } from '../../hermes/bridge';
@@ -30,7 +33,20 @@ export type Item =
       content: HermesJson;
     }
   /** A line of ours about the chat itself (e.g. how a reply ended), never Hermes's words. */
-  | { kind: 'note'; id: string; text: string };
+  | { kind: 'note'; id: string; text: string }
+  /** Hermes's `session/request_permission`, as it sent it. */
+  | {
+      kind: 'approval';
+      id: string;
+      request: PermissionRequest;
+      /** open: waiting for a click; sending: clicked, Hermes not yet told; answered: done;
+       * gone: Hermes's turn ended without it (nothing was sent). */
+      state: 'open' | 'sending' | 'answered' | 'gone';
+      /** The clicked option's name, as Hermes sent it. */
+      answer: string | null;
+    };
+
+export type ApprovalItem = Extract<Item, { kind: 'approval' }>;
 
 export type Phase =
   /** `session/load` replaying the history. */
@@ -45,7 +61,7 @@ export interface Status {
   phase: Phase;
   /** Prompts sent and not yet answered. */
   replying: number;
-  /** Open permission requests (answered in #24). */
+  /** Open permission requests (approval cards not answered yet). */
   waiting: number;
   /** Hermes's title for the chat, once it sends one (`session_info_update`). */
   title: string | null;
@@ -71,8 +87,7 @@ const CHUNK_KINDS: Partial<Record<AcpEvent['type'], ChunkKind>> = {
 
 export class ChatSession {
   readonly target: ChatTarget;
-  /** Hook for #24: every open permission request of this chat, as Hermes sent it. Approval
-   * cards answer them with `acpAgent(...).answerPermission` on the user's click only. */
+  /** Every open permission request of this chat, as Hermes sent it (cards not answered yet). */
   permissions: PermissionRequest[] = [];
   /** Where Hermes failures go (the window sets its `useShowError()`). */
   onError: (error: unknown) => void = () => {};
@@ -86,6 +101,8 @@ export class ChatSession {
   private openNullId: string | null = null;
   private seq = 0;
   private inFlight = 0;
+  /** `hermes acp` restarts seen; a turn that outlived one leaves the re-asked cards alone. */
+  private restarts = 0;
   /** Hermes has this chat open (loaded, made, or answered a prompt in it). A chat whose
    * `session/load` failed was never opened, and Hermes answers its `session/close` with
    * not_found, so it is not sent. */
@@ -140,6 +157,7 @@ export class ChatSession {
   /** The user's message: shown at once, then sent; resolves when Hermes's turn ends. */
   async send(text: string): Promise<void> {
     this.add({ kind: 'user', id: this.nextId('u'), text });
+    const restarts = this.restarts;
     this.inFlight += 1;
     this.setStatus({ replying: this.inFlight });
     try {
@@ -153,10 +171,37 @@ export class ChatSession {
       this.onError(e);
     } finally {
       this.inFlight -= 1;
-      // A finished turn leaves no question of Hermes's open.
-      if (this.inFlight === 0) this.permissions = [];
+      // A finished turn leaves no question of Hermes's open. (After a restart the old turn's
+      // end says nothing about the questions the new `hermes acp` asked again.)
+      if (this.inFlight === 0 && this.restarts === restarts) this.dropOpenApprovals();
       this.setStatus({ replying: this.inFlight, waiting: this.permissions.length });
     }
+  }
+
+  /**
+   * The user clicked one of the card's options: that option goes to Hermes, nothing else.
+   * The card shows the answer once Hermes has it. A failed answer (e.g. the card belongs to
+   * an `hermes acp` that has since restarted) shows Hermes's error and leaves the card open.
+   */
+  async answer(itemId: string, optionId: string): Promise<void> {
+    const card = this.items.get(itemId);
+    if (card?.kind !== 'approval' || card.state !== 'open') return;
+    const option = card.request.options.find((o) => o.optionId === optionId);
+    if (!option) return;
+    this.update({ ...card, state: 'sending' });
+    try {
+      await this.agent.answerPermission(card.request, option.optionId);
+    } catch (e) {
+      const now = this.items.get(itemId);
+      // Only a card still waiting on this answer opens again (not one Hermes dropped meanwhile).
+      if (now?.kind === 'approval' && now.state === 'sending')
+        this.update({ ...now, state: 'open' });
+      this.onError(e);
+      return;
+    }
+    this.permissions = this.permissions.filter((p) => p !== card.request);
+    if (this.items.has(itemId)) this.update({ ...card, state: 'answered', answer: option.name });
+    this.setStatus({ waiting: this.permissions.length });
   }
 
   /** The window closed: Hermes's `session/close`, if Hermes has the chat open. */
@@ -180,6 +225,7 @@ export class ChatSession {
       case 'restarted':
         // The new `hermes acp` has the chat open only once it reloaded it.
         this.opened = false;
+        this.restarts += 1;
         this.reset();
         this.setStatus({ phase: 'reconnecting', ended: null });
         return;
@@ -214,8 +260,15 @@ export class ChatSession {
         });
         return;
       case 'permission_request':
-        // #24 renders the approval card from `permissions`. Never answered automatically.
+        // A card with Hermes's options; never answered automatically.
         this.permissions = [...this.permissions, e];
+        this.add({
+          kind: 'approval',
+          id: this.nextId('a'),
+          request: e,
+          state: 'open',
+          answer: null,
+        });
         this.setStatus({ waiting: this.permissions.length });
         return;
       case 'update': {
@@ -274,6 +327,22 @@ export class ChatSession {
       status: change.status ?? null,
       content: change.content ?? null,
     });
+  }
+
+  private dropOpenApprovals() {
+    if (this.permissions.length === 0) return;
+    this.permissions = [];
+    for (const item of this.items.values()) {
+      if (item.kind === 'approval' && item.state !== 'answered') {
+        this.items.set(item.id, { ...item, state: 'gone' });
+      }
+    }
+    this.emit();
+  }
+
+  private update(item: Item) {
+    this.items.set(item.id, item);
+    this.emit();
   }
 
   private append(id: string, text: string) {

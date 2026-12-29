@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -14,14 +15,15 @@ import { useShowError } from '../../hermes/errorContext';
 import { iconUrl } from '../../icons';
 import { useWindowManager } from '../../wm/context';
 import type { AppProps } from '../types';
-import type { ChatSession, Item, Status } from './chatSession';
+import type { ApprovalItem, ChatSession, Item, Status } from './chatSession';
 import { chatFor, startChat } from './openChats';
 import { chatTitleTail } from './openChatWindow';
 
 /**
  * One chat's own Messenger-style window (#23, wireframe 05), opened from an agent window:
  * Hermes's reply streams in, one card per tool call, the history replays on open
- * (`session/load`). Closing the window sends Hermes's `session/close`.
+ * (`session/load`). Closing the window sends Hermes's `session/close`. Approvals are cards in
+ * the transcript with Hermes's own options as buttons, answered only by the user's click (#24).
  */
 export function ChatWindow({ windowId, params }: AppProps) {
   const profile = params.profile ?? '';
@@ -135,18 +137,36 @@ function Transcript({ session, profile }: { session: ChatSession; profile: strin
       }}
     >
       {order.map((id) => (
-        <Row key={id} session={session} id={id} />
+        <Row key={id} session={session} id={id} profile={profile} />
       ))}
     </div>
   );
 }
 
-const Row = memo(function Row({ session, id }: { session: ChatSession; id: string }) {
+const Row = memo(function Row({
+  session,
+  id,
+  profile,
+}: {
+  session: ChatSession;
+  id: string;
+  profile: string;
+}) {
   const item = useSyncExternalStore(session.subscribe, () => session.item(id));
-  return item ? <ItemView item={item} /> : null;
+  if (!item) return null;
+  if (item.kind === 'approval') {
+    return (
+      <ApprovalCard
+        item={item}
+        profile={profile}
+        onAnswer={(optionId) => void session.answer(id, optionId)}
+      />
+    );
+  }
+  return <ItemView item={item} />;
 });
 
-function ItemView({ item }: { item: Item }) {
+function ItemView({ item }: { item: Exclude<Item, ApprovalItem> }) {
   switch (item.kind) {
     case 'user':
       return <div className="chat-msg chat-msg--user">{shown(item.text)}</div>;
@@ -201,6 +221,85 @@ function ToolCard({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
         </details>
       ) : (
         <div className="chat-tool__line">{line}</div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Hermes's `session/request_permission` (wireframe 05, item 4): what Hermes asks, then one
+ * button per option Hermes sent, its label verbatim, in Hermes's order. Nothing is preselected
+ * and focus is never moved onto a button, so a key pressed while typing cannot answer it.
+ * Afterwards the card shows the answer that was sent.
+ */
+function ApprovalCard({
+  item,
+  profile,
+  onAnswer,
+}: {
+  item: ApprovalItem;
+  profile: string;
+  onAnswer: (optionId: string) => void;
+}) {
+  const headId = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const call = item.request.toolCall as { title?: unknown; content?: unknown } | null;
+  const title = typeof call?.title === 'string' ? call.title : '';
+  const details = toolText(call?.content ?? null);
+  const asking = item.state === 'open' || item.state === 'sending';
+
+  // The clicked button goes away: keep the keyboard user on the card, not lost on the page.
+  useEffect(() => {
+    const el = card.current;
+    const active = document.activeElement;
+    if (item.state !== 'open' && el && (active === document.body || el.contains(active))) {
+      el.focus();
+    }
+  }, [item.state]);
+
+  return (
+    <div
+      ref={card}
+      className={`chat-approval chat-approval--${item.state}`}
+      role="group"
+      aria-labelledby={headId}
+      tabIndex={-1}
+    >
+      <p className="chat-approval__head" id={headId}>
+        <span className="chat-approval__mark" aria-hidden="true">
+          !
+        </span>
+        <span>
+          <strong>{profile} asks:</strong> {title}
+        </span>
+      </p>
+      {details && <pre className="chat-approval__details">{details}</pre>}
+      {asking ? (
+        <>
+          <div className="chat-approval__options">
+            {item.request.options.map((option) => (
+              <button
+                key={option.optionId}
+                type="button"
+                disabled={item.state === 'sending'}
+                onClick={() => onAnswer(option.optionId)}
+              >
+                {option.name}
+              </button>
+            ))}
+          </div>
+          <p className="chat-approval__hint">
+            {item.state === 'sending'
+              ? 'Sending your answer…'
+              : `${profile} waits until you click.`}
+          </p>
+        </>
+      ) : item.state === 'answered' ? (
+        <p className="chat-approval__answer">
+          You answered: <strong>{item.answer}</strong>
+        </p>
+      ) : (
+        <p className="chat-approval__answer">Hermes no longer asks this. Nothing was sent.</p>
       )}
     </div>
   );

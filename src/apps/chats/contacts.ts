@@ -53,8 +53,7 @@ export function boardTasks(json: unknown): BoardTask[] {
  * - else a running task → Working, with the task's title;
  * - else Online.
  * Several tasks: the first one in Hermes's own list order wins.
- * `pendingApprovals` = profiles with an approval waiting in an open chat; fed by #24, empty
- * until then.
+ * `pendingApprovals` = profiles with an approval waiting in an open chat window (#24).
  */
 export function boardStatus(
   tasks: readonly BoardTask[],
@@ -95,16 +94,42 @@ export interface Contact {
   detail: string;
 }
 
-/** One item waiting for the user in the Needs-you box (approval, question, blocked task,
- * Hermes error). Filled by #24/#25; empty in this ticket. */
+/** One item waiting for the user in the Needs-you box (approval in an open chat, blocked
+ * task; later questions, Hermes errors). */
 export interface NeedsYouItem {
   id: string;
   /** Profile name. */
   profile: string;
-  /** e.g. "wants to run a command". */
+  /** e.g. "asks: Run: ls". */
   title: string;
-  /** e.g. the command, or Hermes's error text. */
+  /** e.g. the chat it is in, or Hermes's error text. */
   detail: string;
+  /** The chat window to go to (window key), when the item is answered in a chat. */
+  chatKey?: string;
+}
+
+/** An approval card waiting in an open chat (see `openApprovals`). */
+export interface ApprovalToShow {
+  id: string;
+  profile: string;
+  /** What Hermes asks, verbatim ("" when it sent nothing). */
+  asks: string;
+  /** The chat window's key. */
+  chatKey: string;
+  /** The chat window's title. */
+  chat: string;
+}
+
+/** Open approvals as Needs-you items: who asks, what, and in which chat. The item only leads
+ * to the chat; the answer is given on the card there. */
+export function approvalItems(approvals: readonly ApprovalToShow[]): NeedsYouItem[] {
+  return approvals.map((a) => ({
+    id: `approval:${a.id}`,
+    profile: a.profile,
+    title: a.asks === '' ? 'asks for your approval' : `asks: ${a.asks}`,
+    detail: a.chat,
+    chatKey: a.chatKey,
+  }));
 }
 
 export interface Section {
