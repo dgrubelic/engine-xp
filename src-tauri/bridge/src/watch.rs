@@ -186,7 +186,7 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hermes::test_support::{fake_hermes, tmp};
+    use crate::hermes::test_support::fake_hermes_in;
     use std::time::Instant;
 
     const LINE: &str =
@@ -260,8 +260,8 @@ mod tests {
 
     #[test]
     fn streams_events_then_reports_hermes_exit_with_its_stderr() {
-        let h = fake_hermes(
-            &tmp("watch"),
+        let h = fake_hermes_in(
+            "watch",
             &format!(
                 r#"echo "$*" >> "$0.argv"
 echo "Watching kanban events (initial board 'default'). Ctrl-C to stop."
@@ -298,7 +298,7 @@ exit 3"#
 
     #[test]
     fn a_bad_board_slug_never_starts_a_watch() {
-        let h = fake_hermes(&tmp("watchbad"), "echo \"$*\" >> \"$0.argv\"");
+        let h = fake_hermes_in("watchbad", "echo \"$*\" >> \"$0.argv\"");
         for bad in ["", "-h", "Default", "a b", "--all"] {
             assert!(
                 matches!(
@@ -313,10 +313,7 @@ exit 3"#
 
     #[test]
     fn stop_ends_the_watch_without_an_ended_event() {
-        let h = fake_hermes(
-            &tmp("watchstop"),
-            &format!("echo \"{LINE}\"\nexec sleep 30"),
-        );
+        let h = fake_hermes_in("watchstop", &format!("echo \"{LINE}\"\nexec sleep 30"));
         let (tx, rx) = mpsc::channel();
         let watch = BoardWatch::start(&h, "default", move |e| {
             let _ = tx.send(e);

@@ -602,12 +602,12 @@ fn paused_line(status: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hermes::test_support::{fake_hermes, tmp};
+    use crate::hermes::test_support::{fake_hermes, fake_hermes_in, tmp, FakeHermes};
 
     /// A fake Hermes that logs its argv to `<dir>/argv` and answers per subcommand.
-    fn fake(name: &str) -> std::path::PathBuf {
-        fake_hermes(
-            &tmp(name),
+    fn fake(name: &str) -> FakeHermes {
+        fake_hermes_in(
+            name,
             r#"echo "$*" >> "$0.argv"
 case "$1" in
   --version) printf 'Hermes Agent v1.1.0 (2026.9.24) · stable · local 064c0c9df2d1\nInstall directory: /Users/someone/.hermes/hermes-agent\n' ;;
@@ -630,8 +630,8 @@ esac"#,
 
     #[test]
     fn session_export_asks_for_one_chat_with_its_id_as_one_arg() {
-        let h = fake_hermes(
-            &tmp("export-one"),
+        let h = fake_hermes_in(
+            "export-one",
             &format!("printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\ncat <<'EOF'\n{ONE_CHAT}\nEOF"),
         );
         let chat = session_export(&h, "xptest", "local-5e55a0d1").unwrap();
@@ -715,8 +715,8 @@ esac"#,
     #[test]
     fn session_export_errors_come_back_as_hermes_wrote_them() {
         // Hermes 1.1.0 on the throwaway profile: this text on stdout, exit 1.
-        let h = fake_hermes(
-            &tmp("export-none"),
+        let h = fake_hermes_in(
+            "export-none",
             "echo \"No session 'local-9'. Run: hermes sessions list to find the id.\"; exit 1",
         );
         match session_export(&h, "xptest", "local-9") {
@@ -729,7 +729,7 @@ esac"#,
             }
             other => panic!("{other:?}"),
         }
-        let h = fake_hermes(&tmp("export-shape"), "echo '{\"title\": \"x\"}'");
+        let h = fake_hermes_in("export-shape", "echo '{\"title\": \"x\"}'");
         assert!(matches!(
             session_export(&h, "xptest", "local-9"),
             Err(HermesError::Parse { .. })
@@ -748,7 +748,7 @@ esac"#,
 
     #[test]
     fn empty_version_output_is_a_parse_error() {
-        let h = fake_hermes(&tmp("noversion"), "printf '\\n'");
+        let h = fake_hermes_in("noversion", "printf '\\n'");
         assert!(matches!(version(&h), Err(HermesError::Parse { .. })));
     }
 
@@ -789,7 +789,7 @@ esac"#,
 
     #[test]
     fn kanban_list_that_is_not_json_fails_visibly() {
-        let h = fake_hermes(&tmp("kanbanbad"), "echo 'Board not found'");
+        let h = fake_hermes_in("kanbanbad", "echo 'Board not found'");
         match kanban_list(&h, "default", false) {
             Err(HermesError::Parse {
                 output, command, ..
@@ -823,8 +823,8 @@ esac"#,
 
     #[test]
     fn every_board_read_carries_board_before_the_verb_and_never_switch() {
-        let h = fake_hermes(
-            &tmp("boardargs"),
+        let h = fake_hermes_in(
+            "boardargs",
             r#"printf '%s\n' "$@" --end-- >> "$0.argv"
 case "$4" in
   list|runs) printf '[]\n' ;;
@@ -903,8 +903,8 @@ esac"#,
 
     #[test]
     fn kanban_runs_passes_hermes_json_through() {
-        let h = fake_hermes(
-            &tmp("runs"),
+        let h = fake_hermes_in(
+            "runs",
             r#"echo "$*" >> "$0.argv"
 printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary":"Done: x"}]\n'"#,
         );
@@ -930,7 +930,7 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
 
     #[test]
     fn kanban_runs_errors_come_back_as_hermes_wrote_them() {
-        let h = fake_hermes(&tmp("runsfail"), "echo 'no such task: t_0' >&2; exit 1");
+        let h = fake_hermes_in("runsfail", "echo 'no such task: t_0' >&2; exit 1");
         match kanban_runs(&h, "default", "t_0") {
             Err(HermesError::Exit { stderr, .. }) => assert_eq!(stderr, "no such task: t_0\n"),
             other => panic!("{other:?}"),
@@ -969,8 +969,8 @@ printf '[{"profile":"coder","outcome":"completed","ended_at":1798520000,"summary
 
     #[test]
     fn kanban_show_runs_exactly_show_json_with_the_id_as_one_arg() {
-        let h = fake_hermes(
-            &tmp("show"),
+        let h = fake_hermes_in(
+            "show",
             r#"printf '%s\n' "$@" --end-- >> "$0.argv"
 printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summary":null,"parents":[],"children":[],"comments":[],"events":[],"runs":[]}\n'"#,
         );
@@ -1005,7 +1005,7 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
     #[test]
     fn kanban_show_errors_come_back_as_hermes_wrote_them() {
         // Hermes 1.1.0: `no such task: <id>` on stderr, exit 1 (checked on the throwaway board).
-        let h = fake_hermes(&tmp("showfail"), "echo 'no such task: t_0' >&2; exit 1");
+        let h = fake_hermes_in("showfail", "echo 'no such task: t_0' >&2; exit 1");
         match kanban_show(&h, "default", "t_0") {
             Err(HermesError::Exit { stderr, code, .. }) => {
                 assert_eq!(stderr, "no such task: t_0\n");
@@ -1013,7 +1013,7 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
             }
             other => panic!("{other:?}"),
         }
-        let h = fake_hermes(&tmp("shownotjson"), "echo 'Board not found'");
+        let h = fake_hermes_in("shownotjson", "echo 'Board not found'");
         match kanban_show(&h, "default", "t_0") {
             Err(HermesError::Parse {
                 output, command, ..
@@ -1037,8 +1037,8 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
     fn pause_state_reads_the_banner_of_hermes_status() {
         // Hermes 1.1.0 `hermes status` header while paused (hermes_cli/status.py).
         let paused = "┌──┐\n│ ☤ Hermes Agent Status │\n└──┘\n\n⏸️  PAUSED (global emergency stop — reason: lunch; `hermes resume` to lift)\n\n  Model:  x\n";
-        let h = fake_hermes(
-            &tmp("status-paused"),
+        let h = fake_hermes_in(
+            "status-paused",
             &format!("echo \"$*\" >> \"$0.argv\"\nprintf '%s' '{paused}'"),
         );
         assert_eq!(
@@ -1046,10 +1046,7 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
             Some("⏸️  PAUSED (global emergency stop — reason: lunch; `hermes resume` to lift)")
         );
         assert_eq!(argv(&h), "status\n");
-        let h = fake_hermes(
-            &tmp("status-running"),
-            "printf '  Model:  x\\n  Jobs:  0\\n'",
-        );
+        let h = fake_hermes_in("status-running", "printf '  Model:  x\\n  Jobs:  0\\n'");
         assert_eq!(pause_state(&h).unwrap(), None);
     }
 
@@ -1084,8 +1081,8 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
     #[test]
     fn delete_refusal_comes_back_with_hermes_text() {
         // Hermes 1.1.0 `_cmd_delete`: the refusal on stdout, exit 1.
-        let h = fake_hermes(
-            &tmp("delete-busy"),
+        let h = fake_hermes_in(
+            "delete-busy",
             "echo \"Cannot delete session 'abc': it has a queued or running turn. Wait for it to finish (or stop it), then retry.\"\nexit 1",
         );
         match session_delete(&h, "xptest", "abc").unwrap_err() {
@@ -1098,9 +1095,9 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
     }
 
     /// A fake Hermes that writes each arg on its own line, ending each call with `--end--`.
-    fn one_arg_per_line(name: &str) -> std::path::PathBuf {
-        fake_hermes(
-            &tmp(name),
+    fn one_arg_per_line(name: &str) -> FakeHermes {
+        fake_hermes_in(
+            name,
             r#"printf '%s\n' "$@" --end-- >> "$0.argv"
 printf "Profile '%s' created\n" "$1""#,
         )
@@ -1147,8 +1144,8 @@ printf "Profile '%s' created\n" "$1""#,
 
     #[test]
     fn profile_create_returns_hermes_errors_unchanged() {
-        let h = fake_hermes(
-            &tmp("createfail"),
+        let h = fake_hermes_in(
+            "createfail",
             "echo \"Error: A profile named 'coder' already exists.\"; exit 1",
         );
         match profile_create(&h, "coder", "", None) {
@@ -1163,9 +1160,9 @@ printf "Profile '%s' created\n" "$1""#,
     /// A fake Hermes for `config get/set`: one arg per line in `$0.argv`; `config get` prints
     /// `$0.old` (exit 1 "Config key not set" without it); `config set` of a key listed in
     /// `$0.fail` fails like Hermes does (its text on stdout, exit 1).
-    fn fake_config(name: &str, old: Option<&str>, fail: &[&str]) -> std::path::PathBuf {
-        let h = fake_hermes(
-            &tmp(name),
+    fn fake_config(name: &str, old: Option<&str>, fail: &[&str]) -> FakeHermes {
+        let h = fake_hermes_in(
+            name,
             r#"printf '%s\n' "$@" --end-- >> "$0.argv"
 if [ "$4" = get ]; then
   if [ -f "$0.old" ]; then cat "$0.old"; else echo "Config key not set: $5"; exit 1; fi
@@ -1336,10 +1333,7 @@ echo "✓ Set $6 = $7 in config.yaml""#,
     fn project_create_returns_hermes_errors_unchanged() {
         // Hermes 1.1.0, live on a throwaway profile: exit 2, its text on stderr.
         let text = "project: folder already belongs to project 'my-proj' (p_d469c309); switch to it instead of creating a duplicate";
-        let h = fake_hermes(
-            &tmp("projcreatefail"),
-            &format!("echo \"{text}\" >&2; exit 2"),
-        );
+        let h = fake_hermes_in("projcreatefail", &format!("echo \"{text}\" >&2; exit 2"));
         match project_create(&h, "coder", "My Proj", "/f") {
             Err(HermesError::Exit { stderr, code, .. }) => {
                 assert_eq!(stderr, format!("{text}\n"));

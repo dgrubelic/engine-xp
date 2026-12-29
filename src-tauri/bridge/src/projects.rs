@@ -1235,11 +1235,10 @@ mod tests {
 
     /// A fake `hermes` answering `-p <profile> project list|show <slug>` and `sessions export`
     /// from files next to it; it logs its argv.
-    fn fake_cli(name: &str) -> std::path::PathBuf {
-        use crate::hermes::test_support::{fake_hermes, tmp};
-        let dir = tmp(name);
-        let h = fake_hermes(
-            &dir,
+    fn fake_cli(name: &str) -> crate::hermes::test_support::FakeHermes {
+        use crate::hermes::test_support::fake_hermes_in;
+        let h = fake_hermes_in(
+            name,
             r#"d="$(dirname "$0")"; echo "$*" >> "$d/argv"
 case "$3 $4" in
   "project list") cat "$d/$2.list" ;;
@@ -1247,6 +1246,7 @@ case "$3 $4" in
   "sessions export") cat "$d/$2.export"; if [ -e "$d/$2.fail" ]; then exit 1; fi ;;
 esac"#,
         );
+        let dir = h.parent().unwrap();
         let put = |f: &str, s: &str| std::fs::write(dir.join(f), s).unwrap();
         put("ann.list", "* site                     Site  [1 folder(s)]\n  old                      Old  [1 folder(s)]\n");
         put(

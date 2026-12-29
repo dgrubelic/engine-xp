@@ -228,7 +228,8 @@ mod tests {
 
     #[test]
     fn no_file_gives_one_this_mac_entry() {
-        let c = Connections::load(tmp("c-default").join("connections.json")).unwrap();
+        let dir = tmp("c-default");
+        let c = Connections::load(dir.join("connections.json")).unwrap();
         assert_eq!(
             c.list(),
             [ConnectionInfo {
@@ -260,7 +261,8 @@ mod tests {
 
     #[test]
     fn nothing_found_is_hermes_not_found() {
-        let c = Connections::load(tmp("c-none").join("connections.json")).unwrap();
+        let dir = tmp("c-none");
+        let c = Connections::load(dir.join("connections.json")).unwrap();
         assert_eq!(
             c.hermes_path_with(THIS_MAC, || None).unwrap_err(),
             HermesError::NotFound {
@@ -322,7 +324,8 @@ mod tests {
 
     #[test]
     fn version_is_kept_per_connection() {
-        let c = Connections::load(tmp("c-version").join("connections.json")).unwrap();
+        let dir = tmp("c-version");
+        let c = Connections::load(dir.join("connections.json")).unwrap();
         c.set_version(THIS_MAC, "Hermes Agent v1.1.0".into());
         assert_eq!(c.list()[0].version.as_deref(), Some("Hermes Agent v1.1.0"));
     }

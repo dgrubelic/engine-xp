@@ -160,23 +160,23 @@ pub fn open(program: &Path, path: &Path) -> Result<(), HermesError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermes::test_support::TmpDir;
     use crate::projects::{Folder, Project};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("xp-files-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(dir).unwrap()
+    /// A fresh canonical temp dir per test name, removed when the guard is dropped.
+    fn tmp(name: &str) -> TmpDir {
+        TmpDir::canonical("xp-files", name)
     }
 
     fn s(p: &Path) -> String {
         p.to_string_lossy().into_owned()
     }
 
-    /// A project folder with a sub folder, two files, a hidden file and an outside folder.
-    fn tree(name: &str) -> (PathBuf, PathBuf) {
+    /// A project folder with a sub folder, two files, a hidden file and an outside folder (and the
+    /// guard that removes them).
+    fn tree(name: &str) -> (TmpDir, PathBuf, PathBuf) {
         let base = tmp(name);
         let site = base.join("site");
         fs::create_dir_all(site.join("photos")).unwrap();
@@ -186,12 +186,12 @@ mod tests {
         let outside = base.join("site-old");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.txt"), "made-up").unwrap();
-        (site, outside)
+        (base, site, outside)
     }
 
     #[test]
     fn lists_folders_first_then_names_without_hidden_entries() {
-        let (site, _) = tree("list");
+        let (_dir, site, _) = tree("list");
         let entries = list(&site, &s(&site)).unwrap();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["photos", "b menu $(touch pwned).pdf", "README.md"]);
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn only_paths_inside_the_project_folders_pass() {
-        let (site, outside) = tree("inside");
+        let (_dir, site, outside) = tree("inside");
         let roots = vec![s(&site)];
         assert_eq!(
             inside(&roots, &s(&site.join("README.md")), "open").unwrap(),
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn roots_come_from_the_snapshot_per_connection_and_folder() {
-        let (site, outside) = tree("roots");
+        let (_dir, site, outside) = tree("roots");
         let project = |folders: Vec<String>| Project {
             profile: "ann".into(),
             id: "p_1".into(),
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn open_gets_the_path_as_one_argument_never_a_shell_string() {
-        let (site, _) = tree("open");
+        let (_dir, site, _) = tree("open");
         let bin = tmp("open-bin");
         let program = fake_open(&bin, 0);
         let file = site.join("b menu $(touch pwned).pdf");
@@ -303,8 +303,9 @@ mod tests {
 
     #[test]
     fn open_failure_comes_back_with_its_own_text() {
-        let (site, _) = tree("open-fail");
-        let program = fake_open(&tmp("open-fail-bin"), 1);
+        let (_dir, site, _) = tree("open-fail");
+        let bin = tmp("open-fail-bin");
+        let program = fake_open(&bin, 1);
         let err = run_open(&program, &site.join("README.md")).unwrap_err();
         match err {
             HermesError::Exit {

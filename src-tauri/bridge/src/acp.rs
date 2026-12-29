@@ -759,7 +759,7 @@ fn on_exit(inner: Weak<Inner>, generation: u64, code: Option<i32>, stderr: Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hermes::test_support::{fake_hermes, tmp};
+    use crate::hermes::test_support::{fake_hermes, tmp, TmpDir};
     use std::sync::Condvar;
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -800,7 +800,7 @@ mod tests {
     }
 
     /// A fake `hermes` that replays the recorded transcript (`tests/fake_acp.py`).
-    fn replay(name: &str) -> (PathBuf, PathBuf) {
+    fn replay(name: &str) -> (TmpDir, PathBuf, PathBuf) {
         let dir = tmp(name);
         let state = dir.join("state");
         std::fs::create_dir_all(&state).unwrap();
@@ -814,7 +814,7 @@ mod tests {
                 state.display()
             ),
         );
-        (h, state)
+        (dir, h, state)
     }
 
     fn agent(h: PathBuf) -> (Arc<AcpAgent>, Arc<Seen>) {
@@ -879,7 +879,7 @@ mod tests {
     /// then a crash while an approval waits, restart + `session/load`, the approval asked again.
     #[test]
     fn recorded_session_end_to_end() {
-        let (h, state) = replay("e2e");
+        let (_dir, h, state) = replay("e2e");
         let (agent, seen) = agent(h);
 
         let init = agent.open().unwrap();

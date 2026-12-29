@@ -432,15 +432,60 @@ pub fn valid_profile_name(name: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) mod test_support {
+    use std::ops::Deref;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
-    /// A fresh temp dir per test name.
-    pub fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("hermes-bridge-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A test's temp dir `temp_dir()/<prefix>-<pid>-<name>`: emptied and created on `new`, removed
+    /// with everything in it when the guard is dropped, so also when the test fails (panics unwind).
+    /// Keep it in a local for as long as the test uses the folder.
+    pub struct TmpDir(PathBuf);
+
+    impl TmpDir {
+        pub fn new(prefix: &str, name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("{prefix}-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            TmpDir(dir)
+        }
+
+        /// Like `new`, but the guard holds the canonical path (no symlinks, e.g. macOS `/var`).
+        pub fn canonical(prefix: &str, name: &str) -> Self {
+            let dir = TmpDir::new(prefix, name);
+            let real = std::fs::canonicalize(&dir.0).unwrap();
+            // Same folder, so `dir` must not remove it: hand its path over to the new guard.
+            std::mem::forget(dir);
+            TmpDir(real)
+        }
+    }
+
+    impl Deref for TmpDir {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for TmpDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A fresh temp dir per test name, removed when the returned guard is dropped.
+    pub fn tmp(name: &str) -> TmpDir {
+        TmpDir::new("hermes-bridge", name)
+    }
+
+    /// `tmp(name)` with its canonical path (no symlinks), removed when the guard is dropped.
+    pub fn canonical_tmp(name: &str) -> TmpDir {
+        TmpDir::canonical("hermes-bridge", name)
     }
 
     /// Writes an executable `hermes` shell script into `dir` (a fake Hermes for tests).
@@ -451,11 +496,40 @@ pub(crate) mod test_support {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         file
     }
+
+    /// A fake Hermes in its own temp dir (`tmp(name)`); derefs to the `hermes` file's path and
+    /// removes the dir when dropped.
+    pub struct FakeHermes {
+        file: PathBuf,
+        _dir: TmpDir,
+    }
+
+    impl Deref for FakeHermes {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.file
+        }
+    }
+
+    impl AsRef<Path> for FakeHermes {
+        fn as_ref(&self) -> &Path {
+            &self.file
+        }
+    }
+
+    /// `fake_hermes_in(name, script)` that keeps the temp dir alive as long as the result.
+    pub fn fake_hermes_in(name: &str, script: &str) -> FakeHermes {
+        let dir = tmp(name);
+        FakeHermes {
+            file: fake_hermes(&dir, script),
+            _dir: dir,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{fake_hermes, tmp};
+    use super::test_support::{fake_hermes, fake_hermes_in, tmp};
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -469,10 +543,7 @@ mod tests {
 
     #[test]
     fn args_arrive_as_one_argv_entry_each_never_through_a_shell() {
-        let h = fake_hermes(
-            &tmp("argv"),
-            r#"for a in "$@"; do printf '[%s]\n' "$a"; done"#,
-        );
+        let h = fake_hermes_in("argv", r#"for a in "$@"; do printf '[%s]\n' "$a"; done"#);
         let out = spawn_hermes(
             &h,
             &["profile", "a b", "$(touch x); rm", "*", "--x=\"y\""],
@@ -488,8 +559,8 @@ mod tests {
 
     #[test]
     fn stderr_is_passed_up_unchanged_on_success_and_failure() {
-        let h = fake_hermes(
-            &tmp("stderr"),
+        let h = fake_hermes_in(
+            "stderr",
             r#"printf 'out\n'; printf '  Error: Claude login expired ⚠\n\n' >&2; exit "$1""#,
         );
         let ok = spawn_hermes(&h, &["0"], T).unwrap();
@@ -535,7 +606,7 @@ mod tests {
 
     #[test]
     fn streamed_output_goes_to_the_reader_not_into_a_buffer() {
-        let h = fake_hermes(&tmp("stream"), r#"printf 'a\nb\n'; printf 'warn\n' >&2"#);
+        let h = fake_hermes_in("stream", r#"printf 'a\nb\n'; printf 'warn\n' >&2"#);
         let lines = stream_hermes(&h, &["sessions", "export"], T, |r| {
             Ok(r.lines().map(|l| l.unwrap()).collect::<Vec<_>>())
         })
@@ -546,8 +617,8 @@ mod tests {
     #[test]
     fn a_reader_that_stops_early_does_not_block_hermes() {
         // 1 MB of output, far more than a pipe holds: the rest must be drained, not left.
-        let h = fake_hermes(
-            &tmp("drain"),
+        let h = fake_hermes_in(
+            "drain",
             r#"head -c 1048576 /dev/zero | tr '\0' 'x'; echo; echo done >&2"#,
         );
         let first = stream_hermes(&h, &[], T, |r| {
@@ -562,8 +633,8 @@ mod tests {
 
     #[test]
     fn a_failed_stream_keeps_stderr_and_drops_stdout() {
-        let h = fake_hermes(
-            &tmp("streamfail"),
+        let h = fake_hermes_in(
+            "streamfail",
             r#"printf '{"messages":["private"]}\n'; printf 'Error: no such profile\n' >&2; exit 2"#,
         );
         let err = stream_hermes(&h, &["x"], T, |_| Ok(())).unwrap_err();
@@ -581,8 +652,8 @@ mod tests {
     #[test]
     fn an_error_hermes_prints_on_stdout_reaches_the_exit_error() {
         // Hermes prints export errors on stdout and exits 1 (e.g. its max_export_messages guard).
-        let h = fake_hermes(
-            &tmp("streamstdout"),
+        let h = fake_hermes_in(
+            "streamstdout",
             r#"printf 'Error: made-up session is too large to export\n'; exit 1"#,
         );
         let read = |r: &mut dyn BufRead| -> Result<(), Unreadable> {
@@ -599,7 +670,7 @@ mod tests {
                 stderr: String::new(),
             }
         );
-        let ok = fake_hermes(&tmp("streamtext0"), "printf 'Something else\\n'");
+        let ok = fake_hermes_in("streamtext0", "printf 'Something else\\n'");
         assert!(matches!(
             stream_hermes(&ok, &["x"], T, read).unwrap_err(),
             HermesError::Parse { output, .. } if output == "Something else"
@@ -608,7 +679,7 @@ mod tests {
 
     #[test]
     fn a_stream_past_its_timeout_is_killed() {
-        let h = fake_hermes(&tmp("streamslow"), "printf 'a\\n'; sleep 3");
+        let h = fake_hermes_in("streamslow", "printf 'a\\n'; sleep 3");
         let err = stream_hermes(&h, &["x"], Duration::from_millis(300), |_| Ok(())).unwrap_err();
         assert!(matches!(err, HermesError::Timeout { ref command, .. } if command == "hermes x"));
     }
@@ -616,10 +687,7 @@ mod tests {
     #[test]
     fn inherited_hermes_variables_are_dropped() {
         std::env::set_var("HERMES_HOME", "/somewhere/else");
-        let h = fake_hermes(
-            &tmp("env"),
-            r#"echo "home=${HERMES_HOME-unset} color=$NO_COLOR""#,
-        );
+        let h = fake_hermes_in("env", r#"echo "home=${HERMES_HOME-unset} color=$NO_COLOR""#);
         let out = spawn_hermes(&h, &[], T).unwrap();
         assert_eq!(out.stdout, "home=unset color=1\n");
     }

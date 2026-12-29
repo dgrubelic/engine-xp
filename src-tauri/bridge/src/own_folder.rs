@@ -858,7 +858,7 @@ pub fn problem_text(problem: &Problem) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hermes::test_support::tmp;
+    use crate::hermes::test_support::{canonical_tmp, TmpDir};
     use std::fs;
     use std::os::unix::fs::symlink;
 
@@ -867,8 +867,8 @@ mod tests {
     const SHORT_FOLDER_ICO: &str = "ico/shell32.dll/ICON4_1.ico";
 
     /// A made-up collection: one mapped file, slot files, and things that must be refused.
-    fn folder(name: &str) -> (PathBuf, PathBuf) {
-        let base = fs::canonicalize(tmp(name)).unwrap();
+    fn folder(name: &str) -> (TmpDir, PathBuf, PathBuf) {
+        let base = canonical_tmp(name);
         let root = base.join("assets");
         fs::create_dir_all(root.join("Icons/Windows XP/ico/shell32.dll")).unwrap();
         fs::write(root.join(FOLDER_ICO), b"made-up ico").unwrap();
@@ -877,7 +877,7 @@ mod tests {
         let outside = base.join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.png"), b"made-up secret").unwrap();
-        (root, outside)
+        (base, root, outside)
     }
 
     #[test]
@@ -981,7 +981,7 @@ mod tests {
             assert!(!known(name), "{name}");
         }
         // Read from a folder like any slot file.
-        let (root, _) = folder("aliases");
+        let (_dir, root, _) = folder("aliases");
         fs::write(root.join("clippy.png"), b"made-up png").unwrap();
         assert_eq!(read_known(&root, "clippy.png").unwrap(), b"made-up png");
         // An old-name file counts as a slot-name file (case ignored), so pack probing skips it
@@ -1004,7 +1004,7 @@ mod tests {
 
     #[test]
     fn the_icons_folder_can_be_the_pick_and_nothing_above_it_is_read() {
-        let (root, _) = folder("own-icons-pick");
+        let (_dir, root, _) = folder("own-icons-pick");
         let icons = root.join("Icons/Windows XP");
         // Picked at the icons folder: the short name works, the root form does not exist there.
         assert_eq!(
@@ -1030,7 +1030,7 @@ mod tests {
 
     #[test]
     fn reads_known_files_inside_the_folder() {
-        let (root, _) = folder("own-read");
+        let (_dir, root, _) = folder("own-read");
         assert_eq!(read_known(&root, FOLDER_ICO).unwrap(), b"made-up ico");
         assert_eq!(read_known(&root, "nav-back.png").unwrap(), b"made-up png");
         assert_eq!(read_known(&root, "go.png"), Err(Problem::Missing));
@@ -1047,7 +1047,7 @@ mod tests {
 
     #[test]
     fn symlinks_out_of_the_folder_are_refused_inside_ones_work() {
-        let (root, outside) = folder("own-links");
+        let (_dir, root, outside) = folder("own-links");
         symlink(outside.join("secret.png"), root.join("folder.png")).unwrap();
         assert_eq!(read_known(&root, "folder.png"), Err(Problem::Outside));
         // A linked folder that leads out.
@@ -1070,7 +1070,7 @@ mod tests {
 
     #[test]
     fn only_regular_files_under_the_cap_are_read() {
-        let (root, _) = folder("own-kinds");
+        let (_dir, root, _) = folder("own-kinds");
         fs::create_dir_all(root.join("views.png")).unwrap();
         assert_eq!(read_known(&root, "views.png"), Err(Problem::NotAFile));
         let fifo = root.join("go.png");
@@ -1094,7 +1094,7 @@ mod tests {
 
     #[test]
     fn probe_lists_present_names_with_their_problems() {
-        let (root, outside) = folder("own-probe");
+        let (_dir, root, outside) = folder("own-probe");
         symlink(outside.join("secret.png"), root.join("folder.png")).unwrap();
         let names: Vec<String> = [
             FOLDER_ICO,
@@ -1126,7 +1126,7 @@ mod tests {
 
     #[test]
     fn the_choice_is_saved_as_the_folder_path_only() {
-        let (root, _) = folder("own-saved");
+        let (_dir, root, _) = folder("own-saved");
         let file = root.parent().unwrap().join("cfg/own-folder.json");
         let own = OwnFolder::load(file.clone());
         assert_eq!(own.folders(), []);
@@ -1177,8 +1177,8 @@ mod tests {
 
     /// A made-up collection with wallpapers (the bytes are not real pictures; Rust never
     /// decodes them).
-    fn wallpapers(name: &str) -> (PathBuf, PathBuf) {
-        let (root, outside) = folder(name);
+    fn wallpapers(name: &str) -> (TmpDir, PathBuf, PathBuf) {
+        let (dir, root, outside) = folder(name);
         let desk = root.join(DESKTOP);
         fs::create_dir_all(desk.join("Old")).unwrap();
         fs::write(desk.join("Bliss.bmp"), b"BM made-up").unwrap();
@@ -1190,7 +1190,7 @@ mod tests {
         fs::write(desk.join("Old/Deeper.jpg"), b"one level too deep").unwrap();
         fs::write(outside.join("Far.jpg"), b"made-up far").unwrap();
         symlink(outside.join("Far.jpg"), desk.join("Link out.jpg")).unwrap();
-        (root, outside)
+        (dir, root, outside)
     }
 
     #[test]
@@ -1232,7 +1232,7 @@ mod tests {
 
     #[test]
     fn listing_returns_only_wallpapers_directly_in_the_folder() {
-        let (root, _) = wallpapers("own-list");
+        let (_dir, root, _) = wallpapers("own-list");
         let names = |found: Vec<Found>| -> Vec<(String, Option<Problem>)> {
             found.into_iter().map(|f| (f.name, f.problem)).collect()
         };
@@ -1268,7 +1268,7 @@ mod tests {
             assert!(list(&root, dir).is_empty(), "{dir}");
         }
         // A Desktop folder that is a link leading out is not listed.
-        let (root2, outside2) = folder("own-list-link");
+        let (_dir, root2, outside2) = folder("own-list-link");
         fs::create_dir_all(outside2.join("Desk")).unwrap();
         fs::write(outside2.join("Desk/Bliss.bmp"), b"BM").unwrap();
         fs::create_dir_all(root2.join("Wallpapers/Windows XP")).unwrap();
@@ -1282,7 +1282,7 @@ mod tests {
 
     #[test]
     fn wallpapers_take_the_bigger_cap() {
-        let (root, _) = wallpapers("own-wall-cap");
+        let (_dir, root, _) = wallpapers("own-wall-cap");
         let big = vec![1u8; ICON_MAX_BYTES as usize * 3];
         fs::write(root.join(DESKTOP).join("Big.jpg"), &big).unwrap();
         assert_eq!(
@@ -1306,7 +1306,7 @@ mod tests {
 
     #[test]
     fn the_browse_picture_is_saved_as_a_path_and_reset_forgets_it() {
-        let (root, outside) = wallpapers("own-picture");
+        let (_dir, root, outside) = wallpapers("own-picture");
         let file = root.parent().unwrap().join("cfg/own-folder.json");
         let own = OwnFolder::load(file.clone());
         assert_eq!(own.picture(), None);
@@ -1352,7 +1352,7 @@ mod tests {
 
     #[test]
     fn a_browse_picture_is_only_saved_on_ok() {
-        let (root, outside) = wallpapers("own-picture-pending");
+        let (_dir, root, outside) = wallpapers("own-picture-pending");
         let file = root.parent().unwrap().join("cfg/own-folder.json");
         let own = OwnFolder::load(file.clone());
         own.set(&root).unwrap();
@@ -1395,7 +1395,7 @@ mod tests {
 
     #[test]
     fn bare_wallpapers_count_only_in_a_pick_of_the_desktop_folder() {
-        let (root, _) = wallpapers("own-bare");
+        let (_dir, root, _) = wallpapers("own-bare");
         fs::write(root.join("rootpic.jpg"), b"made-up").unwrap();
         fs::write(root.join("Bliss.bmp"), b"BM made-up").unwrap();
         fs::write(root.join("Icons/Windows XP/iconsdir.jpg"), b"made-up").unwrap();
@@ -1437,8 +1437,8 @@ mod tests {
 
     /// A made-up icon pack laid out like the high-resolution pack (names only, made-up bytes),
     /// in a folder whose path has spaces.
-    fn pack(name: &str) -> PathBuf {
-        let base = fs::canonicalize(tmp(name)).unwrap();
+    fn pack(name: &str) -> (TmpDir, PathBuf) {
+        let base = canonical_tmp(name);
         let root = base.join("Windows XP High Resolution Icon Pack");
         fs::create_dir_all(root.join("Windows XP Icons")).unwrap();
         fs::create_dir_all(root.join("Whistler Icons")).unwrap();
@@ -1459,7 +1459,7 @@ mod tests {
             b"never read",
         )
         .unwrap();
-        root
+        (base, root)
     }
 
     #[test]
@@ -1502,7 +1502,7 @@ mod tests {
 
     #[test]
     fn a_pack_is_found_at_its_root_or_icons_folder_never_from_slot_files() {
-        let root = pack("own-pack-find");
+        let (_pack, root) = pack("own-pack-find");
         assert_eq!(pack_point(&root), Some((PACK, "root")));
         assert_eq!(detect(&root), (PACK, Some("root")));
         let icons = root.join("Windows XP Icons");
@@ -1515,7 +1515,7 @@ mod tests {
         );
         // A self-made set whose slot files look like pack names on a case-insensitive disk
         // (`desktop.png` ~ `Desktop.png`) is an own set, not the pack.
-        let base = fs::canonicalize(tmp("own-pack-flat")).unwrap();
+        let base = canonical_tmp("own-pack-flat");
         let flat = base.join("My icons");
         fs::create_dir_all(&flat).unwrap();
         for name in [
@@ -1543,15 +1543,15 @@ mod tests {
         fs::write(copied.join("Up.png"), b"made-up").unwrap();
         assert_eq!(detect(&copied), (PACK, Some(ICONS)));
         // The collection is still the collection.
-        let (collection, _) = folder("own-pack-coll");
+        let (_dir, collection, _) = folder("own-pack-coll");
         assert_eq!(detect(&collection), (COLLECTION, Some("root")));
     }
 
     #[test]
     fn one_folder_per_source_a_new_pick_of_the_same_source_replaces_it() {
-        let packed = pack("own-multi-pack");
-        let (collection, _) = folder("own-multi-coll");
-        let base = fs::canonicalize(tmp("own-multi-flat")).unwrap();
+        let (_pack, packed) = pack("own-multi-pack");
+        let (_dir, collection, _) = folder("own-multi-coll");
+        let base = canonical_tmp("own-multi-flat");
         let flat = base.join("My own set");
         fs::create_dir_all(&flat).unwrap();
         fs::write(flat.join("folder-16.svg"), b"<svg/>").unwrap();
@@ -1601,7 +1601,7 @@ mod tests {
 
     #[test]
     fn the_wallpapers_subfolder_lists_pictures_only_one_level_inside_the_pick() {
-        let base = fs::canonicalize(tmp("own-wall-sub")).unwrap();
+        let base = canonical_tmp("own-wall-sub");
         let root = base.join("My own set");
         let walls = root.join("wallpapers");
         fs::create_dir_all(walls.join("Older ones")).unwrap();
@@ -1667,7 +1667,7 @@ mod tests {
 
     #[test]
     fn icons_up_to_one_megabyte_svg_too() {
-        let base = fs::canonicalize(tmp("own-icon-cap")).unwrap();
+        let base = canonical_tmp("own-icon-cap");
         let root = base.join("cap set");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("folder.svg"), vec![b' '; ICON_MAX_BYTES as usize]).unwrap();
