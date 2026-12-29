@@ -63,7 +63,8 @@ export const apps: readonly AppDefinition[] = [
     name: 'Project',
     icon: 'folder',
     component: ProjectFolder,
-    defaultSize: { width: 560, height: 380 },
+    defaultSize: { width: 760, height: 480 },
+    minSize: { width: 520, height: 320 },
     launcher: false,
   },
 ];

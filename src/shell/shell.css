@@ -404,14 +404,10 @@ button.xp-plain:focus-visible {
   color: #fff;
 }
 
-/* Project folder window: placeholder until the Explorer view (#29). */
+/* Project folder window before its project is known (the Explorer view is in index.css). */
 .project-folder {
   margin: 0;
   padding: 8px;
-}
-
-.project-folder__path {
-  color: #555;
 }
 
 /* ---------- Taskbar ---------- */

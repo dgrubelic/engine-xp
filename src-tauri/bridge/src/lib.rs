@@ -10,6 +10,7 @@
 pub mod acp;
 pub mod calls;
 pub mod connections;
+pub mod files;
 pub mod hermes;
 pub mod profiles;
 pub mod projects;

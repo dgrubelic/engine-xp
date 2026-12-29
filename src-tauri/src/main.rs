@@ -7,13 +7,14 @@
 use hermes_bridge::acp::{self, AcpAgent};
 use hermes_bridge::calls;
 use hermes_bridge::connections::{ConnectionInfo, Connections};
+use hermes_bridge::files::{self, Roots};
 use hermes_bridge::hermes::HermesError;
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
@@ -92,17 +93,71 @@ async fn kanban_list(
 /// Projects (desktop folders) and every listed chat with its place, for all profiles (#21).
 /// Read on open and on refresh only; never polled (one `sessions export` per profile).
 /// A failing `profile list` rejects; a failing profile shows up in `errors`.
+/// The snapshot's project folders are kept for the file commands below.
 #[tauri::command]
 async fn projects(
     connections: State<'_, Shared>,
+    roots: State<'_, Arc<Roots>>,
     connection_id: String,
 ) -> Result<projects::Snapshot, HermesError> {
-    with_hermes(&connections, connection_id, |_, _, h| {
+    let roots = Arc::clone(&roots);
+    with_hermes(&connections, connection_id, move |_, id, h| {
         let names: Vec<String> = calls::profile_list(&h)?
             .into_iter()
             .map(|p| p.name)
             .collect();
-        Ok(projects::load(&h, &names))
+        let snapshot = projects::load(&h, &names);
+        roots.set(id, &snapshot);
+        Ok(snapshot)
+    })
+    .await
+}
+
+// ---- Project files (#29): the user's files, not Hermes's ---------------------------------
+
+/// Runs a file job off the main thread.
+async fn blocking<T: Send + 'static>(
+    command: &str,
+    f: impl FnOnce() -> Result<T, HermesError> + Send + 'static,
+) -> Result<T, HermesError> {
+    let command = command.to_string();
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| HermesError::Spawn {
+            command,
+            message: e.to_string(),
+        })?
+}
+
+/// One folder of a project's real files (`path` must be inside the desktop folder `folder`).
+#[tauri::command]
+async fn project_files(
+    roots: State<'_, Arc<Roots>>,
+    connection_id: String,
+    folder: String,
+    path: String,
+) -> Result<Vec<files::Entry>, HermesError> {
+    let roots = Arc::clone(&roots);
+    blocking("list folder", move || {
+        let dir = roots.inside(&connection_id, &folder, &path, "list folder")?;
+        files::list(&dir, &path)
+    })
+    .await
+}
+
+/// THE way to open a project file or folder: macOS `open <path>` (the default app; a folder
+/// opens in Finder). `path` must be inside the desktop folder `folder`; one argv entry.
+#[tauri::command]
+async fn open_path(
+    roots: State<'_, Arc<Roots>>,
+    connection_id: String,
+    folder: String,
+    path: String,
+) -> Result<(), HermesError> {
+    let roots = Arc::clone(&roots);
+    blocking("open", move || {
+        let real = roots.inside(&connection_id, &folder, &path, "open")?;
+        files::open(Path::new(files::OPEN), &real)
     })
     .await
 }
@@ -395,6 +450,7 @@ fn main() {
             let connections = Connections::load(file)?;
             app.manage::<Shared>(Arc::new(connections));
             app.manage(Arc::new(Agents::default()));
+            app.manage(Arc::new(Roots::default()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -404,6 +460,8 @@ fn main() {
             profile_list,
             kanban_list,
             projects,
+            project_files,
+            open_path,
             session_rename,
             session_pin,
             profile_create,

@@ -32,6 +32,8 @@ beforeEach(() => {
   reply = () => snapshot;
   desktop.isTauri = true;
   mockIPC((cmd) => {
+    // Folder windows show the connection's Hermes version in their status bar.
+    if (cmd === 'connections') return [{ id: 'this-mac', version: 'Hermes Agent v1.1.0' }];
     if (cmd !== 'projects') throw new Error(`unexpected command ${cmd}`);
     return reply();
   });
@@ -97,16 +99,18 @@ describe('desktop project folders', () => {
     fireEvent.doubleClick(bakeryIcon);
     fireEvent.doubleClick(bakeryIcon);
     expect(windows('bakery-site')).toHaveLength(1);
-    within(windows('bakery-site')[0] as HTMLElement).getByText('bakery-site', {
-      selector: 'strong',
-    });
+    const bakeryWindow = windows('bakery-site')[0] as HTMLElement;
+    expect(within(bakeryWindow).getByRole('region', { name: 'Details' }).textContent).toContain(
+      '/w/bakery-site',
+    );
 
-    // Same name, other project: its own window.
+    // Same name, other project: its own window, the path under the name.
     fireEvent.keyDown(within(icons()).getByRole('button', { name: 'Site ~/Sites/other' }), {
       key: 'Enter',
     });
     const siteWindow = windows('Site')[0] as HTMLElement;
-    within(siteWindow).getByText('~/Sites/other');
+    within(siteWindow).getByText('Desktop ▸ Site (~/Sites/other)');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   test('Hermes failures go to the error dialog as Hermes wrote them', async () => {

@@ -976,6 +976,281 @@ body {
   border-top: 1px solid #aca899;
 }
 
+/* ---------- Explorer windows (project folder #29, later My Computer #30) ---------- */
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #ece9d8;
+}
+
+.explorer__toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #aca899;
+}
+
+.explorer__menu-box {
+  position: relative;
+}
+
+.explorer__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  min-width: 200px;
+  margin: 2px 0 0;
+  padding: 2px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #808080;
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 30%);
+}
+
+.explorer__menu .xp-plain {
+  display: block;
+  width: 100%;
+  padding: 4px 18px;
+  text-align: left;
+  white-space: nowrap;
+  --btn-bg: transparent;
+}
+
+.explorer__menu .xp-plain:hover,
+.explorer__menu .xp-plain:focus {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+.explorer__address {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 6px;
+  border-bottom: 1px solid #aca899;
+}
+
+.explorer__address-label {
+  color: #555;
+}
+
+.explorer__address-text {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #fff;
+  border: 1px solid #7f9db9;
+}
+
+.explorer__main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* XP task pane: blue-grey column of boxes on the left. */
+.explorer__tasks {
+  flex: none;
+  width: 180px;
+  padding: 8px;
+  overflow: auto;
+  background: linear-gradient(#7ba2e7, #6375d6);
+}
+
+.explorer__task-box {
+  margin-bottom: 10px;
+  background: #d6dff7;
+  border-radius: 3px 3px 0 0;
+}
+
+.explorer__task-title {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #215dc6;
+  background: linear-gradient(90deg, #fff, #c6d3f7);
+  border-radius: 3px 3px 0 0;
+}
+
+.explorer__task-body {
+  padding: 4px 8px 6px;
+}
+
+.explorer__task-body p {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.explorer .explorer__task {
+  display: block;
+  width: 100%;
+  padding: 2px 0;
+  color: #215dc6;
+  text-align: left;
+  --btn-bg: transparent;
+  --btn-focus: #000;
+}
+
+.explorer .explorer__task:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.explorer .explorer__task:disabled {
+  color: #6f6f6f;
+}
+
+.explorer__task-hint {
+  color: #555;
+}
+
+.explorer__detail-name {
+  font-weight: 700;
+}
+
+.explorer__detail-path,
+.explorer__detail-held {
+  color: #333;
+}
+
+.explorer__body {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: #fff;
+}
+
+.explorer__cols,
+.explorer__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 110px 110px;
+  gap: 8px;
+  align-items: center;
+}
+
+.explorer__cols {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 2px 6px;
+  background: #ece9d8;
+  border-bottom: 1px solid #aca899;
+}
+
+/* At the window's 520 px minSize the Name column would collapse to 0; scroll instead. */
+.explorer__details {
+  min-width: 518px;
+}
+
+.explorer__details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explorer__group-title {
+  margin: 8px 6px 2px;
+  padding-bottom: 2px;
+  font-size: 12px;
+  color: #215dc6;
+  border-bottom: 1px solid #c0c0c0;
+}
+
+.explorer__group-note {
+  font-weight: 400;
+  color: #555;
+}
+
+.explorer__row {
+  --btn-focus: #000;
+  --btn-focus-offset: -2px;
+  width: 100%;
+  text-align: left;
+}
+
+/* Higher specificity: shell.css's .xp-plain reset loads later and would zero the padding. */
+.explorer .explorer__row {
+  padding: 2px 6px 2px 18px;
+}
+
+.explorer__row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explorer__name img {
+  flex: none;
+}
+
+.explorer__name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Higher specificity: shell.css's .xp-plain `color: inherit` loads later and would win. */
+.explorer .explorer__row--selected {
+  --btn-bg: #316ac5;
+  color: #fff;
+}
+
+/* Not seen to resume over ACP (#17): greyed (5.0:1 on white), reason in the tooltip. */
+.explorer__row--dim:not(.explorer__row--selected) {
+  color: #6f6f6f;
+}
+
+.explorer__empty {
+  margin: 8px;
+  color: #555;
+}
+
+.explorer__status {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  border-top: 1px solid #aca899;
+}
+
+.explorer__status p {
+  margin: 0;
+  padding: 2px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #333;
+}
+
+.explorer__status-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.explorer__status-version {
+  flex: 0 1 auto;
+  max-width: 50%;
+  border-left: 1px solid #aca899;
+}
+
 /* ---------- Hermes error dialog (#18) ---------- */
 
 /* Modal: covers the whole desktop, taskbar and Start menu included. */

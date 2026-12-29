@@ -1,0 +1,115 @@
+/**
+ * What a project folder window (#29, wireframe 02) shows, built from the #21 snapshot as is:
+ * the folder's chats grouped by agent, its real folders, the agents that can start a chat
+ * there, and the status bar texts. No placement of our own: `Chat.folder` is Hermes's rule.
+ */
+import type { FileEntry } from '../hermes/files';
+import { chatsIn, type Chat, type ProjectFolder, type ProjectsSnapshot } from '../hermes/projects';
+
+/** One "Show in Groups" header: an agent with chats in this folder. */
+export interface AgentGroup {
+  profile: string;
+  /** Newest first. */
+  chats: Chat[];
+}
+
+/** The folder's chats grouped by agent, across every agent with chats there. Groups follow
+ * their newest chat (the snapshot is newest first), chats keep that order. */
+export function chatGroups(snapshot: ProjectsSnapshot, folderKey: string): AgentGroup[] {
+  const groups = new Map<string, Chat[]>();
+  for (const chat of chatsIn(snapshot, folderKey)) {
+    const list = groups.get(chat.profile) ?? [];
+    list.push(chat);
+    groups.set(chat.profile, list);
+  }
+  return [...groups].map(([profile, chats]) => ({ profile, chats }));
+}
+
+/** One of the project's real folders. */
+export interface FolderRoot {
+  path: string;
+  /** The desktop folder's primary path. */
+  primary: boolean;
+}
+
+/** A path as Hermes compares it (NFC, no empty segments or trailing slash). */
+export function pathKey(path: string): string {
+  return `/${path
+    .split('/')
+    .filter((s) => s !== '')
+    .map((s) => s.normalize('NFC'))
+    .join('/')}`;
+}
+
+/** Every folder of the merged projects, the primary first, each path once. */
+export function folderRoots(folder: ProjectFolder): FolderRoot[] {
+  const seen = new Set<string>();
+  const roots: FolderRoot[] = [];
+  const add = (path: string, primary: boolean) => {
+    const key = pathKey(path);
+    if (seen.has(key)) return;
+    seen.add(key);
+    roots.push({ path, primary });
+  };
+  if (folder.path) add(folder.path, true);
+  for (const p of folder.projects) for (const f of p.folders) add(f, false);
+  return roots;
+}
+
+/** An agent that can start a chat here: one holding this project, in its primary folder. */
+export interface NewChatAgent {
+  profile: string;
+  cwd: string;
+}
+
+/** The profiles holding the project (with a primary folder), each once, in profile order. */
+export function newChatAgents(folder: ProjectFolder): NewChatAgent[] {
+  const agents: NewChatAgent[] = [];
+  for (const p of folder.projects) {
+    if (p.primary !== null && !agents.some((a) => a.profile === p.profile)) {
+      agents.push({ profile: p.profile, cwd: p.primary });
+    }
+  }
+  return agents;
+}
+
+/** The profiles that hold the project, each once. */
+export function heldBy(folder: ProjectFolder): string[] {
+  return [...new Set(folder.projects.map((p) => p.profile))];
+}
+
+/** `Also called: "Bakery" (writer)`, or null when every profile uses the folder's name. */
+export function alsoCalledText(folder: ProjectFolder): string | null {
+  if (folder.alsoCalled.length === 0) return null;
+  const names = folder.alsoCalled.map((o) => `“${o.name}” (${o.profiles.join(', ')})`);
+  return `Also called: ${names.join(', ')}`;
+}
+
+/** `1 chat`, `2 chats`. */
+export function countText(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The type column of a file row: `folder`, `PDF file`, `file`. */
+export function fileKind(entry: Pick<FileEntry, 'name' | 'isDir'>): string {
+  if (entry.isDir) return 'folder';
+  const dot = entry.name.lastIndexOf('.');
+  if (dot <= 0 || dot === entry.name.length - 1) return 'file';
+  return `${entry.name.slice(dot + 1).toUpperCase()} file`;
+}
+
+/** The folder names from `root` down to `path` (`path` inside `root`), for the address bar. */
+export function partsBelow(root: string, path: string): string[] {
+  const r = pathKey(root);
+  const p = pathKey(path);
+  if (p === r || !p.startsWith(`${r}/`)) return [];
+  return p.slice(r.length + 1).split('/');
+}
+
+/** The folder above `path`, or null when `path` is the root itself (back to the top level). */
+export function parentWithin(root: string, path: string): string | null {
+  if (pathKey(path) === pathKey(root)) return null;
+  const trimmed = path.replace(/\/+$/, '');
+  const at = trimmed.lastIndexOf('/');
+  return at <= 0 ? null : trimmed.slice(0, at);
+}

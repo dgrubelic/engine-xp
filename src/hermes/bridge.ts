@@ -38,6 +38,8 @@ export type HermesFailure =
   | { kind: 'parse'; command: string; message: string; output: string }
   /** A live chat call failed: Hermes's own JSON-RPC error (`output`), or `hermes acp` went away. */
   | { kind: 'acp'; command: string; message: string; output: string }
+  /** A project file could not be listed or opened (#29): the system's text, not Hermes's. */
+  | { kind: 'file'; command: string; message: string }
   | { kind: 'no_desktop'; message: string };
 
 /** Every bridge call rejects with this; `failure` holds the details for the error dialog. */

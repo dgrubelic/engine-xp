@@ -80,6 +80,9 @@ pub enum HermesError {
         message: String,
         output: String,
     },
+    /// A project file could not be listed or opened (#29): not inside the project, or the
+    /// system's own error text. Not a Hermes call.
+    File { command: String, message: String },
 }
 
 impl std::fmt::Display for HermesError {
@@ -104,7 +107,8 @@ impl std::fmt::Display for HermesError {
             }
             | Self::Acp {
                 command, message, ..
-            } => write!(f, "{command}: {message}"),
+            }
+            | Self::File { command, message } => write!(f, "{command}: {message}"),
         }
     }
 }
