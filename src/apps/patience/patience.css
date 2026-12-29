@@ -147,11 +147,18 @@ button.xp-plain.patience__pile:disabled {
 }
 
 .patience__score,
-.patience__time {
+.patience__time,
+.patience__agents {
   flex: none;
   min-width: 72px;
   margin: 0;
   padding: 0 6px;
+}
+
+/* Maximised, the status bar runs under Wingy (right 20px, 48 + 4 px wide, its foot 12px above
+   the taskbar, so it covers the bar's top 10px): keep the panes clear of it (#158). */
+.wm-window--maximized .patience__statusbar {
+  padding-right: 76px;
 }
 
 .patience__rest {

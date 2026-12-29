@@ -10,6 +10,7 @@ import { useWindowManager } from '../../wm/context';
 import { MenuBar, SizeGrip } from '../explorer/Explorer';
 import type { AppProps } from '../types';
 import './patience.css';
+import { useAgentsWorking } from './agentsWorking';
 import { cardBackUrl, SUIT_SPRITE, type CardBack } from './cardArt';
 import { cardName } from './cardFace';
 import { CardFace, SuitSprite } from './CardView';
@@ -51,6 +52,7 @@ export function Patience({ windowId }: AppProps) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const inFront = isInFront(windowId, wm);
   const counting = inFront && dialog === null && clockRuns(state);
+  const working = useAgentsWorking();
 
   // The settings stick (draw count and card back only).
   useEffect(() => {
@@ -152,6 +154,7 @@ export function Patience({ windowId }: AppProps) {
         <p className="patience__rest" aria-hidden="true" />
         <p className="patience__score">Score: {state.game.score}</p>
         <p className="patience__time">Time: {clockText(state.seconds)}</p>
+        {working !== null && <p className="patience__agents">{working}</p>}
         <SizeGrip />
       </div>
       {dialog === 'backs' && (

@@ -39,6 +39,9 @@ export interface BoardRead {
   current: string | null;
   /** Every board was read (or failed) at least once: a link to a task can be followed. */
   complete: boolean;
+  /** The last `boards list` or a board's last read failed (its tasks are the ones from
+   * before): counts that must not guess (Patience's "N agents working", #158) hide. */
+  failed: boolean;
 }
 
 /** One slot of the read queue: `boards list`, or one board's `list`. */
@@ -77,6 +80,8 @@ export class SharedBoard {
   private tried = new Set<string>();
   private due = new Map<string, number>();
   private shown = new Set<string>();
+  /** Reads (`BOARDS_JOB` or a slug) whose last try failed. */
+  private failing = new Set<string>();
   private read: BoardRead | null = null;
   /** `read` without archived tasks (what most readers get), kept per read. */
   private open: BoardTask[] | null = null;
@@ -117,6 +122,7 @@ export class SharedBoard {
       this.tried.clear();
       this.due.clear();
       this.shown.clear();
+      this.failing.clear();
       this.publish(true);
     };
   }
@@ -207,9 +213,11 @@ export class SharedBoard {
         }
       }
       this.shown.delete(key);
+      this.failing.delete(key);
     } catch (error) {
       if (run !== this.run) return;
       if (job.kind === 'board') this.tried.add(job.slug);
+      this.failing.add(key);
       if (!this.shown.has(key)) {
         this.shown.add(key);
         this.readers[0]?.current(error);
@@ -234,6 +242,9 @@ export class SharedBoard {
     const slugs = new Set(boards.map((b) => b.slug));
     for (const slug of [...this.kept.keys()]) if (!slugs.has(slug)) this.kept.delete(slug);
     for (const slug of [...this.tried]) if (!slugs.has(slug)) this.tried.delete(slug);
+    for (const key of [...this.failing]) {
+      if (key !== BOARDS_JOB && !slugs.has(key)) this.failing.delete(key);
+    }
     for (const slug of [...this.due.keys()]) {
       if (slug !== BOARDS_JOB && !slugs.has(slug)) this.due.delete(slug);
     }
@@ -274,6 +285,7 @@ export class SharedBoard {
         boards,
         current: this.current,
         complete: boards.every((b) => this.tried.has(b.slug)),
+        failed: this.failing.size > 0,
       };
       this.open = tasks.some((t) => t.status === 'archived')
         ? tasks.filter((t) => t.status !== 'archived')

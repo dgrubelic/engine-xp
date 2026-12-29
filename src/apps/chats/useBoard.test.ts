@@ -236,6 +236,22 @@ describe('one serial read queue for every board (#128)', () => {
     expect(errors).toHaveLength(2);
   });
 
+  it('says when a last read failed, until that read works again (#158)', async () => {
+    const f = fake(boards(2), { default: [task('t_1', 'running')], b1: [] });
+    start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(board.getRead()?.failed).toBe(false);
+    f.tasks.b1 = { fail: 'Hermes is not answering' };
+    await vi.advanceTimersByTimeAsync(OTHER_BOARD_MS);
+    expect(board.getRead()?.failed).toBe(true);
+    // The other board's answers do not clear it; only b1 working again does.
+    await vi.advanceTimersByTimeAsync(BOARD_POLL_MS);
+    expect(board.getRead()?.failed).toBe(true);
+    f.tasks.b1 = [];
+    await vi.advanceTimersByTimeAsync(OTHER_BOARD_MS);
+    expect(board.getRead()?.failed).toBe(false);
+  });
+
   it('a new board shows up at once; a gone (archived) board and its tasks go', async () => {
     const f = fake(boards(2), { default: [task('t_1')], b1: [task('t_2')] });
     start();
