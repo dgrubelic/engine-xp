@@ -22,7 +22,7 @@ No Apple account, no signing certificate, nothing to pay.
 **Build it**
 
 ```sh
-git clone https://github.com/hamonlabs/engine-xp.git
+git clone https://github.com/dgrubelic/engine-xp.git
 cd engine-xp
 npm run build:mac        # same as: bash scripts/build-mac.sh
 ```
@@ -49,10 +49,10 @@ Quit Engine XP, then:
 
 ```sh
 rm -rf "/Applications/Engine XP.app"
-rm -rf ~/Library/Application\ Support/com.hamonlabs.enginexp   # the app's settings (connections.json)
-rm -rf ~/Library/Caches/com.hamonlabs.enginexp ~/Library/WebKit/com.hamonlabs.enginexp
-rm -f ~/Library/Preferences/com.hamonlabs.enginexp.plist
-rm -rf ~/Library/Saved\ Application\ State/com.hamonlabs.enginexp.savedState
+rm -rf ~/Library/Application\ Support/io.github.dgrubelic.enginexp   # the app's settings (connections.json)
+rm -rf ~/Library/Caches/io.github.dgrubelic.enginexp ~/Library/WebKit/io.github.dgrubelic.enginexp
+rm -f ~/Library/Preferences/io.github.dgrubelic.enginexp.plist
+rm -rf ~/Library/Saved\ Application\ State/io.github.dgrubelic.enginexp.savedState
 ```
 
 Some of these folders may not exist; that is fine. Finally delete the `engine-xp` folder you cloned (the build output inside it is a few GB).
