@@ -5,6 +5,7 @@
 
 .skills {
   --skills-grey: #5f5f5f;
+  position: relative; /* the install check and the blocked box are owned by the window */
   display: flex;
   height: 100%;
   box-sizing: border-box;
@@ -81,6 +82,8 @@
   border: 0;
   background: #fff;
   box-shadow: none;
+  /* XP.css makes [role=tabpanel] a positioned box; the install check must cover the window. */
+  position: static;
 }
 
 .skills__top {
@@ -371,4 +374,270 @@
 /* No skills found: a long text without spaces wraps inside the list (no sideways scroll). */
 .skills__note--nothing {
   overflow-wrap: anywhere;
+}
+
+/* Add New Skills: the open row's Add sits alone at the bottom right (no sentence beside it). */
+.skills__act--end {
+  justify-content: flex-end;
+}
+
+/* ---- Install check and blocked box (#199) -------------------------------------------------
+   Window-owned modals over the Skills window (designer frames c and d). The check is held
+   against XP SP2's "File Download - Security Warning": bold question, Name / From / Trust,
+   group boxes, buttons bottom right, the warning band at the bottom. */
+.skills__modal {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  /* Flex, not grid: a grid's auto row left the dialog's max-height percentage unresolved, so a
+     tall dialog ran past the window. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 8%);
+}
+
+.skill-install,
+.skill-blocked {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 16px);
+  box-sizing: border-box;
+}
+
+.skill-install {
+  width: min(500px, calc(100% - 16px));
+}
+
+.skill-blocked {
+  width: min(480px, calc(100% - 16px));
+}
+
+/* The buttons and the disclaimer band never scroll away: in a window too short for the whole
+   dialog only the part above the buttons scrolls. */
+.skill-install__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.skill-install__main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.skill-install__main > *,
+.skill-install__buttons,
+.skill-install__band {
+  flex: none;
+}
+
+.skill-install__question {
+  margin: 0;
+  font-weight: 700;
+}
+
+.skill-install__file {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding-left: 4px;
+}
+
+.skill-install__file dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.skill-install__file dt {
+  margin: 0;
+}
+
+.skill-install__file dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.skills .skill-install__group {
+  margin: 0;
+  padding: 4px 8px 6px;
+  min-width: 0;
+}
+
+.skill-install__wait,
+.skill-install__verdict {
+  margin: 0 0 4px;
+}
+
+.skill-install__wait {
+  cursor: progress;
+}
+
+/* The verdict word Hermes printed, boxed: caution yellow, dangerous red, safe green. */
+.skill-install__badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid #c8a400;
+  background: #fff4c2;
+  font-weight: 700;
+}
+
+.skill-install__badge--DANGEROUS {
+  border-color: #c00000;
+  background: #fff;
+  color: #a00000;
+}
+
+.skill-install__badge--SAFE {
+  border-color: #3a8a3a;
+  background: #e8f6e8;
+}
+
+/* Hermes's report as printed: monospace, one line per finding, sideways scroll for long
+   matches, 4 lines tall so the dialog fits the default Skills window (more scroll). Two
+   classes beat XP.css's black `.window-body pre`. */
+.skill-install__body .skill-install__report,
+.skill-blocked__body .skill-install__report {
+  margin: 0;
+  padding: 4px 6px;
+  max-height: calc(4 * 14px + 8px);
+  overflow: auto;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  color: #000;
+  font:
+    11px/14px Menlo,
+    Monaco,
+    'Courier New',
+    monospace;
+  white-space: pre;
+}
+
+/* "Install for:": a Windows Components style checkbox list, 4 rows of 18 px (fits the
+   default Skills window; more agents scroll). */
+.skill-install__agents {
+  height: calc(4 * 18px);
+  overflow-y: auto;
+  border: 1px solid #7f9db9;
+  background: #fff;
+}
+
+.skill-install__agent {
+  position: relative;
+  padding: 0 4px;
+  line-height: 18px;
+}
+
+/* XP.css hides the box with `position: fixed`, which never scrolls a list on focus: keep it
+   inside its row. */
+.skill-install__agent input[type='checkbox'] {
+  position: absolute;
+  top: 0;
+  left: 4px;
+}
+
+.skills .skill-install__agent label {
+  display: block;
+  font: inherit;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.skills .skill-install__agent label::before {
+  top: 2px;
+}
+
+.skills .skill-install__agent input[type='checkbox']:checked + label::after {
+  top: 3px;
+}
+
+/* Greyed rows (installed, same name, not checked): grey no lighter than the window's grey. */
+.skill-install__agent--off label,
+.skill-install__note {
+  color: var(--skills-grey);
+}
+
+/* Hermes's Error: + Hint: lines and our no-force line, each on its own line. */
+.skill-install__note--failed {
+  color: #a00000;
+  white-space: pre-line;
+}
+
+.skill-install__buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.skill-install__progress {
+  flex: 1;
+  margin: 0;
+}
+
+.skills .skill-install__button--off {
+  color: var(--skills-grey);
+  pointer-events: none;
+}
+
+.skills:has(.skill-install__button--off[aria-disabled='true'] ~ button[aria-disabled='true']) {
+  cursor: progress;
+}
+
+/* Hermes's disclaimer in the bottom band, beside the warning sign (XP's shield band). */
+.skill-install__band {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  align-items: start;
+  margin: 0 8px 8px;
+  padding: 8px 4px 0;
+  border-top: 1px solid #aca899;
+  box-shadow: inset 0 1px #fff;
+}
+
+.skill-install__band p {
+  margin: 0 0 3px;
+  line-height: 1.3;
+}
+
+/* Blocked (frame d, left): red X, our bold line, the verdict, findings, Hermes's sentence. */
+.skill-blocked__body {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 10px 12px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.skill-blocked__text {
+  min-width: 0;
+}
+
+.skill-blocked__text p {
+  margin: 0 0 6px;
+  line-height: 1.35;
+}
+
+.skill-blocked__text .skill-install__report {
+  margin-bottom: 8px;
+}
+
+.skill-blocked__lead {
+  font-weight: 700;
+}
+
+.skill-blocked__buttons {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
 }

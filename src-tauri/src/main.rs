@@ -12,7 +12,7 @@ use hermes_bridge::hermes::HermesError;
 use hermes_bridge::own_folder::{self, OwnFolder};
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
-use hermes_bridge::skills::{HubSkill, Skill};
+use hermes_bridge::skills::{HubSkill, InstallCheck, InstallResult, Skill};
 use hermes_bridge::watch::{BoardWatch, WatchEvent};
 use serde::Serialize;
 use serde_json::Value;
@@ -109,6 +109,38 @@ async fn skills_search(
 ) -> Result<Vec<HubSkill>, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
         calls::skills_search(&h, &profile, &text)
+    })
+    .await
+}
+
+/// The install check (#199), only from the user's Add click: ONE consent run of `hermes -p
+/// <profile> skills install -- <identifier>` without `--yes` and with no stdin (scans, installs
+/// nothing). Returns Hermes's report and disclaimer, its block, or "already installed".
+#[tauri::command]
+async fn skills_install_check(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    identifier: String,
+) -> Result<InstallCheck, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_install_check(&h, &profile, &identifier)
+    })
+    .await
+}
+
+/// Install for ONE agent (#199), only after the user's Install click: `hermes -p <profile>
+/// skills install --yes -- <identifier>` (never `--force`). The window calls it once per ticked
+/// agent, one after another.
+#[tauri::command]
+async fn skills_install(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    identifier: String,
+) -> Result<InstallResult, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_install(&h, &profile, &identifier)
     })
     .await
 }
@@ -1007,6 +1039,8 @@ fn main() {
             profile_list,
             skills_list,
             skills_search,
+            skills_install_check,
+            skills_install,
             skills_set_enabled,
             kanban_boards,
             kanban_list,

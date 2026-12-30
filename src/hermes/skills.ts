@@ -54,6 +54,56 @@ export function skillsSearch(
   return call<HubSkill[]>('skills_search', { connectionId, profile, text });
 }
 
+/** What the install check found (#199), Rust `skills::InstallCheck`. */
+export type InstallCheck =
+  | {
+      outcome: 'ready';
+      /** From Hermes's `Install '<name>'?` line. */
+      name: string;
+      verdict: 'SAFE' | 'CAUTION' | 'DANGEROUS';
+      trust: string;
+      /** Hermes's report as printed: the `Scan:` line, one line per finding, `Decision:`, then
+       * what it printed before the disclaimer (SkillEvaluator advisory, "Upstream Metadata"). */
+      report: string[];
+      /** The panel title Hermes used: `Disclaimer`, `Official Skill`, `Third-Party Skill`. */
+      disclaimerTitle: string;
+      /** Hermes's disclaimer paragraphs word for word (without its per-agent folder line). */
+      disclaimer: string[];
+    }
+  | { outcome: 'blocked'; report: string[]; message: string }
+  | { outcome: 'already'; message: string };
+
+/** What one install did for one agent (#199), Rust `skills::InstallResult`. Hermes 1.1.0 exits
+ * 0 for "already installed": `already` is read from its words, never a success. */
+export type InstallResult =
+  { outcome: 'installed'; message: string } | { outcome: 'already'; message: string };
+
+/**
+ * The install check (#199), only on the user's Add click: ONE consent run of
+ * `hermes -p <profile> skills install -- <identifier>` WITHOUT `--yes` and with stdin closed.
+ * Hermes fetches and scans, prints its report and disclaimer, and installs nothing.
+ */
+export function skillsInstallCheck(
+  connectionId: string,
+  profile: string,
+  identifier: string,
+): Promise<InstallCheck> {
+  return call<InstallCheck>('skills_install_check', { connectionId, profile, identifier });
+}
+
+/**
+ * Install for ONE agent (#199), only after the user's Install click:
+ * `hermes -p <profile> skills install --yes -- <identifier>`. The app never forces an install:
+ * there is no way to ask the bridge for `--force`.
+ */
+export function skillsInstall(
+  connectionId: string,
+  profile: string,
+  identifier: string,
+): Promise<InstallResult> {
+  return call<InstallResult>('skills_install', { connectionId, profile, identifier });
+}
+
 /**
  * Turn Off / Turn On (#197), only on the user's click: the bridge reads the agent's global
  * `skills.disabled`, changes this one name, writes the list back as one JSON value and reads it

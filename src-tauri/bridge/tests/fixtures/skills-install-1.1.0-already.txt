@@ -1,0 +1,5 @@
+
+Fetching: openai/skills/skill-creator
+Warning: 'skill-creator' is already installed at skill-creator
+Use --force to reinstall.
+

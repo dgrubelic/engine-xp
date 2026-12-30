@@ -420,10 +420,571 @@ pub fn parse_search(text: &str, command: &str) -> Result<Vec<HubSkill>, HermesEr
         .collect()
 }
 
+// ---- Install (#199) -----------------------------------------------------------------------
+// The app never passes `--force`: there is no argument for it anywhere in this crate (a test
+// in calls.rs asserts it on every argv the install calls make).
+
+/// The longest identifier the window sends (search results are far shorter).
+pub const IDENTIFIER_MAX: usize = 300;
+
+/// A hub identifier as `skills search --json` gives it (e.g. `anthropics/skills/skills/docx`):
+/// 1 to [`IDENTIFIER_MAX`] characters, no whitespace or control characters, not starting with
+/// `-`, and not a URL (Hermes installs a URL's SKILL.md through a naming prompt of its own; the
+/// window only installs search results). It goes to Hermes as ONE argv element after `--`.
+pub fn valid_identifier(identifier: &str) -> bool {
+    let lower = identifier.to_ascii_lowercase();
+    !identifier.is_empty()
+        && identifier.chars().count() <= IDENTIFIER_MAX
+        && !identifier.starts_with('-')
+        && !identifier
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+        && !lower.starts_with("http://")
+        && !lower.starts_with("https://")
+}
+
+/// What the consent run (`skills install <id>` without `--yes`, stdin closed) found. Hermes
+/// 1.1.0 fetches, scans, prints its report and disclaimer, asks `Confirm [y/N]:`, reads EOF and
+/// prints "Installation cancelled." (exit 0, nothing installed: checked live).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum InstallCheck {
+    /// Hermes would install it: its scan report and disclaimer, for the user's consent.
+    #[serde(rename_all = "camelCase")]
+    Ready {
+        /// From Hermes's `Install '<name>'?` line.
+        name: String,
+        /// `SAFE`, `CAUTION` or `DANGEROUS`, from the report's `Verdict:`.
+        verdict: String,
+        /// From the report's `(<source>/<trust>)`.
+        trust: String,
+        /// Hermes's report as it printed it: the `Scan:` line, one line per finding, the
+        /// `Decision:` line, then what it printed before the disclaimer (the SkillEvaluator
+        /// advisory, the "Upstream Metadata" panel as its title + lines), blank lines dropped.
+        report: Vec<String>,
+        /// The panel title Hermes used (`Disclaimer`, `Official Skill`, `Third-Party Skill`).
+        disclaimer_title: String,
+        /// The panel's paragraphs word for word (Hermes's line breaks inside a paragraph become
+        /// spaces), without its last "Files will be at: <this agent's folder>" line: the
+        /// window installs for several agents.
+        disclaimer: Vec<String>,
+    },
+    /// Hermes refused it (exit != 0 after a scan): its report and its own sentence.
+    #[serde(rename_all = "camelCase")]
+    Blocked {
+        report: Vec<String>,
+        /// From Hermes's `Not installed:` line to the end, as printed.
+        message: String,
+    },
+    /// Hermes said this agent already has it (exit 0 before any scan): its words.
+    #[serde(rename_all = "camelCase")]
+    Already { message: String },
+}
+
+/// What one `skills install <id> --yes` did for one agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum InstallResult {
+    /// Hermes printed `Installed: <path>`.
+    Installed { message: String },
+    /// Hermes refused because the agent has it already (exit 0 in Hermes 1.1.0, so this is
+    /// read from the text and is never a success).
+    Already { message: String },
+}
+
+fn lines_of(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim_end).collect()
+}
+
+/// Hermes's "already installed" words, or None: `Warning: '<n>' is already installed at <p>`
+/// (+ its `Use --force to reinstall.` line, kept as printed) or, for a name Hermes ships,
+/// `'<n>' is a built-in skill and is already available...`.
+fn already_text(lines: &[&str]) -> Option<String> {
+    let at = lines.iter().position(|l| {
+        (l.starts_with("Warning: '") && l.contains("' is already installed at "))
+            || (l.starts_with('\'') && l.contains("' is a built-in skill and is already available"))
+    })?;
+    let mut out = vec![lines[at]];
+    if let Some(next) = lines.get(at + 1).filter(|l| !l.trim().is_empty()) {
+        out.push(next);
+    }
+    Some(out.join("\n"))
+}
+
+/// Hermes's scan report: the `Scan: ... Verdict: X` line through the `Decision:` line, blank
+/// lines dropped. None when there is no `Scan:` line. More than one report, or a report
+/// without its `Decision:` line, is an error.
+fn scan_report(lines: &[&str]) -> Result<Option<(usize, Vec<String>)>, String> {
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("Scan: ") && l.contains("  Verdict: "))
+        .map(|(i, _)| i)
+        .collect();
+    let Some(&start) = starts.first() else {
+        return Ok(None);
+    };
+    if starts.len() > 1 {
+        return Err("Hermes printed more than one scan report".into());
+    }
+    let end = (start..lines.len())
+        .find(|&i| lines[i].starts_with("Decision: "))
+        .ok_or("the scan report has no Decision line")?;
+    let report = lines[start..=end]
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.to_string())
+        .collect();
+    Ok(Some((end, report)))
+}
+
+/// The disclaimer panel titles of Hermes 1.1.0 (`_INSTALL_PANELS`: external, official,
+/// upstream catalog entry).
+const DISCLAIMER_TITLES: [&str; 3] = ["Disclaimer", "Official Skill", "Third-Party Skill"];
+
+/// One rich panel: the index of its top border, its title, and its body lines as printed
+/// (borders and padding dropped, inner indentation kept).
+struct RichPanel {
+    top: usize,
+    title: String,
+    body: Vec<String>,
+}
+
+/// The panel whose bottom border is `lines[bottom]`: up to its top border, no other panel in
+/// between. Anything else is an error.
+fn panel_ending_at(lines: &[&str], bottom: usize) -> Result<RichPanel, String> {
+    if !lines.get(bottom).is_some_and(|l| l.starts_with('╰')) {
+        return Err("no panel ends here".into());
+    }
+    let top = (0..bottom)
+        .rev()
+        .find(|&i| !lines[i].starts_with('│'))
+        .filter(|&i| lines[i].starts_with('╭'))
+        .ok_or("a panel has no top border")?;
+    let title = lines[top]
+        .trim_matches(|c| c == '╭' || c == '╮' || c == '─' || c == ' ')
+        .to_string();
+    if title.is_empty() || title.contains('─') {
+        return Err("a panel has no title".into());
+    }
+    let body = lines[top + 1..bottom]
+        .iter()
+        .map(|raw| {
+            let inner = raw.strip_prefix('│').unwrap_or(raw).trim_end();
+            let inner = inner.strip_suffix('│').unwrap_or(inner).trim_end();
+            inner.strip_prefix(' ').unwrap_or(inner).to_string()
+        })
+        .collect();
+    Ok(RichPanel { top, title, body })
+}
+
+/// What Hermes printed between its `Decision:` line and the disclaimer, as printed: the
+/// SkillEvaluator advisory (a line or a titled panel), the "Upstream Metadata" panel, any
+/// other line. A panel becomes its title line and its body lines. The two provenance lines
+/// (`Scan provenance:`, `Source:`) are left out, as before.
+fn lines_before_disclaimer(lines: &[&str], from: usize, to: usize) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < to {
+        let line = lines[i];
+        if line.starts_with('╭') {
+            let bottom = (i..to)
+                .find(|&j| lines[j].starts_with('╰'))
+                .ok_or("a panel before the disclaimer does not end")?;
+            let panel = panel_ending_at(lines, bottom)?;
+            if panel.top != i {
+                return Err("a panel before the disclaimer is broken".into());
+            }
+            out.push(panel.title);
+            out.extend(panel.body.into_iter().filter(|l| !l.trim().is_empty()));
+            i = bottom + 1;
+            continue;
+        }
+        if line.starts_with('│') || line.starts_with('╰') {
+            return Err("a panel line outside a panel".into());
+        }
+        let provenance = line.starts_with("Scan provenance: ") || line.starts_with("Source: ");
+        if !line.trim().is_empty() && !provenance {
+            out.push(line.to_string());
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// The disclaimer: the panel right above Hermes's `Install '<name>'?` line (`install_at`), never
+/// another one (Hermes prints the advisory and "Upstream Metadata" panels before it). Title from
+/// its top border, paragraphs from its body.
+fn disclaimer_panel(lines: &[&str], install_at: usize) -> Result<RichPanel, String> {
+    let bottom = install_at
+        .checked_sub(1)
+        .filter(|&b| lines[b].starts_with('╰'))
+        .ok_or("no panel right above the Install line")?;
+    let panel = panel_ending_at(lines, bottom)?;
+    if !DISCLAIMER_TITLES.contains(&panel.title.as_str()) {
+        return Err(format!(
+            "the panel above the Install line is {:?}, not a disclaimer",
+            panel.title
+        ));
+    }
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for raw in &panel.body {
+        let body = raw.trim();
+        if body.is_empty() {
+            if !current.is_empty() {
+                paragraphs.push(current.join(" "));
+                current.clear();
+            }
+        } else {
+            current.push(body);
+        }
+    }
+    if !current.is_empty() {
+        paragraphs.push(current.join(" "));
+    }
+    if paragraphs
+        .last()
+        .is_some_and(|p| p.starts_with("Files will be at: "))
+    {
+        paragraphs.pop();
+    }
+    if paragraphs.is_empty() {
+        return Err("the disclaimer panel is empty".into());
+    }
+    Ok(RichPanel {
+        body: paragraphs,
+        ..panel
+    })
+}
+
+/// The consent run's output (exit 0) -> [`InstallCheck::Ready`] or [`InstallCheck::Already`].
+/// Hermes 1.1.0's shape, checked live: `Scan: <n> (<source>/<trust>)  Verdict: <V>`, findings,
+/// `Decision: ...`, a titled panel, `Install '<n>'?`, `Confirm [y/N]: Installation cancelled.`.
+/// Anything else (no report, no panel, no "Installation cancelled.", an `Installed:` line, an
+/// unknown verdict) is a [`HermesError::Parse`] with Hermes's output, never a guess.
+pub fn parse_install_check(stdout: &str, command: &str) -> Result<InstallCheck, HermesError> {
+    let fail = |message: String| HermesError::Parse {
+        command: command.to_string(),
+        message,
+        output: stdout.to_string(),
+    };
+    let lines = lines_of(stdout);
+    if let Some(message) = already_text(&lines) {
+        return Ok(InstallCheck::Already { message });
+    }
+    if lines.iter().any(|l| l.starts_with("Installed: ")) {
+        return Err(fail("Hermes reported an install during the check".into()));
+    }
+    let (end, report) = scan_report(&lines)
+        .map_err(fail)?
+        .ok_or_else(|| fail("Hermes printed no scan report".into()))?;
+    let head = &report[0];
+    let verdict = head
+        .rsplit_once("  Verdict: ")
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| matches!(v.as_str(), "SAFE" | "CAUTION" | "DANGEROUS"))
+        .ok_or_else(|| fail(format!("unknown verdict in {head:?}")))?;
+    let trust = head
+        .split_once(" (")
+        .and_then(|(_, rest)| rest.rsplit_once(")  Verdict: "))
+        .and_then(|(inside, _)| inside.rsplit_once('/'))
+        .map(|(_, t)| t.to_string())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| fail(format!("no source/trust in {head:?}")))?;
+    let (install_at, name) = lines
+        .iter()
+        .enumerate()
+        .find_map(|(i, l)| Some((i, l.strip_prefix("Install '")?.strip_suffix("'?")?)))
+        .filter(|(_, n)| !n.is_empty())
+        .ok_or_else(|| fail("no \"Install '<name>'?\" line".into()))?;
+    let name = name.to_string();
+    let panel = disclaimer_panel(&lines, install_at).map_err(fail)?;
+    if panel.top <= end {
+        return Err(fail(
+            "the disclaimer panel is not after the scan report".into(),
+        ));
+    }
+    let mut report = report;
+    report.extend(lines_before_disclaimer(&lines, end + 1, panel.top).map_err(fail)?);
+    let (disclaimer_title, disclaimer) = (panel.title, panel.body);
+    let cancelled = lines
+        .iter()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.ends_with("Installation cancelled."));
+    if !cancelled {
+        return Err(fail("Hermes did not say the check was cancelled".into()));
+    }
+    Ok(InstallCheck::Ready {
+        name,
+        verdict,
+        trust,
+        report,
+        disclaimer_title,
+        disclaimer,
+    })
+}
+
+/// A failed consent run (exit != 0) -> [`InstallCheck::Blocked`] when Hermes printed a scan
+/// report and its `Not installed:` sentence (the scan blocked it); None for every other
+/// failure, which the caller passes on as Hermes's error.
+pub fn blocked_check(stdout: &str) -> Option<InstallCheck> {
+    let lines = lines_of(stdout);
+    let (end, report) = scan_report(&lines).ok()??;
+    let at = (end..lines.len()).find(|&i| lines[i].starts_with("Not installed: "))?;
+    let message = lines[at..].join("\n").trim().to_string();
+    Some(InstallCheck::Blocked { report, message })
+}
+
+/// One `skills install <id> --yes` (exit 0) -> [`InstallResult`]: Hermes's `Installed:` line,
+/// or its "already installed" words. Anything else is a [`HermesError::Parse`].
+pub fn parse_install(stdout: &str, command: &str) -> Result<InstallResult, HermesError> {
+    let lines = lines_of(stdout);
+    if let Some(message) = already_text(&lines) {
+        return Ok(InstallResult::Already { message });
+    }
+    match lines.iter().find(|l| l.starts_with("Installed: ")) {
+        Some(l) => Ok(InstallResult::Installed {
+            message: l.to_string(),
+        }),
+        None => Err(HermesError::Parse {
+            command: command.to_string(),
+            message: "Hermes printed neither \"Installed:\" nor \"already installed\"".into(),
+            output: stdout.to_string(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hermes::test_support::tmp;
+
+    const CHECK_DOCX: &str = include_str!("../tests/fixtures/skills-install-check-1.1.0-docx.txt");
+    const CHECK_SAFE: &str = include_str!("../tests/fixtures/skills-install-check-1.1.0-safe.txt");
+    const INSTALLED: &str = include_str!("../tests/fixtures/skills-install-1.1.0-installed.txt");
+    const ALREADY: &str = include_str!("../tests/fixtures/skills-install-1.1.0-already.txt");
+    const DISCLAIMER: [&str; 2] = [
+        "You are installing a third-party skill at your own risk.",
+        "External skills can contain instructions that influence agent behavior, shell \
+         commands, and scripts. Even after automated scanning, you should review the installed \
+         files before use.",
+    ];
+
+    #[test]
+    fn a_caution_check_gives_hermes_report_and_disclaimer_word_for_word() {
+        let InstallCheck::Ready {
+            name,
+            verdict,
+            trust,
+            report,
+            disclaimer_title,
+            disclaimer,
+        } = parse_install_check(CHECK_DOCX, "c").unwrap()
+        else {
+            panic!("not ready");
+        };
+        assert_eq!(name, "docx");
+        assert_eq!(verdict, "CAUTION");
+        assert_eq!(trust, "trusted");
+        assert_eq!(report.len(), 10);
+        assert_eq!(
+            report[0],
+            "Scan: docx (anthropics/skills/skills/docx/trusted)  Verdict: CAUTION"
+        );
+        assert!(report[1].starts_with("  HIGH     exfiltration   scripts/office/soffice.py:33"));
+        assert_eq!(
+            report[9],
+            "Decision: ALLOWED — Allowed (trusted source, caution verdict)"
+        );
+        assert_eq!(disclaimer_title, "Disclaimer");
+        assert_eq!(disclaimer, DISCLAIMER);
+    }
+
+    /// A well-known skill: Hermes prints the SkillEvaluator advisory and the "Upstream Metadata"
+    /// panel before the disclaimer. Rendered with Hermes 1.1.0's own code and Rich
+    /// (`_scan_quarantined`, `_print_tier1_advisory` with a stubbed scanner run,
+    /// `_format_extra_metadata_lines`, `_confirm_install` with stdin closed), made-up skill.
+    const CHECK_UPSTREAM: &str =
+        include_str!("../tests/fixtures/skills-install-check-1.1.0-upstream-metadata.txt");
+
+    #[test]
+    fn the_disclaimer_is_the_panel_right_above_the_install_line() {
+        let InstallCheck::Ready {
+            name,
+            verdict,
+            trust,
+            report,
+            disclaimer_title,
+            disclaimer,
+        } = parse_install_check(CHECK_UPSTREAM, "c").unwrap()
+        else {
+            panic!("not ready");
+        };
+        assert_eq!(name, "release-notes");
+        assert_eq!(verdict, "SAFE");
+        assert_eq!(trust, "community");
+        assert_eq!(disclaimer_title, "Disclaimer");
+        assert_eq!(disclaimer, DISCLAIMER);
+        // The panels before it go into the report as Hermes printed them.
+        assert_eq!(
+            report,
+            [
+                "Scan: release-notes (well-known:https://skills.example.test/release-notes/community)  Verdict: SAFE",
+                "Decision: ALLOWED — Allowed (community source, safe verdict)",
+                "SkillEvaluator Tier 1 (advisory)",
+                "SkillEvaluator Tier 1 (advisory): 1 finding(s) — informational, verify before relying on this skill.",
+                "  [LOW] SKILL.md:9 — email address",
+                "Upstream Metadata",
+                "Index: https://skills.example.test/.well-known/skills/index.json",
+                "Endpoint: https://skills.example.test/.well-known/skills/release-notes",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_disclaimer_right_above_the_install_line_is_an_error() {
+        let lines: Vec<&str> = CHECK_UPSTREAM.lines().collect();
+        let top = lines
+            .iter()
+            .rposition(|l| l.starts_with('╭'))
+            .expect("disclaimer top");
+        let bottom = lines
+            .iter()
+            .rposition(|l| l.starts_with('╰'))
+            .expect("disclaimer bottom");
+        // Without the disclaimer, the panel above the prompt is "Upstream Metadata": never
+        // shown as the disclaimer.
+        let without = [&lines[..top], &lines[bottom + 1..]].concat().join("\n");
+        let bad = [
+            without,
+            CHECK_UPSTREAM.replace("Install 'release-notes'?", "\nInstall 'release-notes'?"),
+            CHECK_UPSTREAM.replace("Install 'release-notes'?", "Note\nInstall 'release-notes'?"),
+            CHECK_UPSTREAM.replacen('╰', "+", 1),
+        ];
+        for text in &bad {
+            assert!(
+                matches!(
+                    parse_install_check(text, "c"),
+                    Err(HermesError::Parse { .. })
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_safe_check_has_only_the_scan_and_decision_lines() {
+        let InstallCheck::Ready {
+            verdict, report, ..
+        } = parse_install_check(CHECK_SAFE, "c").unwrap()
+        else {
+            panic!("not ready");
+        };
+        assert_eq!(verdict, "SAFE");
+        assert_eq!(report.len(), 2);
+    }
+
+    #[test]
+    fn the_check_reads_hermes_already_installed_words() {
+        assert_eq!(
+            parse_install_check(ALREADY, "c").unwrap(),
+            InstallCheck::Already {
+                message: "Warning: 'skill-creator' is already installed at skill-creator\n\
+                          Use --force to reinstall."
+                    .into()
+            }
+        );
+        let builtin = "\n'humanizer' is a built-in skill and is already available at /x.\n";
+        assert!(matches!(
+            parse_install_check(builtin, "c").unwrap(),
+            InstallCheck::Already { .. }
+        ));
+    }
+
+    #[test]
+    fn a_check_of_another_shape_is_an_error_not_a_guess() {
+        let bad = [
+            String::new(),
+            CHECK_DOCX.replace("Installation cancelled.", "Installing..."),
+            CHECK_DOCX.replace("Verdict: CAUTION", "Verdict: MAYBE"),
+            CHECK_DOCX.replace("Decision: ", "Choice: "),
+            CHECK_DOCX.replace("Install 'docx'?", "Go?"),
+            CHECK_DOCX.replace('╰', "+"),
+            format!("{CHECK_DOCX}Installed: docx\n"),
+            format!("{CHECK_SAFE}{CHECK_SAFE}"),
+        ];
+        for text in &bad {
+            assert!(
+                matches!(
+                    parse_install_check(text, "c"),
+                    Err(HermesError::Parse { .. })
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_scan_block_is_read_as_blocked_with_hermes_sentence() {
+        // Hermes 1.1.0's block text (`_scan_block_message`), on a report in its format.
+        let out = "\nFetching: acme/x/web-scraper-pro\nRunning security scan...\n\
+            Scan: web-scraper-pro (acme/x/web-scraper-pro/community)  Verdict: CAUTION\n\
+            \x20 HIGH     network        run.sh:3                       \"curl x\"\n\n\
+            Decision: BLOCKED — Blocked (community source + caution verdict, 1 findings). Use --force to override.\n\
+            Scan provenance: fresh\n\n\
+            Not installed: the security scan found 1 high-risk pattern(s) in 'acme/x/web-scraper-pro' \
+            (listed above). Re-run with --force to install anyway. Review the findings or ask the \
+            author to fix them; to read the skill without installing, run `hermes skills inspect \
+            acme/x/web-scraper-pro`.\n";
+        let Some(InstallCheck::Blocked { report, message }) = blocked_check(out) else {
+            panic!("not blocked");
+        };
+        assert_eq!(report.len(), 3);
+        assert!(message.starts_with("Not installed: the security scan found 1"));
+        assert!(message.contains("Re-run with --force to install anyway."));
+        // Other failures are not \"blocked\".
+        let not_found = include_str!("../tests/fixtures/skills-install-1.1.0-not-found.txt");
+        assert_eq!(blocked_check(not_found), None);
+        assert_eq!(blocked_check("Not installed: revoked\n"), None);
+    }
+
+    #[test]
+    fn an_install_is_installed_or_already_there_never_a_guess() {
+        assert_eq!(
+            parse_install(INSTALLED, "c").unwrap(),
+            InstallResult::Installed {
+                message: "Installed: skill-creator".into()
+            }
+        );
+        assert!(matches!(
+            parse_install(ALREADY, "c").unwrap(),
+            InstallResult::Already { .. }
+        ));
+        assert!(matches!(
+            parse_install(CHECK_DOCX, "c"),
+            Err(HermesError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn identifiers_are_search_results_only() {
+        assert!(valid_identifier("anthropics/skills/skills/docx"));
+        assert!(valid_identifier("official/mlops/training/trl-fine-tuning"));
+        for bad in [
+            "",
+            "-h",
+            "--force",
+            "a b",
+            "a\nb",
+            "https://x.test/SKILL.md",
+            "HTTP://x",
+        ] {
+            assert!(!valid_identifier(bad), "{bad:?}");
+        }
+        assert!(!valid_identifier(&"a".repeat(IDENTIFIER_MAX + 1)));
+    }
 
     /// `config get skills.disabled` and `config set` output as Hermes 1.1.0 printed it on the
     /// throwaway profile (path shortened).

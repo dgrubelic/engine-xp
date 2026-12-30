@@ -305,6 +305,83 @@ pub fn skills_search(
     skills::parse_search(&out.stdout, &command)
 }
 
+/// `skills install`: Hermes fetches the bundle, scans it and (with `--yes`) copies it; leave
+/// room for a slow hub and a cold start (the live check took 4-10 s).
+const INSTALL: Duration = Duration::from_secs(180);
+
+/// The argv of every install call (#199): `-p <profile> skills install [--yes] -- <identifier>`.
+/// The profile and the identifier are each ONE argv element, checked before any call; the
+/// identifier sits after `--`. There is no way to add `--force` here: the window never forces.
+fn install_args<'a>(
+    profile: &'a str,
+    identifier: &'a str,
+    yes: bool,
+) -> Result<(Vec<&'a str>, String), HermesError> {
+    let command = format!("hermes -p {profile} skills install");
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if !skills::valid_identifier(identifier) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a skill identifier from the skills hub: {identifier:?}"),
+        });
+    }
+    let mut args = vec!["-p", profile, "skills", "install"];
+    if yes {
+        args.push("--yes");
+    }
+    args.extend_from_slice(&["--", identifier]);
+    Ok((args, command))
+}
+
+/// The install check (#199): ONE consent run, `hermes -p <profile> skills install --
+/// <identifier>` WITHOUT `--yes`. The one spawn function gives one-shot calls no stdin, so
+/// Hermes's `Confirm [y/N]:` reads EOF and cancels: it fetches and scans, prints its report and
+/// disclaimer, installs nothing (checked live on Hermes 1.1.0, exit 0). A scan block (exit !=
+/// 0 with a report and `Not installed:`) is [`skills::InstallCheck::Blocked`]; every other
+/// failure comes back as Hermes's error.
+pub fn skill_install_check(
+    hermes: &Path,
+    profile: &str,
+    identifier: &str,
+) -> Result<skills::InstallCheck, HermesError> {
+    let (args, command) = install_args(profile, identifier, false)?;
+    match spawn_hermes(hermes, &args, INSTALL) {
+        Ok(out) => skills::parse_install_check(&out.stdout, &command),
+        Err(HermesError::Exit {
+            command: c,
+            code,
+            stdout,
+            stderr,
+        }) => skills::blocked_check(&stdout).ok_or(HermesError::Exit {
+            command: c,
+            code,
+            stdout,
+            stderr,
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+/// Install for one agent (#199), only after the user's Install click:
+/// `hermes -p <profile> skills install --yes -- <identifier>`. Hermes fetches and scans again
+/// under that agent's own config. "already installed" exits 0 in Hermes 1.1.0, so it comes
+/// back as [`skills::InstallResult::Already`], never as installed; a failure (exit != 0, e.g. a
+/// scan block or a download error) comes back as Hermes's error.
+pub fn skill_install(
+    hermes: &Path,
+    profile: &str,
+    identifier: &str,
+) -> Result<skills::InstallResult, HermesError> {
+    let (args, command) = install_args(profile, identifier, true)?;
+    let out = spawn_hermes(hermes, &args, INSTALL)?;
+    skills::parse_install(&out.stdout, &command)
+}
+
 /// `hermes -p <profile> config get skills.disabled` -> the agent's global off list. Hermes
 /// 1.1.0 answers exit 1 "Config key not set: skills.disabled" when there is none: that is an
 /// empty list; any other failure comes back as Hermes wrote it.
@@ -1045,6 +1122,123 @@ esac"#,
                 assert_eq!(output, "No skills found.\n");
             }
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// A fake Hermes that logs its argv (one arg per line) and whether stdin was closed, then
+    /// prints a recorded Hermes 1.1.0 output and exits with `code`.
+    fn install_fake(
+        name: &str,
+        fixture: &str,
+        code: i32,
+    ) -> crate::hermes::test_support::FakeHermes {
+        let file = format!("{}/tests/fixtures/{fixture}", env!("CARGO_MANIFEST_DIR"));
+        fake_hermes_in(
+            name,
+            &format!(
+                "printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\n\
+                 if read -r _; then echo stdin:open >> \"$0.argv\"; else echo stdin:eof >> \"$0.argv\"; fi\n\
+                 cat '{file}'\nexit {code}"
+            ),
+        )
+    }
+
+    #[test]
+    fn the_install_check_is_one_run_without_yes_and_with_stdin_closed() {
+        let h = install_fake("install-check", "skills-install-check-1.1.0-docx.txt", 0);
+        let check = skill_install_check(&h, "xp199a", "anthropics/skills/skills/docx").unwrap();
+        assert_eq!(
+            argv(&h),
+            "-p\nxp199a\nskills\ninstall\n--\nanthropics/skills/skills/docx\n--end--\nstdin:eof\n"
+        );
+        match check {
+            skills::InstallCheck::Ready { name, verdict, .. } => {
+                assert_eq!((name.as_str(), verdict.as_str()), ("docx", "CAUTION"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_install_is_one_run_per_agent_with_yes_and_already_installed_is_not_success() {
+        let h = install_fake("install-ok", "skills-install-1.1.0-installed.txt", 0);
+        assert!(matches!(
+            skill_install(&h, "xp199b", "openai/skills/skill-creator").unwrap(),
+            skills::InstallResult::Installed { .. }
+        ));
+        assert_eq!(
+            argv(&h),
+            "-p\nxp199b\nskills\ninstall\n--yes\n--\nopenai/skills/skill-creator\n--end--\nstdin:eof\n"
+        );
+        let h = install_fake("install-already", "skills-install-1.1.0-already.txt", 0);
+        assert!(matches!(
+            skill_install(&h, "xp199b", "openai/skills/skill-creator").unwrap(),
+            skills::InstallResult::Already { .. }
+        ));
+        // A download error: exit 1, Hermes's words on stdout, passed on as is.
+        let h = install_fake("install-bad", "skills-install-1.1.0-not-found.txt", 1);
+        match skill_install(&h, "xp199b", "openai/skills/no-such-skill-xp199") {
+            Err(HermesError::Exit { code, stdout, .. }) => {
+                assert_eq!(code, Some(1));
+                assert!(stdout.contains("Error: Could not download"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // The same failure in the check is NOT a block (no scan report): Hermes's error.
+        let h = install_fake("check-bad", "skills-install-1.1.0-not-found.txt", 1);
+        assert!(matches!(
+            skill_install_check(&h, "xp199b", "openai/skills/no-such-skill-xp199"),
+            Err(HermesError::Exit { .. })
+        ));
+    }
+
+    #[test]
+    fn the_install_calls_refuse_bad_input_before_any_call() {
+        let h = fake("install-refuse");
+        for (profile, id) in [
+            ("../x", "openai/skills/skill-creator"),
+            ("xp199a", "--force"),
+            ("xp199a", "-h"),
+            ("xp199a", "a b"),
+            ("xp199a", ""),
+            ("xp199a", "https://x.test/SKILL.md"),
+        ] {
+            assert!(matches!(
+                skill_install_check(&h, profile, id),
+                Err(HermesError::Spawn { .. })
+            ));
+            assert!(matches!(
+                skill_install(&h, profile, id),
+                Err(HermesError::Spawn { .. })
+            ));
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    /// The window never forces an install (#199). (1) No argv either install call builds
+    /// holds `--force`, whatever the input. (2) The bridge and the app crate have no `--force`
+    /// string literal outside tests at all, so no other call can pass it either.
+    #[test]
+    fn no_argv_ever_holds_force() {
+        let h = install_fake("install-force", "skills-install-1.1.0-installed.txt", 0);
+        for id in ["openai/skills/skill-creator", "a/--force", "x/-f"] {
+            let _ = skill_install(&h, "xp199a", id);
+            let _ = skill_install_check(&h, "xp199a", id);
+        }
+        let log = argv(&h);
+        assert!(log.lines().filter(|l| *l == "--yes").count() >= 1);
+        assert!(!log
+            .lines()
+            .any(|l| l == "--force" || l.starts_with("--force=")));
+        for (name, src) in [
+            ("bridge/src/calls.rs", include_str!("calls.rs")),
+            ("bridge/src/skills.rs", include_str!("skills.rs")),
+            ("bridge/src/hermes.rs", include_str!("hermes.rs")),
+            ("src/main.rs", include_str!("../../src/main.rs")),
+        ] {
+            let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+            let literal = ["\"--", "force\""].concat();
+            assert!(!code.contains(&literal), "{name} has a --force literal");
         }
     }
 

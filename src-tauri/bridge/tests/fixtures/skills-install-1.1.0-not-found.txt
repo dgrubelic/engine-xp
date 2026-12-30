@@ -1,0 +1,5 @@
+
+Fetching: openai/skills/no-such-skill-xp199
+Error: Could not download 'openai/skills/no-such-skill-xp199'.
+Check the name with hermes skills search no-such-skill-xp199 and check your internet connection. If it keeps failing, run hermes doctor.
+

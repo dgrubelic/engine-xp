@@ -1,0 +1,30 @@
+
+Fetching: anthropics/skills/skills/docx
+Quarantined to .hub/quarantine/docx-lotow2ha/docx
+Running security scan...
+Scan: docx (anthropics/skills/skills/docx/trusted)  Verdict: CAUTION
+  HIGH     exfiltration   scripts/office/soffice.py:33   "env = os.environ.copy()"
+  MEDIUM   structural     (directory):0                  "61 files"
+  MEDIUM   supply_chain   SKILL.md:21                    "`docx` is preinstalled — do not run `npm install` first; wri"
+  MEDIUM   execution      scripts/accept_changes.py:68   "result = subprocess.run("
+  MEDIUM   execution      scripts/accept_changes.py:99   "subprocess.run("
+  MEDIUM   execution      scripts/office/soffice.py:56   "return subprocess.run(["soffice"] + args, env=get_soffice_en"
+  MEDIUM   execution      scripts/office/soffice.py:152  "subprocess.run("
+  LOW      obfuscation    scripts/office/validators/redlining.py:306 "tail = shared_start(a[head:][::-1], b[head:][::-1]) if trim "
+
+Decision: ALLOWED — Allowed (trusted source, caution verdict)
+Scan provenance: fresh; scanner skills-guard-v19; hash sha256:c067b42dac913361461782bf5b8ee1eef6da40399b1873be44916e5b05f8a8e4
+Source: https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills/docx; scanned 2026-12-30T14:04:27.633773+00:00; rules: python_os_environ, python_subprocess, string_reversal, too_many_files, unpinned_npm_install
+
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Disclaimer ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ You are installing a third-party skill at your own risk.                                                                                                                                                                                                                                                                                                                                                                                                                                                         │
+│                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  │
+│ External skills can contain instructions that influence agent behavior,                                                                                                                                                                                                                                                                                                                                                                                                                                          │
+│ shell commands, and scripts. Even after automated scanning, you should                                                                                                                                                                                                                                                                                                                                                                                                                                           │
+│ review the installed files before use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           │
+│                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  │
+│ Files will be at: ~/.hermes/profiles/xp199a/skills/docx/                                                                                                                                                                                                                                                                                                                                                                                                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Install 'docx'?
+Confirm [y/N]: Installation cancelled.
+

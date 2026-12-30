@@ -667,7 +667,7 @@ describe('Add New Skills (#198)', () => {
     expect(first.querySelector('.skills__preview')?.textContent).toBe(HUB_DOCX[0]?.description);
     expect(first.getAttribute('aria-label')).toBe(`docx, Trusted. ${HUB_DOCX[0]?.description}`);
     expect(hubRows()[2]?.getAttribute('aria-label')).toBe('claude-code, Built-in');
-    // No Add button yet (it comes with the install check).
+    // Add lives in the open row only (#199); no row is open yet.
     expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull();
   });
 

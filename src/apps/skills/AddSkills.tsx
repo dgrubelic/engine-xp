@@ -9,9 +9,17 @@ import {
 } from 'react';
 import { THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
-import { SEARCH_TEXT_MAX, skillsSearch, type HubSkill } from '../../hermes/skills';
+import { NoticeError } from '../../hermes/errorText';
+import {
+  SEARCH_TEXT_MAX,
+  skillsSearch,
+  type HubSkill,
+  type InstallCheck,
+} from '../../hermes/skills';
 import { iconUrl } from '../../icons';
 import { described } from '../../shell/described';
+import { agentRows, checkAgent } from './installModel';
+import { BlockedDialog, InstallSkillDialog } from './InstallSkillDialog';
 import type { SkillLists } from './skillLists';
 import {
   alsoOn,
@@ -41,7 +49,8 @@ const PAGE = 8;
  * order: name, Trust, a 2-line preview; the open row has the full text, Trust / Source / From
  * and "Installed on:" (every agent with a skill of that name, from the window's cached lists,
  * the "Also on" rule). Hermes's failure: its text in the XP error box, the list keeps what it
- * showed. No Add button yet: it comes with the install check.
+ * showed. The open row's Add opens the install check (#199, `InstallSkillDialog`); a block
+ * from Hermes opens the XP error box (`BlockedDialog`).
  *
  * Stays mounted while the other page shows (`shown`), so a search and its open row survive a
  * page switch. `agent` is the one named with `-p` on the search.
@@ -70,6 +79,13 @@ export function AddSkills({
   const [search, setSearch] = useState<HubSearch>({ state: 'idle' });
   const [open, setOpen] = useState<number | null>(null);
   const [cursor, setCursor] = useState(-1);
+  /** The install check while it is open, or Hermes's block. */
+  const [adding, setAdding] = useState<
+    | { state: 'check'; hit: HubSkill; checkFor: string }
+    | { state: 'blocked'; hit: HubSkill; check: Extract<InstallCheck, { outcome: 'blocked' }> }
+    | null
+  >(null);
+  const [preparing, setPreparing] = useState(false);
   const boxId = useId();
   const rowId = (i: number) => `${windowId}-hub-${i}`;
   const busy = search.state === 'searching';
@@ -134,6 +150,28 @@ export function AddSkills({
   }
 
   const focusRow = hits.length > 0 ? Math.max(0, cursor) : -1;
+
+  /** Add: the consent run goes to the picked agent when it may get the skill, else to the
+   * first that may (A to Z). The picked agent's list must be known first. */
+  async function add(hit: HubSkill) {
+    if (agent === null || adding !== null || preparing) return;
+    setPreparing(true);
+    try {
+      await lists.load(agent).catch(() => undefined);
+    } finally {
+      setPreparing(false);
+    }
+    const checkFor = checkAgent(agentRows(hit, profiles, lists.get), agent);
+    if (checkFor === null) {
+      showError(
+        new NoticeError(
+          `No agent can get ${hit.name}: each one already has a skill with that name, or Hermes could not list its skills.`,
+        ),
+      );
+      return;
+    }
+    setAdding({ state: 'check', hit, checkFor });
+  }
 
   return (
     <div className="skills__add" hidden={!shown}>
@@ -202,9 +240,29 @@ export function AddSkills({
               open={i === open}
               cursor={i === focusRow}
               installed={i === open ? alsoOn(hit.name, profiles, lists.get) : null}
+              busy={adding !== null || preparing}
+              onAdd={(h) => void add(h)}
             />
           ))}
       </div>
+      {adding?.state === 'check' && (
+        <InstallSkillDialog
+          hit={adding.hit}
+          agents={profiles}
+          checkFor={adding.checkFor}
+          current={agent}
+          lists={lists}
+          onBlocked={(check) => setAdding({ state: 'blocked', hit: adding.hit, check })}
+          onFailed={(e) => {
+            setAdding(null);
+            showError(e);
+          }}
+          onClose={() => setAdding(null)}
+        />
+      )}
+      {adding?.state === 'blocked' && (
+        <BlockedDialog hit={adding.hit} check={adding.check} onClose={() => setAdding(null)} />
+      )}
     </div>
   );
 }
@@ -233,6 +291,8 @@ function HubRow({
   open,
   cursor,
   installed,
+  busy,
+  onAdd,
 }: {
   id: string;
   index: number;
@@ -240,6 +300,8 @@ function HubRow({
   open: boolean;
   cursor: boolean;
   installed: AlsoOn | null;
+  busy: boolean;
+  onAdd: (hit: HubSkill) => void;
 }) {
   const detailsId = `${id}-details`;
   const factsId = `${id}-facts`;
@@ -282,6 +344,23 @@ function HubRow({
         <div className="skills__full" id={detailsId}>
           {hit.description && <p className="skills__desc">{hit.description}</p>}
           {installed && <InstalledOnLine name={hit.name} installed={installed} />}
+        </div>
+      )}
+      {open && (
+        // Add at the bottom right of the open row, where XP put Change/Remove. No sentence
+        // beside it that only repeats the button (founder rule 2026-12-30).
+        <div className="skills__act skills__act--end">
+          <button
+            type="button"
+            className={`skills__button${busy ? ' skills__button--busy' : ''}`}
+            aria-label={`Add ${hit.name} from ${hit.identifier}`}
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) onAdd(hit);
+            }}
+          >
+            Add
+          </button>
         </div>
       )}
     </div>
