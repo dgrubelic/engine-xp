@@ -19,7 +19,7 @@ import { Skills } from './Skills';
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
 
-// Made-up profiles only. A to Z: coder (picked), default, tester, writer.
+// Made-up profiles only. A to Z: coder, default, tester, writer.
 const PROFILES = ['writer', 'default', 'coder', 'tester'].map((name) => ({
   name,
   model: '—',
@@ -158,7 +158,7 @@ const box = (agent: string) =>
 const button = (name: string) => within(dialog()).getByRole('button', { name });
 
 describe('Install check (#199)', () => {
-  it('Add runs ONE consent run for the picked agent; Hermes report and disclaimer as printed', async () => {
+  it('Add runs ONE consent run for the first free agent; Hermes report and disclaimer as printed', async () => {
     let finish: (c: InstallCheck) => void = () => undefined;
     checkAnswer = () => new Promise<InstallCheck>((r) => (finish = r));
     await addDocx();
@@ -183,12 +183,15 @@ describe('Install check (#199)', () => {
     );
     // No sentence that only repeats the Add button (founder rule).
     expect(screen.queryByText(/click Add/)).toBeNull();
+    // Nothing is ticked at the start (#208): Install stays greyed until an agent is ticked.
+    expect(button('Install').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(box('coder'));
     expect(button('Install').getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('Install for: current ticked; installed greyed + ticked; same name refused; ↑/↓ skip greyed', async () => {
+  it('Install for: nothing ticked; installed greyed + ticked; same name refused; ↑/↓ skip greyed', async () => {
     await addDocx();
-    expect(box('coder').checked).toBe(true);
+    expect(box('coder').checked).toBe(false);
     expect(box('coder').disabled).toBe(false);
     expect(box('tester').checked).toBe(false);
     expect(box('writer').checked).toBe(true);
@@ -206,8 +209,11 @@ describe('Install check (#199)', () => {
     fireEvent.keyDown(box('coder'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(box('tester'));
     expect(box('tester').tabIndex).toBe(0);
-    // Unticking the only box greys Install; a click then does nothing.
-    fireEvent.click(box('coder'));
+    // Ticking and unticking the only box greys Install again; a click then does nothing.
+    expect(button('Install').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(box('tester'));
+    expect(button('Install').getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(box('tester'));
     expect(button('Install').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(button('Install'));
     expect(of('skills_install')).toHaveLength(0);
@@ -225,6 +231,7 @@ describe('Install check (#199)', () => {
     const release: Record<string, (r: unknown) => void> = {};
     installAnswer = (profile) => new Promise((resolve) => (release[profile] = resolve));
     await addDocx();
+    fireEvent.click(box('coder'));
     fireEvent.click(box('tester'));
     await act(async () => {
       fireEvent.click(button('Install'));
@@ -286,6 +293,7 @@ describe('Install check (#199)', () => {
           })
         : { outcome: 'installed', message: 'Installed: docx' };
     await addDocx();
+    fireEvent.click(box('coder'));
     fireEvent.click(box('tester'));
     await act(async () => {
       fireEvent.click(button('Install'));
@@ -324,6 +332,7 @@ describe('Install check (#199)', () => {
             },
       );
     await addDocx();
+    fireEvent.click(box('coder'));
     fireEvent.click(box('tester'));
     await act(async () => {
       fireEvent.click(button('Install'));
@@ -342,6 +351,7 @@ describe('Install check (#199)', () => {
 
   it('Alt+I = Install (underlined I); Install for is one named group; after Done free rows grey', async () => {
     await addDocx();
+    fireEvent.click(box('coder'));
     const install = button('Install');
     expect(install.querySelector('u')?.textContent).toBe('I');
     expect(install.getAttribute('aria-keyshortcuts')).toBe('Alt+I');
@@ -432,6 +442,7 @@ describe('Install check (#199)', () => {
 
   it('the app never passes --force: every install call sends only agent + identifier', async () => {
     await addDocx();
+    fireEvent.click(box('coder'));
     fireEvent.click(box('tester'));
     await act(async () => {
       fireEvent.click(button('Install'));
@@ -479,11 +490,12 @@ describe('installModel', () => {
     expect(agentRows(official, ['coder'], has)[0]?.state).toBe('installed');
   });
 
-  it('the consent run goes to the picked agent when free, else the first free one', () => {
-    const rows = agentRows(DOCX, ['coder', 'default', 'tester', 'writer'], lists);
-    expect(checkAgent(rows, 'coder')).toBe('coder');
-    expect(checkAgent(rows, 'writer')).toBe('coder');
-    expect(checkAgent(agentRows(DOCX, ['default', 'writer'], lists), 'writer')).toBeNull();
+  it('the consent run goes to the first agent A to Z that may get it', () => {
+    expect(checkAgent(agentRows(DOCX, ['coder', 'default', 'tester', 'writer'], lists))).toBe(
+      'coder',
+    );
+    expect(checkAgent(agentRows(DOCX, ['default', 'tester', 'writer'], lists))).toBe('tester');
+    expect(checkAgent(agentRows(DOCX, ['default', 'writer'], lists))).toBeNull();
   });
 
   it("failure text: Hermes's own sentence (+ its Hint lines), stdout before stderr", () => {

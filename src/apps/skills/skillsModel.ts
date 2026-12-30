@@ -1,6 +1,7 @@
 /**
- * Pure rules of the Skills window (#196): wording, sorting and screen-reader names. The window
- * shows Hermes's list as it is; only the words and the order are ours.
+ * Pure rules of the Skills window (#196, one list since #208): merging the agents' lists,
+ * wording, sorting and screen-reader names. The window shows Hermes's lists as they are; only
+ * the merge by name and source, the words and the order are ours.
  */
 import { ESSENTIAL_SKILLS, type HubSkill, type Skill } from '../../hermes/skills';
 
@@ -15,17 +16,94 @@ export const SORT_LABELS: Record<SortBy, string> = {
   source: 'Source',
 };
 
-export type StatusWord = 'On' | 'Off' | 'Always on' | 'Revoked';
-
-export function isEssential(skill: Skill): boolean {
+export function isEssential(skill: { name: string }): boolean {
   return ESSENTIAL_SKILLS.includes(skill.name);
 }
 
-/** The word in the Status column. */
-export function statusWord(skill: Skill): StatusWord {
-  if (skill.status === 'revoked') return 'Revoked';
-  if (isEssential(skill)) return 'Always on';
-  return skill.status === 'enabled' ? 'On' : 'Off';
+/** One agent's copy of a skill in a row of the one list. */
+export interface AgentCopy {
+  agent: string;
+  skill: Skill;
+}
+
+/**
+ * One row of the one list (#208): a skill name from one source, across every agent whose list
+ * Hermes gave. The same name from two sources (e.g. a hub copy and an agent's own local one)
+ * is two rows, each with its source after the name (`showSource`).
+ */
+export interface SkillRow {
+  /** Unique in the list: name and source. */
+  key: string;
+  name: string;
+  source: string;
+  showSource: boolean;
+  /** Category, trust and description from the first copy A to Z (the description from the
+   * first copy that has one). */
+  category: string;
+  trust: string;
+  description: string | null;
+  /** The agents that have it, A to Z, each with Hermes's row as it listed it. */
+  copies: AgentCopy[];
+  /** Copies Hermes lists as enabled. */
+  on: number;
+  /** Agents whose list Hermes gave (failed agents are named above the list, never counted). */
+  of: number;
+}
+
+/**
+ * The one list: every read agent's `skills list` merged by name and source. `lists` comes A to
+ * Z; the rows come by name, then source.
+ */
+export function mergeLists(
+  lists: readonly { agent: string; skills: readonly Skill[] }[],
+): SkillRow[] {
+  const rows = new Map<string, SkillRow>();
+  for (const { agent, skills } of lists) {
+    for (const skill of skills) {
+      const key = `${skill.name}\n${skill.source}`;
+      let row = rows.get(key);
+      if (!row) {
+        row = {
+          key,
+          name: skill.name,
+          source: skill.source,
+          showSource: false,
+          category: skill.category,
+          trust: skill.trust,
+          description: null,
+          copies: [],
+          on: 0,
+          of: lists.length,
+        };
+        rows.set(key, row);
+      }
+      row.copies.push({ agent, skill });
+      if (skill.status === 'enabled') row.on += 1;
+      if (row.description === null && skill.description) row.description = skill.description;
+    }
+  }
+  const all = [...rows.values()];
+  const sources = new Map<string, number>();
+  for (const r of all) sources.set(r.name, (sources.get(r.name) ?? 0) + 1);
+  for (const r of all) r.showSource = (sources.get(r.name) ?? 0) > 1;
+  return sortSkills(all, 'name');
+}
+
+/** The right-hand label and value of a row: "On for" + "7 of 12"; "Status" + "Always on" for
+ * the skill Hermes keeps on for every agent. */
+export function rowStatus(row: SkillRow): { label: string; value: string } {
+  if (isEssential(row)) return { label: 'Status', value: 'Always on' };
+  return { label: 'On for', value: `${row.on} of ${row.of}` };
+}
+
+/** The line above the list naming the agents Hermes could not list (with Try Again). */
+export function failedText(agents: readonly string[]): string {
+  return `Hermes could not list the skills of: ${agents.join(', ')}.`;
+}
+
+/** Off on every agent that has it: greyed icon, the count in bold (never colour alone). */
+export function isOffEverywhere(row: SkillRow): boolean {
+  return !isEssential(row) && row.on === 0;
 }
 
 /** Hermes's source cell in words: builtin -> Built-in, local -> Local, a hub source by name
@@ -67,25 +145,34 @@ export function categoryWord(category: string): string {
   return category === '' ? '(none)' : category;
 }
 
-const byName = (a: Skill, b: Skill) => a.name.localeCompare(b.name);
+type Sortable = { name: string; category: string; source: string };
 
-/** The rows in the chosen order; ties (same category / source) by name. */
-export function sortSkills(skills: readonly Skill[], by: SortBy): Skill[] {
-  const key = (s: Skill) =>
+/** The rows in the chosen order; ties (same category / source) by name, then source. */
+export function sortSkills<T extends Sortable>(skills: readonly T[], by: SortBy): T[] {
+  const key = (s: T) =>
     by === 'category' ? categoryWord(s.category) : by === 'source' ? sourceWord(s.source) : '';
-  return [...skills].sort((a, b) => key(a).localeCompare(key(b)) || byName(a, b));
+  return [...skills].sort(
+    (a, b) =>
+      key(a).localeCompare(key(b)) ||
+      a.name.localeCompare(b.name) ||
+      sourceWord(a.source).localeCompare(sourceWord(b.source)),
+  );
 }
 
-/** A row's screen-reader name: "claude-design, On. Design one-off HTML artifacts…" (notes-v2). */
-export function rowName(skill: Skill): string {
-  const status = statusWord(skill);
-  const head = `${skill.name}, ${status === 'Always on' ? 'always on' : status}`;
-  return skill.description ? `${head}. ${skill.description}` : head;
+/** A row's screen-reader name (v7 notes): "frontend-design, GitHub, on for 7 of 12 agents";
+ * "hermes-agent, Built-in, always on". */
+export function rowName(row: SkillRow): string {
+  const head = `${row.name}, ${sourceWord(row.source)}`;
+  if (isEssential(row)) return `${head}, always on`;
+  return `${head}, on for ${row.on} of ${row.of} agent${row.of === 1 ? '' : 's'}`;
 }
 
 /** Find: (#197): a skill matches when its name or description contains the typed text, any
  * case (XP Help and Support Center's Index narrowed the same way, on every key). */
-export function matchesFind(skill: Skill, query: string): boolean {
+export function matchesFind(
+  skill: { name: string; description: string | null },
+  query: string,
+): boolean {
   const q = query.trim().toLocaleLowerCase();
   if (q === '') return true;
   return (
@@ -102,20 +189,13 @@ export function findStatus(count: number, query: string): string {
   return count === 1 ? '1 skill' : `${count} skills`;
 }
 
-/** A Turn Off / Turn On button is shown for a skill Hermes lists as on or off; never for an
- * always-on (essential) skill, and not for a revoked one (`skills.disabled` does not decide it). */
-export function canSwitch(skill: Skill): boolean {
-  return !isEssential(skill) && (skill.status === 'enabled' || skill.status === 'disabled');
-}
-
-/** What "Also on" knows about a skill name across the other agents. */
+/** What "Installed on" (Add New Skills) knows about a skill name across the agents. */
 export type AlsoOn = { state: 'checking' } | { state: 'known'; agents: string[]; failed: string[] };
 
 /**
- * "Also on" (#197): the OTHER agents that have a skill of this name installed (matched by name
- * only; each agent has its own copy and its own On/Off), A to Z as `others` comes. `checking`
- * while any of their lists is still being read; agents whose list Hermes could not give are in
- * `failed`.
+ * "Installed on" (#198): the agents in `others` that have a skill of this name installed
+ * (matched by name only), A to Z as `others` comes. `checking` while any of their lists is
+ * still being read; agents whose list Hermes could not give are in `failed`.
  */
 export function alsoOn(
   name: string,
@@ -167,7 +247,7 @@ export function searchStatus(search: HubSearch): string {
   return '';
 }
 
-/** Profiles for "Skills for agent:", A to Z. */
+/** Hermes's profiles, A to Z (the order of every per-agent list in the window). */
 export function agentsAtoZ(names: readonly string[]): string[] {
   return [...names].sort((a, b) => a.localeCompare(b));
 }

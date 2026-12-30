@@ -5,31 +5,106 @@ import {
   agentsAtoZ,
   alsoOn,
   alsoOnText,
-  canSwitch,
   categoryWord,
   findStatus,
   foundText,
   hubRowName,
+  isOffEverywhere,
   matchesFind,
+  mergeLists,
   searchStatus,
   nextIndex,
   rowName,
+  rowStatus,
   sortSkills,
   sourceWord,
-  statusWord,
   trustWord,
 } from './skillsModel';
 
 const skill = (name: string) => SKILLS.find((s) => s.name === name)!;
 
-describe('skillsModel', () => {
-  it('status words: On, Off, Always on for hermes-agent, Revoked', () => {
-    expect(statusWord(skill('claude-code'))).toBe('On');
-    expect(statusWord(skill('codex'))).toBe('Off');
-    expect(statusWord(skill('hermes-agent'))).toBe('Always on');
-    expect(statusWord({ ...skill('claude-code'), status: 'revoked' })).toBe('Revoked');
+describe('the one list (#208)', () => {
+  // Three made-up agents A to Z: coder has every fixture skill; default has them without
+  // `model` and with codex on; writer has a local claude-code of its own and codex off.
+  const lists = [
+    { agent: 'coder', skills: SKILLS },
+    {
+      agent: 'default',
+      skills: SKILLS.filter((s) => s.name !== 'model').map((s) =>
+        s.name === 'codex' ? { ...s, status: 'enabled' as const } : s,
+      ),
+    },
+    {
+      agent: 'writer',
+      skills: [
+        {
+          ...skill('claude-code'),
+          source: 'local',
+          trust: 'local',
+          category: '',
+          description: 'Writer house rules.',
+        },
+        skill('codex'),
+      ],
+    },
+  ];
+
+  it('merges by name and source: one row per name, two when the sources differ', () => {
+    const rows = mergeLists(lists);
+    expect(rows.map((r) => [r.name, r.source, r.showSource])).toEqual([
+      ['ascii-video', 'builtin', false],
+      ['claude-code', 'builtin', true],
+      ['claude-code', 'local', true],
+      ['codex', 'builtin', false],
+      ['hermes-agent', 'builtin', false],
+      ['model', 'local', false],
+      ['skill-creator', 'github', false],
+    ]);
+    const row = (name: string, source = 'builtin') =>
+      rows.find((r) => r.name === name && r.source === source)!;
+    // "On for N of M": M = every agent read; N = copies Hermes lists as enabled.
+    expect([row('codex').on, row('codex').of]).toEqual([1, 3]);
+    expect(row('codex').copies.map((c) => [c.agent, c.skill.status])).toEqual([
+      ['coder', 'disabled'],
+      ['default', 'enabled'],
+      ['writer', 'disabled'],
+    ]);
+    expect([row('claude-code').on, row('claude-code', 'local').on]).toEqual([2, 1]);
+    expect(row('claude-code', 'local').description).toBe('Writer house rules.');
+    expect([row('model', 'local').on, row('model', 'local').of]).toEqual([1, 3]);
+    expect(row('claude-code').key).not.toBe(row('claude-code', 'local').key);
   });
 
+  it('words: "On for N of M", Always on for hermes-agent; off everywhere = 0', () => {
+    const rows = mergeLists([{ agent: 'coder', skills: SKILLS }]);
+    const row = (name: string) => rows.find((r) => r.name === name)!;
+    expect(rowStatus(row('codex'))).toEqual({ label: 'On for', value: '0 of 1' });
+    expect(isOffEverywhere(row('codex'))).toBe(true);
+    expect(rowStatus(row('claude-code'))).toEqual({ label: 'On for', value: '1 of 1' });
+    expect(isOffEverywhere(row('claude-code'))).toBe(false);
+    expect(rowStatus(row('hermes-agent'))).toEqual({ label: 'Status', value: 'Always on' });
+    expect(isOffEverywhere(row('hermes-agent'))).toBe(false);
+    // A revoked copy is not on.
+    const revoked = mergeLists([
+      { agent: 'a', skills: [{ ...skill('claude-code'), status: 'revoked' }] },
+    ]);
+    expect(revoked[0]?.on).toBe(0);
+  });
+
+  it('screen-reader name: "<name>, <source>, on for N of M agents"', () => {
+    const rows = mergeLists(lists);
+    expect(rows.map(rowName)).toContain('claude-code, Local, on for 1 of 3 agents');
+    expect(rows.map(rowName)).toContain('hermes-agent, Built-in, always on');
+    const one = mergeLists([{ agent: 'coder', skills: [skill('codex')] }]);
+    expect(rowName(one[0]!)).toBe('codex, Built-in, on for 0 of 1 agent');
+  });
+
+  it('no agents read: no rows', () => {
+    expect(mergeLists([])).toEqual([]);
+  });
+});
+
+describe('skillsModel', () => {
   it("source, trust and category in words; Hermes's own value otherwise", () => {
     expect(sourceWord('builtin')).toBe('Built-in');
     expect(sourceWord('local')).toBe('Local');
@@ -73,16 +148,6 @@ describe('skillsModel', () => {
       'model',
     ]);
     expect(SKILLS[0]!.name).toBe('model'); // the input is left alone
-  });
-
-  it('screen-reader names: name, status, then the description', () => {
-    expect(rowName(skill('claude-code'))).toBe(
-      'claude-code, On. Hand coding work to another agent and follow what it does.',
-    );
-    expect(rowName(skill('model'))).toBe('model, On');
-    expect(rowName(skill('hermes-agent'))).toBe(
-      'hermes-agent, always on. Set up, use and extend Hermes itself.',
-    );
   });
 
   it('agents A to Z', () => {
@@ -148,7 +213,7 @@ describe('skillLists', () => {
   });
 });
 
-describe('Find, switch and Also on rules (#197)', () => {
+describe('Find and Installed on rules (#197, #198)', () => {
   it('Find matches name or description, any case; empty matches all', () => {
     expect(matchesFind(skill('claude-code'), 'CLAUDE')).toBe(true);
     expect(matchesFind(skill('codex'), ' coding ')).toBe(true); // in the description
@@ -164,14 +229,7 @@ describe('Find, switch and Also on rules (#197)', () => {
     expect(findStatus(6, '')).toBe('');
   });
 
-  it('a switch for on/off skills only: never hermes-agent, never a revoked one', () => {
-    expect(canSwitch(skill('claude-code'))).toBe(true);
-    expect(canSwitch(skill('codex'))).toBe(true);
-    expect(canSwitch(skill('hermes-agent'))).toBe(false);
-    expect(canSwitch({ ...skill('codex'), status: 'revoked' })).toBe(false);
-  });
-
-  it('Also on: other agents by name, checking while any list is read, failures kept apart', () => {
+  it('Installed on: agents by name, checking while any list is read, failures kept apart', () => {
     const lists: Record<string, { status: string; skills?: typeof SKILLS }> = {
       a: { status: 'ready', skills: SKILLS },
       b: { status: 'ready', skills: [] },

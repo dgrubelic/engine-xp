@@ -13,7 +13,6 @@ import {
   agentRows,
   canTick,
   failureMessage,
-  firstTicks,
   NO_FORCE_LINE,
   offersForce,
   progressText,
@@ -41,10 +40,8 @@ interface Props {
   hit: HubSkill;
   /** Every agent, A to Z. */
   agents: readonly string[];
-  /** The agent the consent run is made for (the picked one, or the first that may get it). */
+  /** The agent the consent run is made for (the first that may get it, A to Z). */
   checkFor: string;
-  /** The picked agent: ticked at the start when it may get the skill. */
-  current: string | null;
   lists: SkillLists;
   /** Hermes blocked it: the window shows the XP error box instead. */
   onBlocked: (check: Blocked) => void;
@@ -68,7 +65,6 @@ export function InstallSkillDialog({
   hit,
   agents,
   checkFor,
-  current,
   lists,
   onBlocked,
   onFailed,
@@ -79,7 +75,8 @@ export function InstallSkillDialog({
   const boxRefs = useRef(new Map<string, HTMLInputElement | null>());
   const [phase, setPhase] = useState<Phase>({ state: 'checking' });
   const rows = agentRows(hit, agents, lists.get);
-  const [ticked, setTicked] = useState<Set<string>>(() => firstTicks(rows, current));
+  // Nothing ticked at the start: Install is the risky step, so the user picks the agents.
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
   const [listFocus, setListFocus] = useState<string | null>(null);
   const titleId = useId();
   const questionId = useId();

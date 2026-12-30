@@ -77,16 +77,10 @@ export function rowNote(row: AgentRow, name: string): string {
   }
 }
 
-/** The agent the one consent run is made for: the picked agent when it may get the skill,
- * else the first that may (A to Z); null when none may. */
-export function checkAgent(rows: readonly AgentRow[], current: string | null): string | null {
-  const free = rows.filter(canTick);
-  return (free.find((r) => r.agent === current) ?? free[0])?.agent ?? null;
-}
-
-/** Ticked at the start: the picked agent, when it may get the skill. */
-export function firstTicks(rows: readonly AgentRow[], current: string | null): Set<string> {
-  return new Set(rows.filter((r) => canTick(r) && r.agent === current).map((r) => r.agent));
+/** The agent the one consent run is made for: the first that may get the skill (A to Z); null
+ * when none may. "Install for:" starts with nothing ticked (#208: no picked agent any more). */
+export function checkAgent(rows: readonly AgentRow[]): string | null {
+  return rows.find(canTick)?.agent ?? null;
 }
 
 /** One agent's line in the result list. */

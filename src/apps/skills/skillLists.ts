@@ -1,7 +1,8 @@
 /**
  * The skills lists one Skills window has read, per agent (#196). One store per window, kept
- * while it is open. "Also on" (#197) loads the other agents' lists through `load` in the
- * background, and a Turn Off / Turn On re-reads only that agent with `load(p, { again: true })`.
+ * while it is open. The window loads every agent's list as it opens (the one list, #208); a
+ * change re-reads only that agent with `load(p, { again: true })`, and Try Again re-reads the
+ * agents that failed.
  */
 import { skillsList, type Skill } from '../../hermes/skills';
 

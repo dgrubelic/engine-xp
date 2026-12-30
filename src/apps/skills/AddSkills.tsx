@@ -34,9 +34,6 @@ import {
   type HubSearch,
 } from './skillsModel';
 
-/** The sentence on top of the page, as XP's Add New Programs page opened with one. */
-export const SEARCH_LEAD =
-  "Search the Hermes skills hub. Type one word from the skill's name or what it does, for example pdf, then click Search.";
 export const SEARCHING_TEXT = 'Searching the skills hub...';
 export const NOTHING_HINT = 'Try a single word, for example pdf or word.';
 
@@ -44,21 +41,21 @@ export const NOTHING_HINT = 'Try a single word, for example pdf or word.';
 const PAGE = 8;
 
 /**
- * Add New Skills (#198): XP Add or Remove Programs > Add New Programs (designer frame b). A
- * sentence, "Search for:" + Search (Enter in the box runs it), then Hermes's results in its
- * order: name, Trust, a 2-line preview; the open row has the full text, Trust / Source / From
- * and "Installed on:" (every agent with a skill of that name, from the window's cached lists,
- * the "Also on" rule). Hermes's failure: its text in the XP error box, the list keeps what it
- * showed. The open row's Add opens the install check (#199, `InstallSkillDialog`); a block
- * from Hermes opens the XP error box (`BlockedDialog`).
+ * Add New Skills (#198): XP Add or Remove Programs > Add New Programs (designer frame b).
+ * "Search for:" + Search (Enter in the box runs it), then Hermes's results in its order: name,
+ * Trust, a 2-line preview; the open row has the full text, Trust / Source / From and "Installed
+ * on:" (every agent with a skill of that name, from the window's lists). Hermes's failure: its
+ * text in the XP error box, the list keeps what it showed. The open row's Add opens the install
+ * check (#199, `InstallSkillDialog`); a block from Hermes opens the XP error box
+ * (`BlockedDialog`). No sentence on top (#208: nothing that explains the obvious).
  *
  * Stays mounted while the other page shows (`shown`), so a search and its open row survive a
- * page switch. `agent` is the one named with `-p` on the search.
+ * page switch. The hub is the same for every agent, so the search runs with `-p` set to the
+ * first agent A to Z (#208: no agent picker).
  */
 export function AddSkills({
   windowId,
   shown,
-  agent,
   profiles,
   lists,
   boxRef,
@@ -66,7 +63,7 @@ export function AddSkills({
 }: {
   windowId: string;
   shown: boolean;
-  agent: string | null;
+  /** Every agent, A to Z. */
   profiles: readonly string[];
   lists: SkillLists;
   /** The "Search for:" box and the Search button: the window's access keys (Option+O,
@@ -89,6 +86,7 @@ export function AddSkills({
   const boxId = useId();
   const rowId = (i: number) => `${windowId}-hub-${i}`;
   const busy = search.state === 'searching';
+  const agent = profiles[0] ?? null;
 
   useEffect(() => {
     if (cursor < 0) return;
@@ -151,17 +149,17 @@ export function AddSkills({
 
   const focusRow = hits.length > 0 ? Math.max(0, cursor) : -1;
 
-  /** Add: the consent run goes to the picked agent when it may get the skill, else to the
-   * first that may (A to Z). The picked agent's list must be known first. */
+  /** Add: the consent run goes to the first agent that may get the skill (A to Z), so every
+   * agent's list must be settled first (the window reads them all as it opens). */
   async function add(hit: HubSkill) {
-    if (agent === null || adding !== null || preparing) return;
+    if (profiles.length === 0 || adding !== null || preparing) return;
     setPreparing(true);
     try {
-      await lists.load(agent).catch(() => undefined);
+      await Promise.allSettled(profiles.map((p) => lists.load(p)));
     } finally {
       setPreparing(false);
     }
-    const checkFor = checkAgent(agentRows(hit, profiles, lists.get), agent);
+    const checkFor = checkAgent(agentRows(hit, profiles, lists.get));
     if (checkFor === null) {
       showError(
         new NoticeError(
@@ -175,7 +173,6 @@ export function AddSkills({
 
   return (
     <div className="skills__add" hidden={!shown}>
-      <p className="skills__lead">{SEARCH_LEAD}</p>
       <div className="skills__top">
         <label htmlFor={boxId}>
           Search f<u>o</u>r:
@@ -250,7 +247,6 @@ export function AddSkills({
           hit={adding.hit}
           agents={profiles}
           checkFor={adding.checkFor}
-          current={agent}
           lists={lists}
           onBlocked={(check) => setAdding({ state: 'blocked', hit: adding.hit, check })}
           onFailed={(e) => {
