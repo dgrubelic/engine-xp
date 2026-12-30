@@ -8,7 +8,8 @@
  * selected task (#91's `kanbanShow`, through the app's one spawn function), asked again on each
  * tick of its board's read while the pane shows it: no timer of its own, never for the whole
  * list.
- * READ-ONLY. Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
+ * Read-only, except the InfoBar's Answer... button on a blocked task (#192: the Board opens
+ * Answer Task). Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { blockReason, kanbanShow, type TaskDetail, type TaskPlacement } from '../../hermes/board';
@@ -110,6 +111,8 @@ interface Props {
   onMenu: (anchor: HTMLElement, items: ContextMenuItem[]) => void;
   /** The Project line: open that desktop folder. */
   onOpenProject: (folderKey: string) => void;
+  /** Answer... in a blocked task's InfoBar (#192): the Board opens Answer Task. */
+  onAnswer?: () => void;
 }
 
 export function ReadingPane({ paneRef, task, tick, ...rest }: Props) {
@@ -140,6 +143,7 @@ function TaskView({
   onOpenChat,
   onMenu,
   onOpenProject,
+  onAnswer,
 }: Omit<Props, 'paneRef' | 'task' | 'tick'> & { task: BoardItem; shown: Shown | null }) {
   const detail = shown && 'detail' in shown ? shown.detail : null;
   const error = shown && 'error' in shown ? shown.error : null;
@@ -238,6 +242,11 @@ function TaskView({
             Blocked{block.kind !== null ? `: ${block.kind}` : ''}
           </p>
           {block.reason !== null && <p className="board__rp-text">{block.reason}</p>}
+          {onAnswer && (
+            <button type="button" className="board__rp-answer" onClick={onAnswer}>
+              Answer...
+            </button>
+          )}
         </div>
       )}
       {t.result != null && t.result !== '' && (

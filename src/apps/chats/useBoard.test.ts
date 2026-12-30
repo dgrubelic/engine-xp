@@ -285,6 +285,35 @@ describe('one serial read queue for every board (#128)', () => {
     expect(f.calls.some((c) => c.args.board === 'not-a-board')).toBe(false);
   });
 
+  it('readNow while that board is being read: one more read right after it, still one at a time (#192)', async () => {
+    const f = fake(boards(2), { default: [task('t_1', 'blocked')], b1: [task('t_2', 'blocked')] });
+    f.delay = 750;
+    start();
+    // boards list 0-750, default 750-1500; b1 (overdue since 750) would be next.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(listsOf(f, 'default').map((c) => c.at)).toEqual([750]);
+    // An unblock lands while default's read (started before it) is still running.
+    f.tasks.default = [task('t_1', 'ready')];
+    board.readNow('default');
+    await vi.advanceTimersByTimeAsync(500);
+    // default again at once after its answer (not 10 s later); b1 waits its turn.
+    expect(listsOf(f, 'default').map((c) => c.at)).toEqual([750, 1500]);
+    await vi.advanceTimersByTimeAsync(750);
+    expect(board.get()?.find((t) => t.board === 'default')?.status).toBe('ready');
+    // The same for another board (60 s otherwise).
+    expect(listsOf(f, 'b1').map((c) => c.at)).toEqual([2250]);
+    await vi.advanceTimersByTimeAsync(100);
+    f.tasks.b1 = [task('t_2', 'ready')];
+    board.readNow('b1');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(listsOf(f, 'b1').map((c) => c.at)).toEqual([2250, 3000]);
+    expect(board.get()?.find((t) => t.board === 'b1')?.status).toBe('ready');
+    expect(f.maxInFlight).toBe(1);
+    // Then back to the usual timers: no third read of b1 within its 60 s.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(listsOf(f, 'b1')).toHaveLength(2);
+  });
+
   it('the last reader leaving stops every read and drops the tasks', async () => {
     const f = fake(boards(2), { default: [task('t_1')] });
     start();

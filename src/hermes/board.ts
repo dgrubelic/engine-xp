@@ -249,6 +249,43 @@ export async function kanbanShow(
   return taskDetail(await call<unknown>('kanban_show', { connectionId, board, taskId }), taskId);
 }
 
+// ---- Board writes (#192; #193 adds the next) --------------------------------------------------
+// Only ever from a user's click. One Hermes call each, on the task's own board, no profile.
+
+function checkWrite(verb: string, board: string, taskId: string) {
+  if (!isTaskId(taskId)) {
+    throw new HermesError({
+      kind: 'spawn',
+      command: `hermes kanban ${verb}`,
+      message: `not a task id Hermes uses: ${JSON.stringify(taskId)}`,
+    });
+  }
+  if (!isBoardSlug(board)) throw refuseBoard(`hermes kanban ${verb}`, board);
+}
+
+/** `hermes kanban --board <slug> comment -- <task> <text>`: `text` goes as ONE argument,
+ * unchanged. Resolves with what Hermes printed. */
+export async function kanbanComment(
+  connectionId: string,
+  board: string,
+  taskId: string,
+  text: string,
+): Promise<string> {
+  checkWrite('comment', board, taskId);
+  return call<string>('kanban_comment', { connectionId, board, taskId, text });
+}
+
+/** `hermes kanban --board <slug> unblock -- <task>` (no `--reason`: no comment of Hermes's
+ * own). Resolves with what Hermes printed. */
+export async function kanbanUnblock(
+  connectionId: string,
+  board: string,
+  taskId: string,
+): Promise<string> {
+  checkWrite('unblock', board, taskId);
+  return call<string>('kanban_unblock', { connectionId, board, taskId });
+}
+
 /** Checks the shape of a `show --json` answer; anything else fails visibly, no repair. */
 export function taskDetail(json: unknown, taskId: string): TaskDetail {
   const d = json as Partial<Record<keyof TaskDetail, unknown>> | null;

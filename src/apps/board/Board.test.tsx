@@ -716,7 +716,8 @@ describe('Board reading pane', () => {
     ]);
     const info = within(pane()).getByRole('group', { name: 'Block reason' });
     expect(info.textContent).toBe(
-      'Blocked: needs_inputWhich matters more: the monthly price or the card fees?',
+      // Answer... (#192) ends the InfoBar.
+      'Blocked: needs_inputWhich matters more: the monthly price or the card fees?Answer...',
     );
     expect(paneTitle()).toBe('Compare 3 till systems');
     expect(field('Task ID:')).toBe(t1.id);

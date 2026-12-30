@@ -6,7 +6,8 @@
  * (and, with 2+ Hermes boards, the Board: filter beside it, #128), and Outlook's "Filter
  * Applied" in the folder banner and status bar.
  *
- * READ-ONLY. Every task comes from the shared read of every Hermes board (`useBoardRead`, the
+ * One write: Answer... on a blocked task (#192, `AnswerTaskDialog`), from the reading pane, the
+ * Actions menu or the row's right-click menu. Every task comes from the shared read of every Hermes board (`useBoardRead`, the
  * same one Chats and Wingy use; current board every 10 s, the others every 60 s): no second
  * poll, no `kanban stats`. A task is its board + id (`taskKey`) everywhere here.
  * Done tasks are in that read: the Done folder and the done part of agent and project folders
@@ -27,7 +28,7 @@ import { useShowError } from '../../hermes/errorContext';
 import { HermesGate } from '../../hermes/HermesGate';
 import { useProjects } from '../../hermes/projectsContext';
 import { iconUrl } from '../../icons';
-import type { ContextMenuItem } from '../../shell/ContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../../shell/ContextMenu';
 import { useWindowManager } from '../../wm/context';
 import { useDropMenu } from '../explorer/dropMenu';
 import { MenuBar } from '../explorer/Explorer';
@@ -35,7 +36,8 @@ import { usePlaces } from '../explorer/places';
 import { navKey } from '../explorer/navigation';
 import { Grip, Toolbar, ToolbarButton, ToolbarSeparator } from '../explorer/Toolbar';
 import { useBoardRead } from '../chats/useBoard';
-import { taskKey } from '../chats/contacts';
+import { isNeedsYou, taskKey } from '../chats/contacts';
+import { AnswerTaskDialog } from './AnswerTaskDialog';
 import type { AppProps } from '../types';
 import { boardAsk, subscribeBoardAsk, type BoardLink } from './boardLinks';
 import { ReadingPane } from './ReadingPane';
@@ -122,6 +124,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const [revealing, setRevealing] = useState<string | null>(null);
   const [sectionsShut, setSectionsShut] = useState<ReadonlySet<string>>(new Set());
   const [doneLimit, setDoneLimit] = useState(DONE_PAGE);
+  // Answer Task (#192): the blocked task being answered, and the row's right-click menu.
+  const [answering, setAnswering] = useState<BoardItem | null>(null);
+  const [rowMenu, setRowMenu] = useState<{
+    task: BoardItem;
+    at: { x: number; y: number };
+    row: HTMLElement;
+  } | null>(null);
+  // Where focus goes once Answer Task closes (its opener may be a menu item that is gone);
+  // `untilUnblocked`: after a Send, also when the row leaves the list on the next read.
+  const answerFocus = useRef<{ key: string; untilUnblocked: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLUListElement>(null);
@@ -328,6 +340,50 @@ function BoardWindow({ windowId }: { windowId: string }) {
     if (row) row.scrollIntoView({ block: 'nearest' });
     else scrollToRow.current = jumped.taskId;
   }, [jumped]);
+
+  // After Answer Task: focus that had nowhere to go (the menu item that opened the dialog is
+  // gone; after Send the row leaves Needs you on the next read) lands on the task's row, else
+  // the list's Tab stop, else the reading pane. Focus elsewhere is left alone.
+  useEffect(() => {
+    const want = answerFocus.current;
+    if (want === null || answering !== null) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) {
+      const list = listRef.current;
+      const row =
+        list?.querySelector<HTMLElement>(`[data-task="${CSS.escape(want.key)}"]`) ??
+        list?.querySelector<HTMLElement>('[data-nav][tabindex="0"]');
+      (row ?? paneRef.current)?.focus();
+    }
+    const t = tasks.find((x) => taskKey(x) === want.key);
+    if (!want.untilUnblocked || !t || !isNeedsYou(t)) answerFocus.current = null;
+  });
+
+  function answer(t: BoardItem) {
+    setRowMenu(null);
+    setAnswering(t);
+  }
+
+  function closeAnswer(sent: boolean) {
+    const t = answering;
+    if (!t) return;
+    answerFocus.current = { key: taskKey(t), untilUnblocked: sent };
+    setAnswering(null);
+    // The task's board at once, not on the next poll: it leaves Needs you (#192).
+    if (sent) readNow(t.board);
+  }
+
+  function openRowMenu(t: BoardItem, row: HTMLElement, point?: { x: number; y: number }) {
+    const box = rootRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const rect = row.getBoundingClientRect();
+    setSelected(taskKey(t));
+    setRowMenu({
+      task: t,
+      at: { x: (point?.x ?? rect.left + 24) - box.left, y: (point?.y ?? rect.bottom) - box.top },
+      row,
+    });
+  }
 
   function go(next: FolderId) {
     if (next === current) return;
@@ -552,6 +608,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
         { label: 'Needs you', onSelect: () => go(NEEDS_YOU) },
       ],
     },
+    // Outlook's Actions menu, for the selected task. Only while it has a command that works
+    // (no greyed look-alikes): Answer... on a blocked task (#192).
+    ...(selectedTask && isNeedsYou(selectedTask)
+      ? [
+          {
+            label: 'Actions',
+            items: [{ label: 'Answer...', onSelect: () => answer(selectedTask) }],
+          },
+        ]
+      : []),
   ];
 
   const projectOptions = [
@@ -781,6 +847,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
                               onSelect={() => setSelected(key)}
                               onOpen={() => openTask(key)}
                               onKey={(e) => listKey(e, listRef.current, setSelected)}
+                              onMenu={(row, point) => openRowMenu(t, row, point)}
                             />
                           </li>
                         );
@@ -816,10 +883,47 @@ function BoardWindow({ windowId }: { windowId: string }) {
             onOpenChat={openChat}
             onMenu={chatMenu.open}
             onOpenProject={openProjectFolder}
+            onAnswer={selectedTask ? () => answer(selectedTask) : undefined}
           />
         )}
       </div>
       {chatMenu.render()}
+      {rowMenu && (
+        <ContextMenu
+          label={rowMenu.task.title}
+          at={rowMenu.at}
+          returnFocus={rowMenu.row}
+          onClose={() => setRowMenu(null)}
+          items={[
+            {
+              label: 'Open',
+              isDefault: true,
+              onSelect: () => {
+                setRowMenu(null);
+                openTask(taskKey(rowMenu.task));
+              },
+            },
+            ...(isNeedsYou(rowMenu.task)
+              ? [
+                  {
+                    label: 'Answer...',
+                    separatorBefore: true,
+                    onSelect: () => answer(rowMenu.task),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+      {answering && (
+        <AnswerTaskDialog
+          task={answering}
+          boardLabel={multi ? boardName(answering.board, boards) : null}
+          onSent={() => closeAnswer(true)}
+          onFailed={() => readNow(answering.board)}
+          onClose={() => closeAnswer(false)}
+        />
+      )}
       <div className="explorer__status board__status">
         {filtered && <p className="board__status-filter">Filter Applied</p>}
         <p className="explorer__status-main" role="status">
@@ -899,6 +1003,8 @@ interface RowProps {
   onSelect: () => void;
   onOpen: () => void;
   onKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
+  /** Right-click (at the pointer) or Shift+F10 / the context-menu key (under the row). */
+  onMenu: (row: HTMLElement, point?: { x: number; y: number }) => void;
 }
 
 /** One task: two lines (title + time; agent · status · [board ·] project) or the wide table's
@@ -915,6 +1021,7 @@ function TaskRow({
   onSelect,
   onOpen,
   onKey,
+  onMenu,
 }: RowProps) {
   const agent = t.assignee ?? NO_ASSIGNEE;
   const time = timeText(rowTime(t), now);
@@ -931,10 +1038,20 @@ function TaskRow({
       onClick={onSelect}
       onFocus={onSelect}
       onDoubleClick={onOpen}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // A context menu from the keyboard has no pointer position: open under the row.
+        const fromKeys = e.clientX === 0 && e.clientY === 0;
+        onMenu(e.currentTarget, fromKeys ? undefined : { x: e.clientX, y: e.clientY });
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           onOpen();
+        } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          // Handled here: browsers differ on whether these keys send a contextmenu event.
+          e.preventDefault();
+          onMenu(e.currentTarget);
         } else onKey(e);
       }}
     >

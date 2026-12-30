@@ -92,6 +92,11 @@ export class SharedBoard {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private busy = false;
+  /** The read running now (`BOARDS_JOB` or a slug), null when none. */
+  private running: string | null = null;
+  /** Boards asked for by `readNow` while their read was already running: read again right
+   * after it (that read may have started before the change the caller wants to see). */
+  private again = new Set<string>();
   private run = 0;
 
   constructor(private readonly connectionId: string) {}
@@ -118,6 +123,8 @@ export class SharedBoard {
       if (this.readers.length > 0) return;
       this.run += 1;
       this.busy = false;
+      this.running = null;
+      this.again.clear();
       clearTimeout(this.timer);
       this.boards = null;
       this.current = null;
@@ -152,9 +159,16 @@ export class SharedBoard {
     this.pump();
   };
 
-  /** Read this board next (the user picked it in the Board: drop-down). */
+  /** Read this board next (the user picked it in the Board: drop-down, or a write such as
+   * Answer Task's unblock just changed it). If that board's read is running, it is read
+   * again right after that one ends (still one read at a time). */
   readNow = (slug: string) => {
-    if (this.readers.length === 0 || !this.due.has(slug)) return;
+    if (this.readers.length === 0) return;
+    if (slug === this.running) {
+      this.again.add(slug);
+      return;
+    }
+    if (!this.due.has(slug)) return;
     this.due.set(slug, Date.now());
     this.pump();
   };
@@ -200,6 +214,7 @@ export class SharedBoard {
     const run = this.run;
     const key = job.kind === 'boards' ? BOARDS_JOB : job.slug;
     this.busy = true;
+    this.running = key;
     this.due.delete(key);
     try {
       if (job.kind === 'boards') {
@@ -228,8 +243,12 @@ export class SharedBoard {
     }
     if (run !== this.run) return;
     this.busy = false;
+    this.running = null;
+    const again = this.again.delete(key);
     const known = key === BOARDS_JOB || this.boards?.some((b) => b.slug === key);
-    if (known && !this.due.has(key)) this.due.set(key, Date.now() + this.interval(key));
+    // Asked for again meanwhile: next in line, before reads that are merely overdue.
+    if (known && again) this.due.set(key, 0);
+    else if (known && !this.due.has(key)) this.due.set(key, Date.now() + this.interval(key));
     this.publish();
     this.pump();
   }

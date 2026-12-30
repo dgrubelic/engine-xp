@@ -763,3 +763,113 @@ button.board-chip.xp-plain:focus-visible {
   flex: 1;
   margin: 0;
 }
+
+/* ---- Answer Task (#192) ---------------------------------------------------------------------
+   A window-owned modal over the Board (as Add an agent over Chats): Outlook 2003's reply form
+   (To / Subject-style header, then the message box) in XP dialog chrome. The block reason is
+   quoted read-only in the reading pane's InfoBar colours. */
+.board__modal {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 8%);
+}
+
+.answer-task {
+  width: min(420px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.answer-task__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.answer-task__fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 8px;
+  margin: 0 0 4px;
+}
+
+.answer-task__fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.answer-task__id,
+.answer-task__dim {
+  color: #5f5f5f;
+}
+
+.answer-task__quote {
+  flex: none;
+  max-height: 7.5em;
+  overflow: auto;
+  padding: 4px 6px;
+  background: #ffffe1;
+  border: 1px solid #aca899;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.answer-task__quote p {
+  margin: 0;
+}
+
+.answer-task__kind {
+  font-weight: 700;
+}
+
+.answer-task__body label {
+  margin-top: 4px;
+}
+
+/* XP.css resets textareas to border 0; an XP text box has the 1 px #7f9db9 frame on white. */
+.answer-task__body textarea {
+  flex: none;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  padding: 2px 3px;
+  resize: none;
+  font: inherit;
+}
+
+/* XP progress text: on the button row, left of the buttons; empty while idle. */
+.answer-task__status {
+  margin: 0 auto 0 0;
+}
+
+/* 4 px body gap + 7 px = 11 px (7 DLU) between the text box and the buttons. */
+.answer-task__buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+/* While Hermes runs the buttons keep focus (aria-disabled, not disabled) but look greyed like
+   the other dialogs' disabled buttons: grey text, no default-button ring, no hover/press. */
+.answer-task .answer-task__buttons button[aria-disabled='true'] {
+  color: rgb(0 0 0 / 40%);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.answer-task .answer-task__buttons button[aria-disabled='true'] u {
+  border-bottom-color: currentcolor;
+}
+
+/* Answer... sits at the end of the blocked task's InfoBar (#192), left-aligned under the
+   reason, as a standard XP push button. */
+.board__rp-answer {
+  margin-top: 4px;
+}

@@ -148,6 +148,59 @@ pub fn valid_task_id(id: &str) -> bool {
     })
 }
 
+// ---- Board writes (#192 Answer; #193 adds the next) ------------------------------------------
+// Each write is ONE Hermes call, only ever from the user's click, on the task's own board
+// (named before the verb, as for the reads). The task id sits after `--`, so nothing that
+// follows it can be read as an option. No profile is named: Hermes records its own default
+// author for a CLI call.
+
+/// The argv of a board write: `kanban --board <slug> <verb> -- <task> [rest...]`.
+fn write_args<'a>(
+    verb: &'a str,
+    board: &'a str,
+    task_id: &'a str,
+    rest: &[&'a str],
+) -> Result<Vec<&'a str>, HermesError> {
+    if !valid_task_id(task_id) {
+        return Err(HermesError::Spawn {
+            command: format!("hermes kanban {verb}"),
+            message: format!("not a task id Hermes uses: {task_id:?}"),
+        });
+    }
+    let mut verb_args = vec![verb, "--", task_id];
+    verb_args.extend_from_slice(rest);
+    board_args(&format!("kanban {verb}"), board, &verb_args)
+}
+
+/// `hermes kanban --board <slug> comment -- <task> <text>`: the text as ONE argv element,
+/// whatever it holds (lines, quotes, a leading `-`); Hermes stores it as the comment body.
+/// Text that is empty or only whitespace never runs (Hermes would refuse it with a traceback).
+/// Returns what Hermes printed.
+pub fn kanban_comment(
+    hermes: &Path,
+    board: &str,
+    task_id: &str,
+    text: &str,
+) -> Result<String, HermesError> {
+    if text.trim().is_empty() {
+        return Err(HermesError::Spawn {
+            command: "hermes kanban comment".into(),
+            message: "no text to send".into(),
+        });
+    }
+    let args = write_args("comment", board, task_id, &[text])?;
+    Ok(spawn_hermes(hermes, &args, BOARD)?.stdout)
+}
+
+/// `hermes kanban --board <slug> unblock -- <task>`: blocked (or scheduled) -> Hermes's
+/// resume phase (ready, or todo while parents are open). Without `--reason`, so Hermes adds
+/// no comment of its own. A task that is not blocked any more: Hermes's refusal (stderr,
+/// exit 1) comes back as is. Returns what Hermes printed.
+pub fn kanban_unblock(hermes: &Path, board: &str, task_id: &str) -> Result<String, HermesError> {
+    let args = write_args("unblock", board, task_id, &[])?;
+    Ok(spawn_hermes(hermes, &args, BOARD)?.stdout)
+}
+
 /// `hermes -p <profile> project list` (active projects; the text, parsed in `projects`).
 pub fn project_list(hermes: &Path, profile: &str) -> Result<String, HermesError> {
     Ok(spawn_hermes(hermes, &["-p", profile, "project", "list"], QUICK)?.stdout)
@@ -1000,6 +1053,96 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
             }
         }
         assert_eq!(argv(&h), "");
+    }
+
+    /// A fake Hermes that logs one arg per line (`--end--` after each call), then runs `body`.
+    fn writer(name: &str, body: &str) -> FakeHermes {
+        fake_hermes_in(
+            name,
+            &format!("printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\n{body}"),
+        )
+    }
+
+    #[test]
+    fn kanban_comment_puts_the_text_in_one_arg_after_the_id() {
+        let h = writer("comment", "echo 'Comment added to t_8835da72'");
+        // Lines, quotes, shell characters and a leading dash: one argv element, unchanged.
+        let text = "-h Use the blue logo.\nNot \"red\"; $(id) `x` 'y'";
+        let out = kanban_comment(&h, "site-2", "t_8835da72", text).unwrap();
+        assert_eq!(out, "Comment added to t_8835da72\n");
+        assert_eq!(
+            argv(&h),
+            format!("kanban\n--board\nsite-2\ncomment\n--\nt_8835da72\n{text}\n--end--\n")
+        );
+    }
+
+    #[test]
+    fn kanban_unblock_names_the_board_and_adds_no_reason() {
+        let h = writer("unblock", "echo 'Unblocked t_8835da72'");
+        assert_eq!(
+            kanban_unblock(&h, "default", "t_8835da72").unwrap(),
+            "Unblocked t_8835da72\n"
+        );
+        assert_eq!(
+            argv(&h),
+            "kanban\n--board\ndefault\nunblock\n--\nt_8835da72\n--end--\n"
+        );
+    }
+
+    #[test]
+    fn board_writes_refuse_bad_ids_boards_and_empty_text_before_anything_runs() {
+        let h = writer("writebad", "exit 0");
+        for id in ["", "-h", "t_x", "t_1;id", "t_1\n", "--"] {
+            assert!(matches!(
+                kanban_comment(&h, "default", id, "x"),
+                Err(HermesError::Spawn { .. })
+            ));
+            match kanban_unblock(&h, "default", id) {
+                Err(HermesError::Spawn { command, .. }) => {
+                    assert_eq!(command, "hermes kanban unblock")
+                }
+                other => panic!("{id:?}: {other:?}"),
+            }
+        }
+        for bad in ["", "-h", "A", "a b", "switch default"] {
+            assert!(matches!(
+                kanban_comment(&h, bad, "t_1", "x"),
+                Err(HermesError::Spawn { .. })
+            ));
+            assert!(matches!(
+                kanban_unblock(&h, bad, "t_1"),
+                Err(HermesError::Spawn { .. })
+            ));
+        }
+        for empty in ["", " ", "\n\t "] {
+            match kanban_comment(&h, "default", "t_1", empty) {
+                Err(HermesError::Spawn { message, .. }) => assert_eq!(message, "no text to send"),
+                other => panic!("{empty:?}: {other:?}"),
+            }
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn unblock_refusal_comes_back_as_hermes_wrote_it() {
+        // Hermes 1.1.0 `_cmd_unblock` on a task that is not blocked: stderr, exit 1.
+        let h = writer(
+            "unblockfail",
+            "echo 'cannot unblock t_1 (not blocked/scheduled?)' >&2; exit 1",
+        );
+        match kanban_unblock(&h, "default", "t_1") {
+            Err(HermesError::Exit {
+                stderr,
+                code,
+                command,
+                ..
+            }) => {
+                assert_eq!(stderr, "cannot unblock t_1 (not blocked/scheduled?)\n");
+                assert_eq!(code, Some(1));
+                assert_eq!(command, "hermes kanban --board default unblock -- t_1");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
