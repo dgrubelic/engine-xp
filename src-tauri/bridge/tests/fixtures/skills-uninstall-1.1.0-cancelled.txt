@@ -1,0 +1,4 @@
+
+Uninstall 'openhue'?
+Confirm [y/N]: Cancelled.
+

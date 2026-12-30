@@ -105,6 +105,20 @@ export function skillsInstall(
 }
 
 /**
+ * Remove for ONE agent (#200), only after the user's Yes: `hermes -p <profile> skills
+ * uninstall --yes -- <name>`. Resolves with Hermes's `Uninstalled '<n>' from <p>` line. A
+ * cancelled removal rejects (kind `unchanged`, Hermes's text in `output`), a refusal (not a hub
+ * skill) rejects with Hermes's exit and text: never a success.
+ */
+export function skillUninstall(
+  connectionId: string,
+  profile: string,
+  name: string,
+): Promise<string> {
+  return call<string>('skills_uninstall', { connectionId, profile, name });
+}
+
+/**
  * Turn Off / Turn On (#197), only on the user's click: the bridge reads the agent's global
  * `skills.disabled`, changes this one name, writes the list back as one JSON value and reads it
  * again (a write the list does not show rejects with kind `unchanged`). Resolves with the list

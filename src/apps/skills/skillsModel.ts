@@ -106,19 +106,44 @@ export function isOffEverywhere(row: SkillRow): boolean {
   return !isEssential(row) && row.on === 0;
 }
 
-/** Hermes's source cell in words: builtin -> Built-in, local -> Local, a hub source by name
- * (`github` -> GitHub); anything else as Hermes prints it. */
+/** Hermes's own names for its hub sources (Hermes 1.1.0's web Skills hub labels and its
+ * "Official" badge), so a source reads the way Hermes shows it, never as the raw id. */
+const HUB_SOURCE_WORDS: Record<string, string> = {
+  github: 'GitHub',
+  official: 'Official',
+  'hermes-index': 'Hermes Index',
+  'well-known': 'Well-Known',
+  url: 'Direct URL',
+  lobehub: 'LobeHub',
+  'browse-sh': 'browse.sh',
+};
+
+/** Hermes's source cell in words: builtin -> Built-in, local -> Local, a hub source by
+ * Hermes's own name for it (`github` -> GitHub, `official` -> Official); anything else as
+ * Hermes prints it. */
 export function sourceWord(source: string): string {
   switch (source) {
     case 'builtin':
       return 'Built-in';
     case 'local':
       return 'Local';
-    case 'github':
-      return 'GitHub';
     default:
-      return source;
+      return HUB_SOURCE_WORDS[source] ?? source;
   }
+}
+
+/** Remove... (#200) is on hub-skill rows only: built-in and local skills (and hermes-agent,
+ * which is built-in) are not Hermes hub installs, so `skills uninstall` has nothing to take. */
+export function canRemove(row: SkillRow): boolean {
+  return !isEssential(row) && row.source !== 'builtin' && row.source !== 'local';
+}
+
+/** The question in Confirm Skill Removal (#200; XP ARP asked "Are you sure you want to remove
+ * X from your computer?"): the skill by name and where it goes from. */
+export function removeQuestion(row: SkillRow): string {
+  const agents = row.copies.map((c) => c.agent);
+  const from = agents.length === 1 ? agents[0] : `${agents.length} agents`;
+  return `Are you sure you want to remove \u201c${row.name}\u201d from ${from}?`;
 }
 
 /** Hermes's trust cell in words, capitalised like the Source column: builtin -> Built-in,
@@ -134,6 +159,8 @@ export function trustWord(trust: string): string {
       return 'Trusted';
     case 'community':
       return 'Community';
+    case 'official':
+      return 'Official';
     default:
       return trust;
   }

@@ -318,6 +318,9 @@ export function SkillProperties({ of, agents, lists, onClose }: Props) {
           className={`window skill-props${busy ? ' skill-props--busy' : ''}`}
           role="dialog"
           aria-modal="true"
+          // A click on a blank spot (face, title bar, empty tab area) focuses the frame, not the
+          // Skills window behind, so Esc and Enter keep working (#200).
+          tabIndex={-1}
           aria-labelledby={titleId}
         >
           <div className={`title-bar${installing ? ' inactive' : ''}`}>

@@ -494,6 +494,35 @@ pub fn skill_install(
     skills::parse_install(&out.stdout, &command)
 }
 
+/// `skills uninstall` removes local files only; room for a cold start.
+const UNINSTALL: Duration = Duration::from_secs(60);
+
+/// Remove for ONE agent (#200), only after the user's Yes: `hermes -p <profile> skills
+/// uninstall --yes -- <name>` (`--yes` = Hermes's own non-interactive confirm). The profile
+/// and the name are each ONE argv element, checked before any call (a name starting with `-`
+/// is refused). Returns Hermes's `Uninstalled '<n>' from <p>` line. Hermes refuses anything
+/// that is not hub-installed (exit 1, its `Error:` line on stdout, passed on as is), so an
+/// agent's own built-in or local skill of that name is never touched. A cancelled removal
+/// (exit 0) is an error too, never a success.
+pub fn skill_uninstall(hermes: &Path, profile: &str, name: &str) -> Result<String, HermesError> {
+    let command = format!("hermes -p {profile} skills uninstall");
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if !skills::valid_skill_name(name) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a skill name Hermes listed: {name:?}"),
+        });
+    }
+    let args = ["-p", profile, "skills", "uninstall", "--yes", "--", name];
+    let out = spawn_hermes(hermes, &args, UNINSTALL)?;
+    skills::parse_uninstall(&out.stdout, &command)
+}
+
 /// `hermes -p <profile> config get skills.disabled` -> the agent's global off list. Hermes
 /// 1.1.0 answers exit 1 "Config key not set: skills.disabled" when there is none: that is an
 /// empty list; any other failure comes back as Hermes wrote it.
@@ -1464,6 +1493,70 @@ esac"#,
             skill_install_check(&h, "xp199b", "openai/skills/no-such-skill-xp199"),
             Err(HermesError::Exit { .. })
         ));
+    }
+
+    #[test]
+    fn an_uninstall_is_one_run_per_agent_with_yes_and_the_name_as_one_arg() {
+        let h = install_fake("uninstall-ok", "skills-uninstall-1.1.0-removed.txt", 0);
+        assert_eq!(
+            skill_uninstall(&h, "xp200a", "openhue").unwrap(),
+            "Uninstalled 'openhue' from smart-home/openhue"
+        );
+        assert_eq!(
+            argv(&h),
+            "-p\nxp200a\nskills\nuninstall\n--yes\n--\nopenhue\n--end--\nstdin:eof\n"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_or_refused_uninstall_is_an_error_with_hermes_text() {
+        // Cancelled: exit 0 in Hermes 1.1.0, never a success.
+        let h = install_fake(
+            "uninstall-cancel",
+            "skills-uninstall-1.1.0-cancelled.txt",
+            0,
+        );
+        match skill_uninstall(&h, "xp200a", "openhue") {
+            Err(HermesError::Unchanged { output, .. }) => {
+                assert!(output.ends_with("Confirm [y/N]: Cancelled."));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Refused (an agent's own local copy is not a hub skill): exit 1, Hermes's words.
+        let h = install_fake("uninstall-local", "skills-uninstall-1.1.0-not-hub.txt", 1);
+        match skill_uninstall(&h, "xp200c", "openhue") {
+            Err(HermesError::Exit { code, stdout, .. }) => {
+                assert_eq!(code, Some(1));
+                assert!(stdout.starts_with("Error: 'openhue' is not a hub-installed skill"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Exit 0 without "Uninstalled": not a success either.
+        let h = install_fake("uninstall-odd", "skills-install-1.1.0-installed.txt", 0);
+        assert!(matches!(
+            skill_uninstall(&h, "xp200a", "openhue"),
+            Err(HermesError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn the_uninstall_call_refuses_bad_input_before_any_call() {
+        let h = fake("uninstall-refuse");
+        for (profile, name) in [
+            ("../x", "openhue"),
+            ("xp200a", "-h"),
+            ("xp200a", "--yes"),
+            ("xp200a", ""),
+            ("xp200a", "a b"),
+            ("xp200a", "a/b"),
+            ("xp200a", "a\nb"),
+        ] {
+            assert!(matches!(
+                skill_uninstall(&h, profile, name),
+                Err(HermesError::Spawn { .. })
+            ));
+        }
+        assert_eq!(argv(&h), "");
     }
 
     #[test]

@@ -84,7 +84,8 @@ pub enum HermesError {
     /// system's own error text. Not a Hermes call.
     File { command: String, message: String },
     /// Hermes reported success, but reading the value back shows nothing changed (#197: a
-    /// `config set` the list does not reflect). `output` is what the write printed.
+    /// `config set` the list does not reflect), or exited 0 without doing it (#200: a
+    /// cancelled `skills uninstall`). `output` is what Hermes printed.
     Unchanged {
         command: String,
         message: String,

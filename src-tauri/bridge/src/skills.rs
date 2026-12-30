@@ -960,6 +960,42 @@ pub fn parse_install(stdout: &str, command: &str) -> Result<InstallResult, Herme
     }
 }
 
+/// A name for `skills uninstall` (#200): a skill name as Hermes listed it, ONE argv element
+/// after `--`. Refused before any call: empty, over 200 characters, starting with `-` (never
+/// an option, even after `--`), or holding whitespace, control characters or a path separator.
+pub fn valid_skill_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= 200
+        && !name.starts_with('-')
+        && !name
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '\\')
+}
+
+/// `skills uninstall --yes -- <name>` stdout (exit 0) -> Hermes's `Uninstalled '<n>' from <p>`
+/// line. Hermes 1.1.0 exits 0 when the removal was cancelled too (`Cancelled.` after its
+/// `Confirm [y/N]:`, verified live without `--yes`): that is [`HermesError::Unchanged`] with
+/// Hermes's text, never a success. Anything else without the `Uninstalled '` line is a parse
+/// error. A refusal (not a hub skill, unsafe path) exits 1 and never reaches this.
+pub fn parse_uninstall(stdout: &str, command: &str) -> Result<String, HermesError> {
+    let lines = lines_of(stdout);
+    if let Some(l) = lines.iter().find(|l| l.starts_with("Uninstalled '")) {
+        return Ok(l.to_string());
+    }
+    if lines.iter().any(|l| l.ends_with("Cancelled.")) {
+        return Err(HermesError::Unchanged {
+            command: command.to_string(),
+            message: "Hermes cancelled the removal".into(),
+            output: stdout.trim().to_string(),
+        });
+    }
+    Err(HermesError::Parse {
+        command: command.to_string(),
+        message: "Hermes did not print \"Uninstalled\"".into(),
+        output: stdout.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

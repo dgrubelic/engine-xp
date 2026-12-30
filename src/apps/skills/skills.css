@@ -320,9 +320,14 @@
   overflow-wrap: anywhere;
 }
 
-/* XP's focus rectangle on the blue row: dotted, in a colour that shows on the blue. */
-.skills__list--installed:focus .skills__row--open.skills__row--cursor,
-.skills__list--installed:focus-visible .skills__row--open.skills__row--cursor {
+/* Installed rows take the focus themselves (#200): XP's dotted focus rectangle on the focused
+   row; on the blue row in a colour that shows on the blue. */
+.skills__list--installed .skills__row:focus {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+}
+
+.skills__list--installed .skills__row--open:focus {
   outline-color: #f0c000;
 }
 
@@ -666,6 +671,26 @@
   grid-column: 1 / -1;
   display: flex;
   justify-content: center;
+}
+
+/* Remove (#200) when an agent failed: #199's result lines, one per agent, Hermes's text. */
+.skill-remove__results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.skill-remove__results li + li {
+  margin-top: 3px;
+}
+
+/* Dialog frames take the focus on a click on a blank spot (#200: QA minor of #204), so Esc and
+   Enter keep working; the frame itself shows no ring. */
+.skill-props:focus,
+.skill-remove:focus {
+  outline: none;
 }
 
 /* ---- Properties (#204) -------------------------------------------------------------------

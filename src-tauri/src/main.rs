@@ -145,6 +145,22 @@ async fn skills_install(
     .await
 }
 
+/// Remove for ONE agent (#200), only after the user's Yes: `hermes -p <profile> skills
+/// uninstall --yes -- <name>`. The window calls it once per agent that has the hub skill, one
+/// after another. Returns Hermes's `Uninstalled ...` line; a cancelled removal is an error.
+#[tauri::command]
+async fn skills_uninstall(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    name: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_uninstall(&h, &profile, &name)
+    })
+    .await
+}
+
 /// Turn Off / Turn On in the Skills window (#197), only from the user's click: one name in the
 /// agent's global `skills.disabled` list (read, change, write, read back). Returns the list as
 /// read back.
@@ -1090,6 +1106,7 @@ fn main() {
             skills_search,
             skills_install_check,
             skills_install,
+            skills_uninstall,
             skills_set_enabled,
             skills_text,
             skills_inspect,

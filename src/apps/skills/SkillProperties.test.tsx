@@ -152,10 +152,10 @@ async function ready() {
   await tick();
 }
 
-const list = () => screen.getByRole('listbox', { name: 'Skills' });
+const list = () => screen.getByRole('list', { name: 'Skills' });
 const row = (name: string) =>
   within(list())
-    .getAllByRole('option')
+    .getAllByRole('listitem')
     .find((r) => r.querySelector('.skills__name')?.textContent === name) as HTMLElement;
 const dialog = (name: string) => screen.getByRole('dialog', { name: `${name} Properties` });
 
@@ -218,13 +218,14 @@ describe('Properties (#204): General tab', () => {
 
   it('Enter, double-click and Option+Enter on the list open Properties too', async () => {
     await ready();
-    list().focus();
-    fireEvent.keyDown(list(), { key: 'ArrowDown' }); // row 0 opens
-    fireEvent.keyDown(list(), { key: 'Enter' });
+    const first = within(list()).getAllByRole('listitem')[0]!;
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' }); // row 0 opens
+    fireEvent.keyDown(first, { key: 'Enter' });
     await tick();
     expect(screen.getByRole('dialog').getAttribute('aria-labelledby')).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    expect(document.activeElement).toBe(list());
+    expect(document.activeElement).toBe(first);
     fireEvent.doubleClick(row('humanizer').querySelector('.skills__name')!);
     await tick();
     expect(dialog('humanizer')).toBeTruthy();
@@ -234,7 +235,26 @@ describe('Properties (#204): General tab', () => {
     expect(dialog('humanizer')).toBeTruthy();
     // Space only opens a row (no dialog).
     fireEvent.keyDown(dialog('humanizer'), { key: 'Escape' });
-    fireEvent.keyDown(list(), { key: ' ' });
+    fireEvent.keyDown(row('humanizer'), { key: ' ' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a click on a blank spot of the dialog keeps the focus in it: Esc and Enter still work', async () => {
+    await ready();
+    await openProperties('humanizer');
+    const d = dialog('humanizer');
+    // A browser focuses the nearest focusable ancestor of a blank spot: the dialog frame.
+    expect(d.tabIndex).toBe(-1);
+    d.focus();
+    expect(document.activeElement).toBe(d);
+    fireEvent.keyDown(d, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await openProperties('humanizer');
+    dialog('humanizer').focus();
+    await act(async () => {
+      fireEvent.keyDown(dialog('humanizer'), { key: 'Enter' }); // OK, nothing changed
+      await Promise.resolve();
+    });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

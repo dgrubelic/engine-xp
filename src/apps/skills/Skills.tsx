@@ -11,13 +11,19 @@ import {
 } from 'react';
 import { hermes, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
+import { skillUninstall } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
+import { ConfirmDeleteDialog } from '../deleteChat/ConfirmDeleteDialog';
+import { isDeleteKey } from '../deleteChat/deleteChatContext';
 import type { AppProps } from '../types';
 import { AddSkills } from './AddSkills';
+import { RemoveFailedDialog } from './RemoveFailedDialog';
+import { removeMessage, type RemoveResult } from './removeModel';
 import { SkillProperties } from './SkillProperties';
 import { createSkillLists, type SkillLists } from './skillLists';
 import {
   agentsAtoZ,
+  canRemove,
   failedText,
   findStatus,
   isEssential,
@@ -25,6 +31,7 @@ import {
   matchesFind,
   mergeLists,
   nextIndex,
+  removeQuestion,
   rowName,
   rowStatus,
   SORT_LABELS,
@@ -42,6 +49,9 @@ export const SKILLS_APP = 'skills';
 /** XP's own words while Add or Remove Programs read its list. */
 export const WAIT_TEXT = 'Please wait while the list is being populated...';
 
+/** Title of the Yes/No box before Remove (#200). */
+export const REMOVE_TITLE = 'Confirm Skill Removal';
+
 /** Rows moved by Page Up / Page Down. */
 const PAGE = 8;
 
@@ -58,18 +68,28 @@ const PAGE_LABELS: Record<SkillsPage, ReactNode> = {
   ),
 };
 
+/** Remove (#200) while it runs: the Yes/No box, Hermes at work, or the per-agent results. */
+type Removal =
+  | { state: 'confirm'; row: SkillRow; from: HTMLElement | null }
+  | { state: 'running'; row: SkillRow }
+  | { state: 'failed'; row: SkillRow; results: RemoveResult[] };
+
 /**
  * Skills (#196, one list since #208): the skills of every agent in one list, in the form of XP's
  * Add or Remove Programs > Change or Remove Programs. Find (XP Help and Support Center's Index
  * box: narrows on every key), Sort by, the list. A row is a skill name from one source with
  * "On for N of M" (M = the agents whose list Hermes gave); the selected row opens as in XP ARP
- * (blue, the full description, nothing else).
+ * (blue, the full description, Properties and, on hub skills, Remove...).
  *
  * Every agent's `skills list` is read in parallel as the window opens (`skillLists`, one store
  * per window, kept while it is open). The list shows only once every read has finished or
  * failed; agents Hermes could not list are named in one line above it with Try Again, so a
  * missing agent never looks like a complete list. All failed = the XP error box as well.
  * `lists` is for tests.
+ *
+ * The list is a plain list of rows (#200): the open row holds real buttons, which may not sit
+ * inside a listbox option (axe nested-interactive), so each row takes the focus itself (one Tab
+ * stop, arrows move it) and Tab goes on to the open row's buttons.
  */
 export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLists }) {
   const showError = useShowError();
@@ -85,9 +105,15 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   /** Properties (#204) while open: the row as it was opened (its current version is looked up
    * by key, so a re-read after Apply shows). */
   const [properties, setProperties] = useState<SkillRow | null>(null);
+  const [removal, setRemoval] = useState<Removal | null>(null);
   /** Add New Skills' Properties for its open result (Option+P / Option+Enter from anywhere). */
   const addPropertiesRef = useRef<(() => void) | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  /** The scroll box around the list: holds the focus while the list waits (Try Again). */
+  const boxRef = useRef<HTMLDivElement>(null);
+  const tryAgainRef = useRef<HTMLButtonElement>(null);
+  /** Set by Try Again and after Remove: once the list has settled (and no dialog is open), the
+   * focus goes to the row under the cursor, or to Try Again if agents still failed. */
+  const focusAfterRef = useRef(false);
   const findRef = useRef<HTMLInputElement>(null);
   const sortRef = useRef<HTMLSelectElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -100,13 +126,14 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   const sortId = useId();
   const rowId = (i: number) => `${windowId}-skill-${i}`;
 
-  /** Reads these agents' lists (the ones already read are kept). When every read failed,
-   * Hermes's text of the first failure goes to the XP error box. */
+  /** Reads these agents' lists (the ones already read are kept). When every agent of the
+   * window (`all`, not only the ones read now) has failed, Hermes's text of the first failure
+   * goes to the XP error box. */
   const readAll = useCallback(
-    async (agents: readonly string[], again: boolean) => {
+    async (agents: readonly string[], again: boolean, all: readonly string[]) => {
       const settled = await Promise.allSettled(agents.map((p) => lists.load(p, { again })));
       const first = settled.find((s) => s.status === 'rejected');
-      if (first && settled.every((s) => s.status === 'rejected')) showError(first.reason);
+      if (first && all.every((p) => lists.get(p)?.status === 'error')) showError(first.reason);
     },
     [lists, showError],
   );
@@ -119,7 +146,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
         if (!live) return;
         const names = agentsAtoZ(found.map((p) => p.name));
         setProfiles(names);
-        void readAll(names, false);
+        void readAll(names, false, names);
       },
       (e: unknown) => {
         if (!live) return;
@@ -140,13 +167,18 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     profiles !== null &&
     states.every(({ state }) => state !== undefined && state.status !== 'loading');
   const failed = settled ? states.filter(({ state }) => state?.status === 'error') : [];
-  const read = settled
-    ? states.flatMap(({ agent, state }) =>
-        state?.status === 'ready' ? [{ agent, skills: state.skills }] : [],
-      )
-    : [];
-  const ready = settled && read.length > 0;
-  const merged = ready ? mergeLists(read) : [];
+  /** The rows as the lists stand now, in the chosen order and filter. */
+  const rowsNow = (by: SortBy = sort, text: string = query) => {
+    const read = agents.flatMap((agent) => {
+      const state = lists.get(agent);
+      return state?.status === 'ready' ? [{ agent, skills: state.skills }] : [];
+    });
+    return read.length > 0
+      ? sortSkills(mergeLists(read), by).filter((s) => matchesFind(s, text))
+      : [];
+  };
+  const ready = settled && states.some(({ state }) => state?.status === 'ready');
+  const merged = ready ? rowsNow('name', '') : [];
   const sorted = sortSkills(merged, sort);
   const skills = sorted.filter((s) => matchesFind(s, query));
 
@@ -157,6 +189,20 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     // rowId only depends on windowId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cursor, open]);
+
+  const waiting = !profilesFailed && !settled;
+  // The row with the Tab stop. Before any row is chosen it is row 0, as in XP: tabbing in shows
+  // where the list is without opening anything; the first ↓ or Space then opens row 0.
+  const focusRow =
+    ready && skills.length > 0 ? Math.max(0, Math.min(cursor, skills.length - 1)) : -1;
+
+  // After Try Again or Remove: the focus back into the list once it has settled.
+  useEffect(() => {
+    if (!focusAfterRef.current || !settled || removal !== null || properties !== null) return;
+    focusAfterRef.current = false;
+    if (failed.length > 0) tryAgainRef.current?.focus();
+    else if (focusRow >= 0) document.getElementById(rowId(focusRow))?.focus();
+  });
 
   /** The cursor follows the open row to its place in a new order or filter (-1 when hidden). */
   function follow(rows: SkillRow[]) {
@@ -180,11 +226,14 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     find('');
   }
 
-  function openAt(i: number) {
+  /** Opens row `i`; `focus` moves the focus onto it (keys and clicks in the list). */
+  function openAt(i: number, focus = false) {
     const skill = skills[i];
     if (!skill) return;
     setCursor(i);
     setOpen(skill.key);
+    // Same rows in this render, so the element for `i` is already there.
+    if (focus) document.getElementById(rowId(i))?.focus();
   }
 
   /** Properties of row `i` (opens that row first, as XP selects before it shows Properties). */
@@ -195,38 +244,106 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     setProperties(skill);
   }
 
+  /** Remove... on row `i` (#200): hub-skill rows only; the Yes/No box first. `from` gets the
+   * focus back after No (the Remove... button, or the row for Delete / Alt+R). */
+  function askRemove(i: number, from: HTMLElement | null) {
+    const skill = skills[i];
+    if (!skill || !canRemove(skill) || removal !== null) return;
+    openAt(i);
+    setRemoval({ state: 'confirm', row: skill, from });
+  }
+
+  /**
+   * Yes: `skills uninstall` for every agent that has this hub skill, one after another
+   * (Remove is complete: no per-agent choice; an agent's own skill of that name from another
+   * source is another row and is never asked). Then the agents it ran for are read again. All
+   * removed = the box just closes and the focus goes to the next row; any failure = the
+   * per-agent result list, and the row (still there) keeps the focus.
+   */
+  async function remove(row: SkillRow) {
+    setRemoval({ state: 'running', row });
+    const at = skills.findIndex((s) => s.key === row.key);
+    const next = skills[at + 1]?.key ?? skills[at - 1]?.key ?? null;
+    const results: RemoveResult[] = [];
+    for (const { agent } of row.copies) {
+      try {
+        results.push({
+          agent,
+          state: 'removed',
+          message: await skillUninstall(THIS_MAC, agent, row.name),
+        });
+      } catch (e) {
+        results.push({ agent, state: 'failed', message: removeMessage(e) });
+      }
+    }
+    await Promise.allSettled(row.copies.map((c) => lists.load(c.agent, { again: true })));
+    const now = rowsNow();
+    const stays = now.some((s) => s.key === row.key);
+    const focusKey = stays ? row.key : next;
+    const to = now.findIndex((s) => s.key === focusKey);
+    setOpen(to >= 0 ? focusKey : null);
+    setCursor(to);
+    focusAfterRef.current = true;
+    setRemoval(
+      results.some((r) => r.state === 'failed') ? { state: 'failed', row, results } : null,
+    );
+  }
+
+  function tryAgain() {
+    // The line (and this button) goes while the list waits: the focus stays in the list box.
+    boxRef.current?.focus();
+    focusAfterRef.current = true;
+    void readAll(
+      failed.map((f) => f.agent),
+      true,
+      agents,
+    );
+  }
+
+  function rowOf(e: { target: EventTarget }): HTMLElement | null {
+    return e.target instanceof Element ? e.target.closest<HTMLElement>('[data-row]') : null;
+  }
+
   function onListKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.target !== e.currentTarget) return;
+    const row = rowOf(e);
+    if (!row || e.target !== row) return; // the open row's buttons keep their own keys
+    const at = Number(row.dataset.row);
+    if (isDeleteKey(e)) {
+      e.preventDefault();
+      askRemove(at, row);
+      return;
+    }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter') {
       e.preventDefault();
-      showProperties(Math.max(0, cursor));
+      showProperties(at);
       return;
     }
     if (e.key === ' ') {
       e.preventDefault();
-      openAt(Math.max(0, cursor));
+      openAt(at);
       return;
     }
     const to = nextIndex(e.key, cursor, skills.length, PAGE);
     if (to === null) return;
     e.preventDefault();
-    openAt(to); // as in XP: moving the selection opens that row
+    openAt(to, true); // as in XP: moving the selection opens that row
   }
 
   function onListClick(e: MouseEvent<HTMLDivElement>) {
-    const row = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-row]') : null;
-    if (row) openAt(Number(row.dataset.row));
+    if (e.target instanceof Element && e.target.closest('button')) return;
+    const row = rowOf(e);
+    if (row) openAt(Number(row.dataset.row), true);
   }
 
-  // Double-click on a row = Properties (not on the row's own button).
+  // Double-click on a row = Properties (not on the row's own buttons).
   function onListDoubleClick(e: MouseEvent<HTMLDivElement>) {
     if (!(e.target instanceof Element) || e.target.closest('button')) return;
-    const row = e.target.closest<HTMLElement>('[data-row]');
+    const row = rowOf(e);
     if (!row) return;
-    // The list keeps the focus, so it gets it back when Properties closes (WebKit doesn't focus
+    // The row keeps the focus, so it gets it back when Properties closes (WebKit doesn't focus
     // on a click by itself in every case).
-    listRef.current?.focus();
+    row.focus();
     showProperties(Number(row.dataset.row));
   }
 
@@ -236,8 +353,9 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   }
 
   // Access keys, shown underlined as in XP: Option+N Add New Skills (left bar); on Change or
-  // Remove Option+F Find and Option+O Sort by; on Add New Option+O "Search for:" and Option+A
-  // Search (an access key on a button presses it, as in XP).
+  // Remove Option+F Find, Option+O Sort by, Option+P Properties and Option+R Remove... of the
+  // open row; on Add New Option+O "Search for:" and Option+A Search (an access key on a button
+  // presses it, as in XP).
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     // Option+P (the open row's Properties button) and Option+Enter (XP's Properties key).
@@ -258,6 +376,12 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
       return;
     }
     const change = page === 'change';
+    if (change && e.code === 'KeyR') {
+      e.preventDefault();
+      const at = skills.findIndex((s) => s.key === open);
+      if (at >= 0) askRemove(at, document.getElementById(rowId(at)));
+      return;
+    }
     if (!change && e.code === 'KeyA') {
       e.preventDefault();
       searchButtonRef.current?.click();
@@ -290,11 +414,8 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     barRefs.current[to]?.focus();
   }
 
-  const waiting = !profilesFailed && !settled;
-  // The row with the focus rectangle. Before any row is chosen it is row 0, as in XP: tabbing
-  // in shows where the list is without opening anything; the first ↓ or Space then opens row 0.
-  const focusRow = ready && skills.length > 0 ? Math.max(0, cursor) : -1;
   const noMatch = ready && sorted.length > 0 && skills.length === 0;
+  const removing = removal?.state === 'running' ? removal.row.key : null;
 
   const tabId = (p: SkillsPage) => `${windowId}-page-${p}`;
   const panelId = `${windowId}-page`;
@@ -390,30 +511,19 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
               <div className="skills__failed" role="alert">
                 <p>{failedText(failed.map((f) => f.agent))}</p>
                 <button
+                  ref={tryAgainRef}
                   type="button"
                   className="skills__button"
-                  onClick={() =>
-                    void readAll(
-                      failed.map((f) => f.agent),
-                      true,
-                    )
-                  }
+                  onClick={tryAgain}
                 >
                   Try Again
                 </button>
               </div>
             )}
             <div
-              ref={listRef}
+              ref={boxRef}
               className={`skills__list skills__list--installed${waiting ? ' skills__list--wait' : ''}`}
-              role="listbox"
-              aria-label="Skills"
-              aria-busy={waiting}
-              tabIndex={0}
-              aria-activedescendant={focusRow >= 0 ? rowId(focusRow) : undefined}
-              onKeyDown={onListKey}
-              onClick={onListClick}
-              onDoubleClick={onListDoubleClick}
+              tabIndex={-1}
             >
               {waiting && <p className="skills__note">{WAIT_TEXT}</p>}
               {profilesFailed && <p className="skills__note">Hermes could not list your agents.</p>}
@@ -422,22 +532,39 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
                   No skills match &ldquo;{query.trim()}&rdquo;.
                 </p>
               )}
-              {skills.map((skill, i) => (
-                <SkillListRow
-                  key={skill.key}
-                  id={rowId(i)}
-                  index={i}
-                  row={skill}
-                  open={skill.key === open}
-                  cursor={i === focusRow}
-                  onProperties={(button) => {
-                    // WebKit doesn't focus a clicked button: focus it, so Properties gives the
-                    // focus back to it when it closes.
-                    button.focus();
-                    showProperties(i);
-                  }}
-                />
-              ))}
+              {/* Keys and clicks of the rows (each row takes the focus) are handled here once. */}
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+              <div
+                className="skills__rows"
+                role="list"
+                aria-label="Skills"
+                aria-busy={waiting}
+                onKeyDown={onListKey}
+                onClick={onListClick}
+                onDoubleClick={onListDoubleClick}
+              >
+                {skills.map((skill, i) => (
+                  <SkillListRow
+                    key={skill.key}
+                    id={rowId(i)}
+                    index={i}
+                    row={skill}
+                    open={skill.key === open}
+                    stop={i === focusRow}
+                    busy={skill.key === removing}
+                    onProperties={(button) => {
+                      // WebKit doesn't focus a clicked button: focus it, so Properties gives the
+                      // focus back to it when it closes.
+                      button.focus();
+                      showProperties(i);
+                    }}
+                    onRemove={(button) => {
+                      button.focus();
+                      askRemove(i, button);
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </>
         )}
@@ -452,6 +579,23 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
             onClose={() => setProperties(null)}
           />
         )}
+        {removal?.state === 'confirm' && (
+          <ConfirmDeleteDialog
+            title={REMOVE_TITLE}
+            icon="question"
+            lines={[removeQuestion(removal.row)]}
+            returnTo={removal.from}
+            onYes={() => void remove(removal.row)}
+            onNo={() => setRemoval(null)}
+          />
+        )}
+        {removal?.state === 'failed' && (
+          <RemoveFailedDialog
+            name={removal.row.name}
+            results={removal.results}
+            onClose={() => setRemoval(null)}
+          />
+        )}
       </div>
     </div>
   );
@@ -459,21 +603,27 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
 
 /** One row: icon, name (with its source when the name comes from two sources), "On for N of
  * M" on the right, the description under the name: cut at 2 lines, full in the open row, with
- * Properties at its bottom right (#204; XP ARP's buttons sat inside the open row). */
+ * Properties and, on a hub skill, Remove... at its bottom right (XP ARP's buttons sat inside
+ * the open row). The row is a list item that takes the focus (`stop` = its Tab stop); its
+ * buttons are real buttons next to its text, never inside an option. */
 function SkillListRow({
   id,
   index,
   row,
   open,
-  cursor,
+  stop,
+  busy,
   onProperties,
+  onRemove,
 }: {
   id: string;
   index: number;
   row: SkillRow;
   open: boolean;
-  cursor: boolean;
+  stop: boolean;
+  busy: boolean;
   onProperties: (button: HTMLButtonElement) => void;
+  onRemove: (button: HTMLButtonElement) => void;
 }) {
   const status = rowStatus(row);
   const descId = `${id}-desc`;
@@ -481,14 +631,17 @@ function SkillListRow({
     <div
       id={id}
       data-row={index}
-      role="option"
-      aria-selected={open}
+      role="listitem"
+      // A list row that takes the focus itself (arrows move it, Enter = Properties), so its
+      // buttons can live in it; keys are handled once on the list.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={stop ? 0 : -1}
+      aria-current={open || undefined}
       aria-label={rowName(row)}
       aria-describedby={open && row.description ? descId : undefined}
       className={[
         'skills__row',
         open && 'skills__row--open',
-        cursor && 'skills__row--cursor',
         isOffEverywhere(row) && 'skills__row--off',
       ]
         .filter(Boolean)
@@ -529,6 +682,19 @@ function SkillListRow({
           >
             <u>P</u>roperties
           </button>
+          {canRemove(row) && (
+            <button
+              type="button"
+              className={`skills__button${busy ? ' skills__button--busy' : ''}`}
+              aria-keyshortcuts="Alt+R"
+              aria-disabled={busy || undefined}
+              onClick={(e) => {
+                if (!busy) onRemove(e.currentTarget);
+              }}
+            >
+              <u>R</u>emove...
+            </button>
+          )}
         </div>
       )}
     </div>

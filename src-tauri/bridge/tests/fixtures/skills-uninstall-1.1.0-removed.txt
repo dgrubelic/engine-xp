@@ -1,0 +1,2 @@
+Uninstalled 'openhue' from smart-home/openhue
+
