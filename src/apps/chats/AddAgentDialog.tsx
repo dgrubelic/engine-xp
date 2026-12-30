@@ -49,7 +49,11 @@ export function AddAgentDialog({ connectionId, profiles, onCreated, onClose }: P
   // Focus moves to Name here (not with autoFocus, which runs first and would hide the opener),
   // and goes back to the opener (the Add button) when the dialog closes. If the opener is gone,
   // it goes to the window the dialog sits in, never to the page body.
-  useEffect(() => {
+  // A layout effect, so the cleanup runs in the same commit that removes the dialog, while it
+  // is still in the page. A passive effect's cleanup runs later as its own task: after Create,
+  // the dialog going and the reloaded list arrive in one commit, and until that task ran focus
+  // sat on the page body (the removed Name box had it).
+  useLayoutEffect(() => {
     const back = document.activeElement;
     const host = ref.current?.parentElement?.parentElement;
     nameRef.current?.focus();

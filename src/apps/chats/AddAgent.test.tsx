@@ -44,8 +44,13 @@ interface Call {
   args: Record<string, unknown>;
 }
 
-/** A fake bridge: `profile_create` adds the profile (or fails with `fail`), like Hermes. */
-function fakeBridge(state: { profiles: ReturnType<typeof profile>[]; fail?: unknown }) {
+/** A fake bridge: `profile_create` adds the profile (or fails with `fail`), like Hermes.
+ * While `slowList` is set, `profile_list` answers only once that promise settles. */
+function fakeBridge(state: {
+  profiles: ReturnType<typeof profile>[];
+  fail?: unknown;
+  slowList?: Promise<void>;
+}) {
   const calls: Call[] = [];
   desktop.isTauri = true;
   mockIPC((cmd, payload) => {
@@ -59,7 +64,7 @@ function fakeBridge(state: { profiles: ReturnType<typeof profile>[]; fail?: unkn
           { id: 'this-mac', name: 'This Mac', hermesPath: '/x/hermes', pathSource: 'probed' },
         ];
       case 'profile_list':
-        return state.profiles;
+        return state.slowList ? state.slowList.then(() => state.profiles) : state.profiles;
       case 'kanban_boards':
         return ONE_BOARD;
       case 'kanban_list':
@@ -97,6 +102,19 @@ async function openDialog() {
   await waitFor(() => expect(add.hasAttribute('disabled')).toBe(false));
   fireEvent.click(add);
   return screen.getByRole('dialog', { name: 'Add an agent' });
+}
+
+/** Where focus is at the moment `el` leaves the page: read in a MutationObserver callback,
+ * which runs right after the commit that removed it, before React's later effect tasks. */
+function focusWhenRemoved(el: HTMLElement): Promise<Element | null> {
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (el.isConnected) return;
+      observer.disconnect();
+      resolve(document.activeElement);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
 }
 
 function fill(dialog: HTMLElement, name: string, description = '') {
@@ -266,11 +284,47 @@ describe('Add agent', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(document.activeElement).toBe(add);
 
+    // After Create the dialog goes in the same commit as the reloaded list. Focus must be on
+    // Add at that moment, not only after a later effect task (it was on the page body there,
+    // and the runner sometimes read it before that task ran).
     dialog = open();
     fill(dialog, 'helper');
+    const focusAtClose = focusWhenRemoved(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     await screen.findByRole('list', { name: 'Online (2)' });
     expect(screen.queryByRole('dialog', { name: 'Add an agent' })).toBeNull();
+    expect(await focusAtClose).toBe(add);
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('gives focus back to the Add button after Create while the list is still reloading', async () => {
+    let answerList = () => {};
+    const state: Parameters<typeof fakeBridge>[0] = { profiles: [profile('default', true)] };
+    fakeBridge(state);
+    render(
+      <ErrorDialogProvider>
+        <WindowManager apps={apps}>
+          <OpenChats />
+        </WindowManager>
+      </ErrorDialogProvider>,
+    );
+    const add = await screen.findByRole('button', { name: 'Add an agent' });
+    await waitFor(() => expect(add.hasAttribute('disabled')).toBe(false));
+    add.focus();
+    fireEvent.click(add);
+    const dialog = screen.getByRole('dialog', { name: 'Add an agent' });
+    fill(dialog, 'helper');
+
+    // Hermes is slow to list the profiles after the create: the dialog closes first.
+    state.slowList = new Promise((resolve) => (answerList = resolve));
+    const focusAtClose = focusWhenRemoved(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect(await focusAtClose).toBe(add);
+    expect(document.querySelector('.chats__busy')?.textContent).toBe('Refreshing…');
+    expect(add.hasAttribute('disabled')).toBe(false);
+
+    answerList();
+    await screen.findByRole('list', { name: 'Online (2)' });
     expect(document.activeElement).toBe(add);
   });
 });
