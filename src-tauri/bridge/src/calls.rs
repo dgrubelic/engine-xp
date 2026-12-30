@@ -148,16 +148,17 @@ pub fn valid_task_id(id: &str) -> bool {
     })
 }
 
-// ---- Board writes (#192 Answer; #193 adds the next) ------------------------------------------
+// ---- Board writes (#192 Answer, #193 Take Off Agent) ----------------------------------------
 // Each write is ONE Hermes call, only ever from the user's click, on the task's own board
 // (named before the verb, as for the reads). The task id sits after `--`, so nothing that
-// follows it can be read as an option. No profile is named: Hermes records its own default
-// author for a CLI call.
+// follows it can be read as an option; fixed options of ours go before it. No profile is
+// named: Hermes records its own default author for a CLI call.
 
-/// The argv of a board write: `kanban --board <slug> <verb> -- <task> [rest...]`.
+/// The argv of a board write: `kanban --board <slug> <verb> [opts...] -- <task> [rest...]`.
 fn write_args<'a>(
     verb: &'a str,
     board: &'a str,
+    opts: &[&'a str],
     task_id: &'a str,
     rest: &[&'a str],
 ) -> Result<Vec<&'a str>, HermesError> {
@@ -167,7 +168,9 @@ fn write_args<'a>(
             message: format!("not a task id Hermes uses: {task_id:?}"),
         });
     }
-    let mut verb_args = vec![verb, "--", task_id];
+    let mut verb_args = vec![verb];
+    verb_args.extend_from_slice(opts);
+    verb_args.extend_from_slice(&["--", task_id]);
     verb_args.extend_from_slice(rest);
     board_args(&format!("kanban {verb}"), board, &verb_args)
 }
@@ -188,7 +191,7 @@ pub fn kanban_comment(
             message: "no text to send".into(),
         });
     }
-    let args = write_args("comment", board, task_id, &[text])?;
+    let args = write_args("comment", board, &[], task_id, &[text])?;
     Ok(spawn_hermes(hermes, &args, BOARD)?.stdout)
 }
 
@@ -197,7 +200,30 @@ pub fn kanban_comment(
 /// no comment of its own. A task that is not blocked any more: Hermes's refusal (stderr,
 /// exit 1) comes back as is. Returns what Hermes printed.
 pub fn kanban_unblock(hermes: &Path, board: &str, task_id: &str) -> Result<String, HermesError> {
-    let args = write_args("unblock", board, task_id, &[])?;
+    let args = write_args("unblock", board, &[], task_id, &[])?;
+    Ok(spawn_hermes(hermes, &args, BOARD)?.stdout)
+}
+
+/// The reason Hermes stores on the reclaimed run (`manual_reclaim: <reason>` in its history).
+pub const TAKE_OFF_REASON: &str = "Taken off in Engine XP";
+
+/// `hermes kanban --board <slug> reassign --reclaim --reason "Taken off in Engine XP" -- <task>
+/// none` (#193): the task loses its assignee and stays on the board. Checked live on Hermes
+/// 1.1.0 (throwaway board): a running task's worker on this machine gets SIGTERM (SIGKILL after
+/// ~5 s), its run ends `reclaimed` with that reason, and the task goes back to `ready` (or to
+/// `review` when the run was claimed from review, Hermes's `_retry_status_for_run`); todo,
+/// ready and blocked tasks keep their status. The dispatcher skips unassigned tasks (unless the
+/// user set `kanban.default_assignee`). An unknown id: Hermes's refusal (stderr, exit 1) comes
+/// back as is.
+/// The board limit (30 s) covers Hermes's ~5 s wait for the worker to stop.
+pub fn kanban_take_off(hermes: &Path, board: &str, task_id: &str) -> Result<String, HermesError> {
+    let args = write_args(
+        "reassign",
+        board,
+        &["--reclaim", "--reason", TAKE_OFF_REASON],
+        task_id,
+        &["none"],
+    )?;
     Ok(spawn_hermes(hermes, &args, BOARD)?.stdout)
 }
 
@@ -1140,6 +1166,73 @@ printf '{"task":{"id":"t_8835da72","title":"Draft the menu page"},"latest_summar
                 assert_eq!(stderr, "cannot unblock t_1 (not blocked/scheduled?)\n");
                 assert_eq!(code, Some(1));
                 assert_eq!(command, "hermes kanban --board default unblock -- t_1");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn kanban_take_off_reclaims_and_unassigns_on_the_named_board() {
+        let h = writer(
+            "takeoff",
+            "echo 'Reassigned t_8835da72 to (unassigned) (claim reclaimed)'",
+        );
+        assert_eq!(
+            kanban_take_off(&h, "site-2", "t_8835da72").unwrap(),
+            "Reassigned t_8835da72 to (unassigned) (claim reclaimed)\n"
+        );
+        // Our fixed options before `--`, the id and `none` after it (argparse reads `none` as
+        // the profile: Hermes's word for unassigned).
+        assert_eq!(
+            argv(&h),
+            "kanban\n--board\nsite-2\nreassign\n--reclaim\n--reason\nTaken off in Engine XP\n--\nt_8835da72\nnone\n--end--\n"
+        );
+    }
+
+    #[test]
+    fn kanban_take_off_refuses_bad_ids_and_boards_before_anything_runs() {
+        let h = writer("takeoffbad", "exit 0");
+        for id in ["", "-h", "t_x", "t_1;id", "t_1\n", "--", "none"] {
+            match kanban_take_off(&h, "default", id) {
+                Err(HermesError::Spawn { command, .. }) => {
+                    assert_eq!(command, "hermes kanban reassign")
+                }
+                other => panic!("{id:?}: {other:?}"),
+            }
+        }
+        for bad in ["", "-h", "A", "a b", "switch default"] {
+            assert!(matches!(
+                kanban_take_off(&h, bad, "t_1"),
+                Err(HermesError::Spawn { .. })
+            ));
+        }
+        assert_eq!(argv(&h), "");
+    }
+
+    #[test]
+    fn take_off_refusal_comes_back_as_hermes_wrote_it() {
+        // Hermes 1.1.0 `_cmd_reassign` on an unknown id (checked on the throwaway board).
+        let h = writer(
+            "takeofffail",
+            "echo 'cannot reassign t_1 (unknown id, or still running — pass --reclaim to release first)' >&2; exit 1",
+        );
+        match kanban_take_off(&h, "default", "t_1") {
+            Err(HermesError::Exit {
+                stderr,
+                code,
+                command,
+                ..
+            }) => {
+                assert!(
+                    stderr.starts_with("cannot reassign t_1 (unknown id"),
+                    "{stderr}"
+                );
+                assert_eq!(code, Some(1));
+                assert_eq!(
+                    command,
+                    // The shown command line (args joined by spaces, as for every call).
+                    "hermes kanban --board default reassign --reclaim --reason Taken off in Engine XP -- t_1 none"
+                );
             }
             other => panic!("{other:?}"),
         }

@@ -169,6 +169,21 @@ async fn kanban_unblock(
     .await
 }
 
+/// Board write (#193): `hermes kanban --board <slug> reassign --reclaim --reason ... -- <task>
+/// none`. Only ever from Yes in Confirm Take Off Agent. Returns what Hermes printed.
+#[tauri::command]
+async fn kanban_take_off(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    board: String,
+    task_id: String,
+) -> Result<String, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::kanban_take_off(&h, &board, &task_id)
+    })
+    .await
+}
+
 /// One chat, read-only (`sessions export --session-id`, #94): the Board's viewer for a live
 /// board run's chat, which `session/load` refuses while the worker runs.
 #[tauri::command]
@@ -949,6 +964,7 @@ fn main() {
             kanban_show,
             kanban_comment,
             kanban_unblock,
+            kanban_take_off,
             session_export,
             board_places,
             board_watch,

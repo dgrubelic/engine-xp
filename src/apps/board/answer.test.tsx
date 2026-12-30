@@ -218,26 +218,28 @@ describe('Answer... shows only on blocked tasks', () => {
     expect(screen.queryByRole('button', { name: 'Answer...' })).toBeNull();
   });
 
-  it('Actions menu: only while the selected task is blocked (no greyed item)', async () => {
+  it('Actions menu: Answer... enabled while the selected task is blocked (#193: greyed else)', async () => {
     fakeBridge();
     await renderBoard();
     const bar = screen.getByRole('menubar', { name: 'Menu bar' });
-    expect(within(bar).queryByRole('menuitem', { name: 'Actions' })).toBeNull();
     await select('Pick a till');
     fireEvent.click(within(bar).getByRole('menuitem', { name: 'Actions' }));
     const menu = screen.getByRole('menu', { name: 'Actions' });
-    expect(menuItems(menu)).toEqual(['Answer...']);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Answer...' }));
+    expect(menuItems(menu)).toEqual(['Answer...', 'Take Off Agent...']);
+    const item = within(menu).getByRole('menuitem', { name: 'Answer...' });
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(item);
     await settle();
     expect(dialog()).toBeTruthy();
   });
 
-  it('row right-click and Shift+F10: Open (default) and Answer... on blocked, Open only else', async () => {
+  it('row right-click and Shift+F10: Open (default) and Answer... on blocked, not else', async () => {
     fakeBridge();
     await renderBoard();
     fireEvent.contextMenu(rowOf('Pick a till'), { clientX: 40, clientY: 60 });
     let menu = screen.getByRole('menu', { name: 'Pick a till' });
-    expect(menuItems(menu)).toEqual(['Open', 'Answer...']);
+    // Take Off Agent... (#193) follows in the same group: the task has an agent.
+    expect(menuItems(menu)).toEqual(['Open', 'Answer...', 'Take Off Agent...']);
     // A separator groups them as Outlook's Open | Reply.
     const answerItem = within(menu).getByRole('menuitem', { name: 'Answer...' });
     expect(answerItem.previousElementSibling?.getAttribute('role')).toBe('separator');
@@ -254,7 +256,7 @@ describe('Answer... shows only on blocked tasks', () => {
     await tick();
     fireEvent.keyDown(rowOf('Deploy the site'), { key: 'F10', shiftKey: true });
     menu = screen.getByRole('menu', { name: 'Deploy the site' });
-    expect(menuItems(menu)).toEqual(['Open']);
+    expect(menuItems(menu)).toEqual(['Open', 'Take Off Agent...']);
   });
 
   it('the row menu opens the dialog for that task', async () => {

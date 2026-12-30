@@ -249,7 +249,7 @@ export async function kanbanShow(
   return taskDetail(await call<unknown>('kanban_show', { connectionId, board, taskId }), taskId);
 }
 
-// ---- Board writes (#192; #193 adds the next) --------------------------------------------------
+// ---- Board writes (#192 Answer, #193 Take Off Agent) ------------------------------------------
 // Only ever from a user's click. One Hermes call each, on the task's own board, no profile.
 
 function checkWrite(verb: string, board: string, taskId: string) {
@@ -284,6 +284,18 @@ export async function kanbanUnblock(
 ): Promise<string> {
   checkWrite('unblock', board, taskId);
   return call<string>('kanban_unblock', { connectionId, board, taskId });
+}
+
+/** `hermes kanban --board <slug> reassign --reclaim --reason "Taken off in Engine XP" --
+ * <task> none` (#193): no one assigned; a running task's worker is stopped by Hermes. Resolves
+ * with what Hermes printed. */
+export async function kanbanTakeOff(
+  connectionId: string,
+  board: string,
+  taskId: string,
+): Promise<string> {
+  checkWrite('reassign', board, taskId);
+  return call<string>('kanban_take_off', { connectionId, board, taskId });
 }
 
 /** Checks the shape of a `show --json` answer; anything else fails visibly, no repair. */

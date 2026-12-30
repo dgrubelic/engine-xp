@@ -8,8 +8,9 @@
  * selected task (#91's `kanbanShow`, through the app's one spawn function), asked again on each
  * tick of its board's read while the pane shows it: no timer of its own, never for the whole
  * list.
- * Read-only, except the InfoBar's Answer... button on a blocked task (#192: the Board opens
- * Answer Task). Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
+ * Read-only, except two buttons that only ask the Board to open a dialog: Answer... in a
+ * blocked task's InfoBar (#192, Answer Task) and Take Off Agent... beside Open chat on an open
+ * task with an agent (#193, Confirm Take Off Agent). Hermes's text is shown as plain text (React text nodes), never as HTML/markdown.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { blockReason, kanbanShow, type TaskDetail, type TaskPlacement } from '../../hermes/board';
@@ -19,6 +20,7 @@ import type { ProjectFolder } from '../../hermes/projects';
 import type { ContextMenuItem } from '../../shell/ContextMenu';
 import { taskKey } from '../chats/contacts';
 import { NO_ASSIGNEE, timeText, type BoardItem } from './boardModel';
+import { TAKE_OFF_COMMAND } from './takeOffTask';
 import {
   chatChoices,
   defaultChat,
@@ -113,6 +115,11 @@ interface Props {
   onOpenProject: (folderKey: string) => void;
   /** Answer... in a blocked task's InfoBar (#192): the Board opens Answer Task. */
   onAnswer?: () => void;
+  /** Take Off Agent... (#193), only for a task it applies to; gets the button for focus to come
+   * back to. */
+  onTakeOff?: (from: HTMLElement) => void;
+  /** A take-off is running in Hermes: the button is greyed until it ends. */
+  takeOffBusy?: boolean;
 }
 
 export function ReadingPane({ paneRef, task, tick, ...rest }: Props) {
@@ -144,6 +151,8 @@ function TaskView({
   onMenu,
   onOpenProject,
   onAnswer,
+  onTakeOff,
+  takeOffBusy = false,
 }: Omit<Props, 'paneRef' | 'task' | 'tick'> & { task: BoardItem; shown: Shown | null }) {
   const detail = shown && 'detail' in shown ? shown.detail : null;
   const error = shown && 'error' in shown ? shown.error : null;
@@ -222,14 +231,29 @@ function TaskView({
           <dt>Board:</dt>
           <dd>{boardLabel}</dd>
         </dl>
-        {detail && main && (
-          <OpenChat
-            main={main}
-            watchOnly={main.run > 0 && detail.task.status !== 'done'}
-            choices={choices}
-            onOpen={(c) => onOpenChat(c, detail.task)}
-            onMenu={onMenu}
-          />
+        {((detail && main) || onTakeOff) && (
+          <div className="board__rp-actions">
+            {detail && main && (
+              <OpenChat
+                main={main}
+                watchOnly={main.run > 0 && detail.task.status !== 'done'}
+                choices={choices}
+                onOpen={(c) => onOpenChat(c, detail.task)}
+                onMenu={onMenu}
+              />
+            )}
+            {onTakeOff && (
+              <button
+                type="button"
+                className="board__rp-takeoff"
+                // Greyed but still focused while Hermes runs (a disabled button drops focus).
+                aria-disabled={takeOffBusy || undefined}
+                onClick={(e) => !takeOffBusy && onTakeOff(e.currentTarget)}
+              >
+                {TAKE_OFF_COMMAND}
+              </button>
+            )}
+          </div>
         )}
         {detail && !main && choices.length > 0 && (
           // No run has a chat: say so (information, not a control), newest run first.
@@ -304,36 +328,34 @@ function OpenChat({
   }));
   const tip = `${main.label}${watchOnly ? ' · watch only until the task is done' : ''}`;
   return (
-    <div className="board__rp-actions">
-      <span className="board__split" data-menu-anchor="">
-        <button
-          type="button"
-          className="board__split-main"
-          data-tip={tip}
-          {...described(tip)}
-          onClick={() => onOpen(main)}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowDown') return;
-            e.preventDefault();
-            const arrow = e.currentTarget.nextElementSibling;
-            if (arrow instanceof HTMLElement) onMenu(arrow, items);
-          }}
-        >
-          Open chat
-        </button>
-        <button
-          type="button"
-          className="board__split-arrow"
-          aria-label="Open chat menu"
-          aria-haspopup="menu"
-          data-tip="Every run's chat"
-          {...described("Every run's chat")}
-          onClick={(e) => onMenu(e.currentTarget, items)}
-        >
-          <span aria-hidden="true">▾</span>
-        </button>
-      </span>
-    </div>
+    <span className="board__split" data-menu-anchor="">
+      <button
+        type="button"
+        className="board__split-main"
+        data-tip={tip}
+        {...described(tip)}
+        onClick={() => onOpen(main)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          const arrow = e.currentTarget.nextElementSibling;
+          if (arrow instanceof HTMLElement) onMenu(arrow, items);
+        }}
+      >
+        Open chat
+      </button>
+      <button
+        type="button"
+        className="board__split-arrow"
+        aria-label="Open chat menu"
+        aria-haspopup="menu"
+        data-tip="Every run's chat"
+        {...described("Every run's chat")}
+        onClick={(e) => onMenu(e.currentTarget, items)}
+      >
+        <span aria-hidden="true">▾</span>
+      </button>
+    </span>
   );
 }
 

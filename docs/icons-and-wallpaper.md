@@ -58,6 +58,7 @@ The slot names are stable. New slots may be added; existing names are never rena
 - `notepad`: Notepad (desktop icon, Start menu, title bar, taskbar)
 - `error`: error dialogs and error rows
 - `warning`: warning dialogs, 32 px (Confirm Chat Delete, Pause all)
+- `question`: question dialogs, 32 px (Confirm Take Off Agent)
 - `picture`: a wallpaper in Display Properties' Background list
 - `assistant`: Wingy, the assistant: its window (title bar, taskbar, All Programs)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)

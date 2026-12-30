@@ -6,8 +6,9 @@
  * (and, with 2+ Hermes boards, the Board: filter beside it, #128), and Outlook's "Filter
  * Applied" in the folder banner and status bar.
  *
- * One write: Answer... on a blocked task (#192, `AnswerTaskDialog`), from the reading pane, the
- * Actions menu or the row's right-click menu. Every task comes from the shared read of every Hermes board (`useBoardRead`, the
+ * Two writes, from the reading pane, the Actions menu or the row's right-click menu: Answer...
+ * on a blocked task (#192, `AnswerTaskDialog`) and Take Off Agent... on an open task with an
+ * agent (#193, Confirm Take Off Agent, `takeOffTask.ts`). Every task comes from the shared read of every Hermes board (`useBoardRead`, the
  * same one Chats and Wingy use; current board every 10 s, the others every 60 s): no second
  * poll, no `kanban stats`. A task is its board + id (`taskKey`) everywhere here.
  * Done tasks are in that read: the Done folder and the done part of agent and project folders
@@ -38,6 +39,15 @@ import { Grip, Toolbar, ToolbarButton, ToolbarSeparator } from '../explorer/Tool
 import { useBoardRead } from '../chats/useBoard';
 import { isNeedsYou, taskKey } from '../chats/contacts';
 import { AnswerTaskDialog } from './AnswerTaskDialog';
+import { ConfirmDeleteDialog } from '../deleteChat/ConfirmDeleteDialog';
+import {
+  canTakeOff,
+  CONFIRM_TITLE as TAKE_OFF_TITLE,
+  confirmLines as takeOffLines,
+  ERROR_TITLE as TAKE_OFF_ERROR,
+  TAKE_OFF_COMMAND,
+  takeOffTask,
+} from './takeOffTask';
 import type { AppProps } from '../types';
 import { boardAsk, subscribeBoardAsk, type BoardLink } from './boardLinks';
 import { ReadingPane } from './ReadingPane';
@@ -132,8 +142,16 @@ function BoardWindow({ windowId }: { windowId: string }) {
     row: HTMLElement;
   } | null>(null);
   // Where focus goes once Answer Task closes (its opener may be a menu item that is gone);
-  // `untilUnblocked`: after a Send, also when the row leaves the list on the next read.
-  const answerFocus = useRef<{ key: string; untilUnblocked: boolean } | null>(null);
+  // `holdWhile`: keep watching while it holds (after a Send: still blocked; after a take-off:
+  // still has an agent), so focus is caught when the row or button goes on the next read.
+  const answerFocus = useRef<{ key: string; holdWhile?: (t: BoardItem) => boolean } | null>(null);
+  // Take Off Agent (#193): the task being asked about (with where focus goes back to), and
+  // the one Hermes call in flight (a second Yes or a second ask finds it taken).
+  const [takingOff, setTakingOff] = useState<{ task: BoardItem; from: HTMLElement | null } | null>(
+    null,
+  );
+  const [takeOffBusy, setTakeOffBusy] = useState(false);
+  const takeOffPending = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLUListElement>(null);
@@ -356,7 +374,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
       (row ?? paneRef.current)?.focus();
     }
     const t = tasks.find((x) => taskKey(x) === want.key);
-    if (!want.untilUnblocked || !t || !isNeedsYou(t)) answerFocus.current = null;
+    if (!want.holdWhile || !t || !want.holdWhile(t)) answerFocus.current = null;
   });
 
   function answer(t: BoardItem) {
@@ -367,10 +385,52 @@ function BoardWindow({ windowId }: { windowId: string }) {
   function closeAnswer(sent: boolean) {
     const t = answering;
     if (!t) return;
-    answerFocus.current = { key: taskKey(t), untilUnblocked: sent };
+    answerFocus.current = { key: taskKey(t), holdWhile: sent ? isNeedsYou : undefined };
     setAnswering(null);
     // The task's board at once, not on the next poll: it leaves Needs you (#192).
     if (sent) readNow(t.board);
+  }
+
+  function askTakeOff(t: BoardItem, from: HTMLElement | null) {
+    setRowMenu(null);
+    if (takeOffPending.current || !canTakeOff(t)) return;
+    setTakingOff({ task: t, from });
+  }
+
+  // Yes: the dialog closes at once (as Confirm Chat Delete), Hermes runs (up to ~5 s while it
+  // stops a worker; the Board shows XP's busy pointer), then the task's board is read at once.
+  async function takeOff() {
+    const asked = takingOff;
+    if (!asked || takeOffPending.current) return;
+    takeOffPending.current = true;
+    setTakingOff(null);
+    setTakeOffBusy(true);
+    const { task } = asked;
+    // The pane's button goes once the task has no agent: focus then falls back to the row.
+    answerFocus.current = { key: taskKey(task), holdWhile: canTakeOff };
+    try {
+      await takeOffTask({
+        board: task.board,
+        id: task.id,
+        title: task.title,
+        assignee: task.assignee ?? '',
+        status: task.status,
+      });
+    } catch (e) {
+      answerFocus.current = null;
+      showError(e, { title: TAKE_OFF_ERROR, returnTo: asked.from });
+    } finally {
+      takeOffPending.current = false;
+      setTakeOffBusy(false);
+      readNow(task.board);
+    }
+  }
+
+  /** The row of a task in the list (for focus to come back to), if it is shown. */
+  function rowOf(t: BoardItem): HTMLElement | null {
+    return (
+      listRef.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(taskKey(t))}"]`) ?? null
+    );
   }
 
   function openRowMenu(t: BoardItem, row: HTMLElement, point?: { x: number; y: number }) {
@@ -608,16 +668,24 @@ function BoardWindow({ windowId }: { windowId: string }) {
         { label: 'Needs you', onSelect: () => go(NEEDS_YOU) },
       ],
     },
-    // Outlook's Actions menu, for the selected task. Only while it has a command that works
-    // (no greyed look-alikes): Answer... on a blocked task (#192).
-    ...(selectedTask && isNeedsYou(selectedTask)
-      ? [
-          {
-            label: 'Actions',
-            items: [{ label: 'Answer...', onSelect: () => answer(selectedTask) }],
-          },
-        ]
-      : []),
+    // Outlook 2003's Actions menu, for the selected task (#193, PM call): always there, its
+    // items greyed by state as Outlook greys its own. Both commands exist and work; greyed =
+    // not for this task (aria-disabled, never runs).
+    {
+      label: 'Actions',
+      items: [
+        {
+          label: 'Answer...',
+          disabled: !(selectedTask && isNeedsYou(selectedTask)),
+          onSelect: () => selectedTask && isNeedsYou(selectedTask) && answer(selectedTask),
+        },
+        {
+          label: TAKE_OFF_COMMAND,
+          disabled: !(selectedTask && canTakeOff(selectedTask)) || takeOffBusy,
+          onSelect: () => selectedTask && askTakeOff(selectedTask, rowOf(selectedTask)),
+        },
+      ],
+    },
   ];
 
   const projectOptions = [
@@ -644,7 +712,7 @@ function BoardWindow({ windowId }: { windowId: string }) {
   const statusText = read ? itemCount(shown.length) : 'Reading the board…';
 
   return (
-    <div className="explorer board" ref={rootRef}>
+    <div className={`explorer board${takeOffBusy ? ' board--busy' : ''}`} ref={rootRef}>
       <MenuBar menus={menus} />
       {/* Explorer's bands (#140): the Standard Buttons band, then our fields in a second band
           on the same row (as XP's Address bar when it shares the row), each with its grip. */}
@@ -884,6 +952,12 @@ function BoardWindow({ windowId }: { windowId: string }) {
             onMenu={chatMenu.open}
             onOpenProject={openProjectFolder}
             onAnswer={selectedTask ? () => answer(selectedTask) : undefined}
+            onTakeOff={
+              selectedTask && canTakeOff(selectedTask)
+                ? (from) => askTakeOff(selectedTask, from)
+                : undefined
+            }
+            takeOffBusy={takeOffBusy}
           />
         )}
       </div>
@@ -903,12 +977,23 @@ function BoardWindow({ windowId }: { windowId: string }) {
                 openTask(taskKey(rowMenu.task));
               },
             },
+            // Only the commands that apply to this task (a right-click menu, not the menu bar).
             ...(isNeedsYou(rowMenu.task)
               ? [
                   {
                     label: 'Answer...',
                     separatorBefore: true,
                     onSelect: () => answer(rowMenu.task),
+                  },
+                ]
+              : []),
+            ...(canTakeOff(rowMenu.task)
+              ? [
+                  {
+                    label: TAKE_OFF_COMMAND,
+                    separatorBefore: !isNeedsYou(rowMenu.task),
+                    disabled: takeOffBusy,
+                    onSelect: () => askTakeOff(rowMenu.task, rowMenu.row),
                   },
                 ]
               : []),
@@ -922,6 +1007,20 @@ function BoardWindow({ windowId }: { windowId: string }) {
           onSent={() => closeAnswer(true)}
           onFailed={() => readNow(answering.board)}
           onClose={() => closeAnswer(false)}
+        />
+      )}
+      {takingOff && (
+        <ConfirmDeleteDialog
+          title={TAKE_OFF_TITLE}
+          icon="question"
+          lines={takeOffLines({
+            title: takingOff.task.title,
+            assignee: takingOff.task.assignee ?? '',
+            status: takingOff.task.status,
+          })}
+          returnTo={takingOff.from}
+          onYes={() => void takeOff()}
+          onNo={() => setTakingOff(null)}
         />
       )}
       <div className="explorer__status board__status">

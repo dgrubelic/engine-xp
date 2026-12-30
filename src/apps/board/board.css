@@ -873,3 +873,25 @@ button.board-chip.xp-plain:focus-visible {
 .board__rp-answer {
   margin-top: 4px;
 }
+
+/* ---- Take Off Agent (#193) ------------------------------------------------------------------
+   The pane's button sits beside Open chat ▾ as a standard XP push button (6 px apart, as the
+   dialogs' button rows). While Hermes runs (it can wait ~5 s for a worker to stop) the Board
+   shows XP's "Working in Background" pointer and the button is greyed but keeps focus. */
+.board__rp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.board--busy,
+.board--busy * {
+  cursor: progress;
+}
+
+.board__rp-takeoff[aria-disabled='true'] {
+  color: rgb(0 0 0 / 40%);
+  box-shadow: none;
+  pointer-events: none;
+}

@@ -43,6 +43,8 @@ export const LINE_ICONS = [
   'error',
   // Confirm Chat Delete (#131) and Pause all (#139); own-folder slot warning.png.
   'warning',
+  // Confirm Take Off Agent (#193), XP's question icon; own-folder slot question.png.
+  'question',
   // Wallpaper rows in Display Properties > Desktop > Background (#139): our own picture
   // file (a page with a photo); own-folder slot picture.png.
   'picture',

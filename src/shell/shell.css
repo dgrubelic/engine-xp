@@ -537,13 +537,22 @@ button.xp-plain:focus-visible {
   color: #aca899;
 }
 
+/* Office 2003: a greyed item under the cursor or the keyboard gets the normal highlight box
+   with grey text, never a dotted focus rectangle. */
 .desktop-menu__item[aria-disabled='true']:hover,
 .desktop-menu__item[aria-disabled='true']:focus-visible,
 .desktop-menu--key .desktop-menu__item[aria-disabled='true']:focus {
-  --btn-bg: none;
+  --btn-bg: #316ac5;
   color: #aca899;
-  outline: 1px dotted #aca899;
-  outline-offset: -2px;
+}
+
+/* Same rule as enabled rows: once the keyboard moves on, a hovered greyed row goes plain. */
+.desktop-menu:focus-within .desktop-menu__item[aria-disabled='true']:hover:not(:focus) {
+  --btn-bg: transparent;
+}
+
+.desktop-menu .desktop-menu__item[aria-disabled='true'] .desktop-menu__shortcut {
+  color: #aca899;
 }
 
 .desktop-menu__icon {

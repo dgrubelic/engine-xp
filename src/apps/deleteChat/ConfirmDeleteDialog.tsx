@@ -1,10 +1,15 @@
 import { useEffect, useId, useRef } from 'react';
-import { iconUrl } from '../../icons';
+import { iconUrl, type IconName } from '../../icons';
 import { CONFIRM_TITLE } from './deleteChatText';
 
 interface Props {
   /** `confirmLines(...)`: the question first. */
   lines: string[];
+  /** Title bar text; Confirm Chat Delete by default. Take Off Agent (#193) passes its own. */
+  title?: string;
+  /** 32 px message icon: `warning` for the permanent delete, `question` for a plain Yes/No
+   * question (XP's MB_ICONQUESTION, #193). */
+  icon?: IconName;
   /** Focused when the dialog closes (the chat row or message box it was opened for). Without
    * it, the element focused at open, if it is still there. */
   returnTo?: HTMLElement | null;
@@ -23,7 +28,14 @@ interface Props {
  * this dialog naming the count ("…permanently delete these 3 chats?", XP's Confirm Multiple
  * File Delete), never one dialog per chat or none.
  */
-export function ConfirmDeleteDialog({ lines, returnTo, onYes, onNo }: Props) {
+export function ConfirmDeleteDialog({
+  lines,
+  title = CONFIRM_TITLE,
+  icon = 'warning',
+  returnTo,
+  onYes,
+  onNo,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
   const yesRef = useRef<HTMLButtonElement>(null);
@@ -95,7 +107,7 @@ export function ConfirmDeleteDialog({ lines, returnTo, onYes, onNo }: Props) {
       >
         <div className="title-bar">
           <div className="title-bar-text" id={titleId}>
-            {CONFIRM_TITLE}
+            {title}
           </div>
           <div className="title-bar-controls">
             <button type="button" aria-label="Close" tabIndex={-1} onClick={onNo} />
@@ -105,7 +117,7 @@ export function ConfirmDeleteDialog({ lines, returnTo, onYes, onNo }: Props) {
           <div className="confirm-delete__message">
             <img
               className="confirm-delete__icon"
-              src={iconUrl('warning', 32)}
+              src={iconUrl(icon, 32)}
               alt=""
               width={32}
               height={32}
