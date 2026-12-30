@@ -98,6 +98,23 @@ async fn skills_list(
     .await
 }
 
+/// Turn Off / Turn On in the Skills window (#197), only from the user's click: one name in the
+/// agent's global `skills.disabled` list (read, change, write, read back). Returns the list as
+/// read back.
+#[tauri::command]
+async fn skills_set_enabled(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    name: String,
+    enabled: bool,
+) -> Result<Vec<String>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_set_enabled(&h, &profile, &name, enabled)
+    })
+    .await
+}
+
 /// `hermes kanban boards list --json` (#128): Hermes's JSON as is (never `--all`).
 #[tauri::command]
 async fn kanban_boards(
@@ -974,6 +991,7 @@ fn main() {
             hermes_version,
             profile_list,
             skills_list,
+            skills_set_enabled,
             kanban_boards,
             kanban_list,
             kanban_runs,

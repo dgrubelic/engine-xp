@@ -40,6 +40,8 @@ export function errorText(failure: HermesFailure): ErrorText {
       };
     case 'file':
       return { summary: `${failure.command} failed.`, hermes: failure.message };
+    case 'unchanged':
+      return { summary: `${failure.command}: ${failure.message}.`, hermes: failure.output };
     case 'spawn':
       return { summary: `${failure.command} could not be started.`, hermes: failure.message };
     case 'not_found':

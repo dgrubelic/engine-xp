@@ -26,6 +26,21 @@ export function skillsList(connectionId: string, profile: string): Promise<Skill
 }
 
 /**
+ * Turn Off / Turn On (#197), only on the user's click: the bridge reads the agent's global
+ * `skills.disabled`, changes this one name, writes the list back as one JSON value and reads it
+ * again (a write the list does not show rejects with kind `unchanged`). Resolves with the list
+ * as read back.
+ */
+export function setSkillEnabled(
+  connectionId: string,
+  profile: string,
+  name: string,
+  enabled: boolean,
+): Promise<string[]> {
+  return call<string[]>('skills_set_enabled', { connectionId, profile, name, enabled });
+}
+
+/**
  * Hermes keeps these on for every agent (`ESSENTIAL_SKILLS = {"hermes-agent"}` in Hermes
  * 1.1.0). The CLI does not mark them, so the name lives here; remove when `skills list --json`
  * carries an essential flag (upstream ask).

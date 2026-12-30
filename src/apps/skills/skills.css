@@ -1,9 +1,10 @@
 /* Skills (#196): XP Add or Remove Programs > Change or Remove Programs, designer frame a
    (engine-xp-194-skills/v2), without the left bar. Tahoma 11px, XP list box border #7f9db9,
-   grey text never lighter than #6d6d6d (5.2:1 on white, 4.5:1 on the open-row tint). */
+   all grey text uses --skills-grey #5f5f5f: 6.39:1 on white, 5.54:1 on the open-row tint
+   #f0efe7, 5.23:1 on the window face #ece9d8 (#6d6d6d was 4.24:1 there, under AA). */
 
 .skills {
-  --skills-grey: #6d6d6d;
+  --skills-grey: #5f5f5f;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -44,6 +45,18 @@
 .skills .skills__sort {
   width: 90px;
   flex: none;
+}
+
+/* Find: (#197): XP Help and Support Center's Index text box, a plain XP text box that narrows
+   the list as you type (no Search button). Shrinks before the pickers do. */
+.skills__find-label {
+  margin-left: 6px;
+}
+
+.skills .skills__find {
+  width: 140px;
+  min-width: 60px;
+  flex: 0 1 auto;
 }
 
 .skills__list {
@@ -183,4 +196,47 @@
 .skills__side dd {
   margin: 0;
   text-align: left;
+}
+
+/* "Also on: coder, writer and 4 more" (#197): grey label, black names. */
+.skills__also {
+  margin-top: 5px;
+}
+
+/* XP's sentence on the left, Turn Off / Turn On at the bottom right of the open row. */
+.skills__act {
+  display: flex;
+  grid-column: 2 / 4;
+  grid-row: 3;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.skills__how {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.skills .skills__button {
+  flex: none;
+  min-width: 75px;
+}
+
+/* While a switch runs: the button greyed (text no lighter than the window's grey) and the
+   hourglass over the window, as XP did while Add or Remove Programs worked. */
+.skills .skills__button--busy {
+  color: var(--skills-grey);
+  pointer-events: none;
+}
+
+.skills:has(.skills__button--busy) {
+  cursor: progress;
+}
+
+/* Under the list: changes apply to new chats. */
+.skills__foot {
+  margin: 6px 0 0;
+  color: var(--skills-grey);
 }

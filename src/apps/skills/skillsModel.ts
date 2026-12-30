@@ -83,6 +83,63 @@ export function rowName(skill: Skill): string {
   return skill.description ? `${head}. ${skill.description}` : head;
 }
 
+/** Find: (#197): a skill matches when its name or description contains the typed text, any
+ * case (XP Help and Support Center's Index narrowed the same way, on every key). */
+export function matchesFind(skill: Skill, query: string): boolean {
+  const q = query.trim().toLocaleLowerCase();
+  if (q === '') return true;
+  return (
+    skill.name.toLocaleLowerCase().includes(q) ||
+    (skill.description ?? '').toLocaleLowerCase().includes(q)
+  );
+}
+
+/** The live-region text after Find: "3 skills", "1 skill" or "No skills match" (nothing while
+ * the box is empty). */
+export function findStatus(count: number, query: string): string {
+  if (query.trim() === '') return '';
+  if (count === 0) return 'No skills match';
+  return count === 1 ? '1 skill' : `${count} skills`;
+}
+
+/** A Turn Off / Turn On button is shown for a skill Hermes lists as on or off; never for an
+ * always-on (essential) skill, and not for a revoked one (`skills.disabled` does not decide it). */
+export function canSwitch(skill: Skill): boolean {
+  return !isEssential(skill) && (skill.status === 'enabled' || skill.status === 'disabled');
+}
+
+/** What "Also on" knows about a skill name across the other agents. */
+export type AlsoOn = { state: 'checking' } | { state: 'known'; agents: string[]; failed: string[] };
+
+/**
+ * "Also on" (#197): the OTHER agents that have a skill of this name installed (matched by name
+ * only; each agent has its own copy and its own On/Off), A to Z as `others` comes. `checking`
+ * while any of their lists is still being read; agents whose list Hermes could not give are in
+ * `failed`.
+ */
+export function alsoOn(
+  name: string,
+  others: readonly string[],
+  listOf: (profile: string) => { status: string; skills?: readonly Skill[] } | undefined,
+): AlsoOn {
+  const agents: string[] = [];
+  const failed: string[] = [];
+  for (const profile of others) {
+    const state = listOf(profile);
+    if (state === undefined || state.status === 'loading') return { state: 'checking' };
+    if (state.status === 'error') failed.push(profile);
+    else if (state.skills?.some((s) => s.name === name)) agents.push(profile);
+  }
+  return { state: 'known', agents, failed };
+}
+
+/** The names after "Also on:": "coder", "coder and writer", "coder, writer and 4 more". */
+export function alsoOnText(agents: readonly string[]): string {
+  if (agents.length <= 1) return agents.join('');
+  if (agents.length === 2) return `${agents[0]} and ${agents[1]}`;
+  return `${agents[0]}, ${agents[1]} and ${agents.length - 2} more`;
+}
+
 /** Profiles for "Skills for agent:", A to Z. */
 export function agentsAtoZ(names: readonly string[]): string[] {
   return [...names].sort((a, b) => a.localeCompare(b));

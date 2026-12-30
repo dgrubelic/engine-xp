@@ -9,13 +9,19 @@ import {
 } from 'react';
 import { hermes, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
-import type { Skill } from '../../hermes/skills';
+import { setSkillEnabled, type Skill } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
+import { described } from '../../shell/described';
 import type { AppProps } from '../types';
 import { createSkillLists, type SkillLists } from './skillLists';
 import {
   agentsAtoZ,
+  alsoOn,
+  alsoOnText,
+  canSwitch,
+  findStatus,
   isEssential,
+  matchesFind,
   nextIndex,
   rowName,
   SORT_LABELS,
@@ -24,6 +30,7 @@ import {
   sourceWord,
   statusWord,
   trustWord,
+  type AlsoOn,
   type SortBy,
 } from './skillsModel';
 import './skills.css';
@@ -34,15 +41,21 @@ export const SKILLS_APP = 'skills';
 /** XP's own words while Add or Remove Programs read its list. */
 export const WAIT_TEXT = 'Please wait while the list is being populated...';
 
+/** Under the list (round-1 facts, section 3): what a switch changes in running agents. */
+export const NEW_CHATS_NOTE =
+  'Changes apply to new chats. Chats already open keep their current skills.';
+
 /** Rows moved by Page Up / Page Down. */
 const PAGE = 8;
 
 /**
- * Skills (#196): which skills an agent has, in the form of XP's Add or Remove Programs >
- * Change or Remove Programs (designer frame a, without the left bar: one page so far). Read
- * only: the agent picker, Sort by, the list, and one open row with the full description,
- * Category, Source and Trust. On/off, Find and "Also on" come in #197 (same files; the lists
- * live in `skillLists`, one store per window). `lists` is for tests.
+ * Skills (#196, #197): which skills an agent has, in the form of XP's Add or Remove Programs >
+ * Change or Remove Programs (designer frame a, without the left bar: one page so far). The
+ * agent picker, Find (XP Help and Support Center's Index box: narrows on every key), Sort by,
+ * the list, and one open row with the full description, the facts, "Also on" (other agents
+ * with a skill of that name) and Turn Off / Turn On. The lists live in `skillLists`, one store
+ * per window: the picked agent's first, then every other agent's in the background, kept while
+ * the window is open. `lists` is for tests.
  */
 export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLists }) {
   const showError = useShowError();
@@ -52,11 +65,16 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [agent, setAgent] = useState<string | null>(null);
   const [sort, setSort] = useState<SortBy>('name');
+  const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [cursor, setCursor] = useState(-1);
+  /** `<agent>/<skill>` while its Turn Off / Turn On runs (one at a time). */
+  const [switching, setSwitching] = useState<string | null>(null);
   const agentRef = useRef<HTMLSelectElement>(null);
+  const findRef = useRef<HTMLInputElement>(null);
   const sortRef = useRef<HTMLSelectElement>(null);
   const agentId = useId();
+  const findId = useId();
   const sortId = useId();
   const rowId = (i: number) => `${windowId}-skill-${i}`;
 
@@ -88,7 +106,19 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   }, [agent, lists, showError]);
 
   const state = agent === null ? undefined : lists.get(agent);
-  const skills = state?.status === 'ready' ? sortSkills(state.skills, sort) : [];
+  const firstDone = state !== undefined && state.status !== 'loading';
+
+  // "Also on": once the picked agent's list is in, every other agent's list in parallel, in
+  // the background (the window stays usable). Failures stay in the store and show in the
+  // open row's "Also on" line, not as one error box per agent.
+  useEffect(() => {
+    if (!profiles || !firstDone) return;
+    for (const p of profiles) if (p !== agent) lists.load(p).catch(() => undefined);
+  }, [profiles, firstDone, agent, lists]);
+
+  const sorted = state?.status === 'ready' ? sortSkills(state.skills, sort) : [];
+  const skills = sorted.filter((s) => matchesFind(s, query));
+  const others = (profiles ?? []).filter((p) => p !== agent);
 
   // Keep the row under the cursor in view (the list scrolls; one Tab stop).
   useEffect(() => {
@@ -104,11 +134,27 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     setCursor(-1);
   }
 
+  /** The cursor follows the open row to its place in a new order or filter (-1 when hidden). */
+  function follow(rows: Skill[]) {
+    setCursor(open === null ? -1 : rows.findIndex((s) => s.name === open));
+  }
+
   function pickSort(by: SortBy) {
     setSort(by);
-    // The open row stays open; the cursor follows it to its new place.
-    const sorted = state?.status === 'ready' ? sortSkills(state.skills, by) : [];
-    setCursor(open === null ? -1 : sorted.findIndex((s) => s.name === open));
+    const rows = state?.status === 'ready' ? sortSkills(state.skills, by) : [];
+    follow(rows.filter((s) => matchesFind(s, query)));
+  }
+
+  function find(text: string) {
+    setQuery(text);
+    follow(sorted.filter((s) => matchesFind(s, text)));
+  }
+
+  function onFindKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Escape' || query === '') return;
+    e.preventDefault();
+    e.stopPropagation();
+    find('');
   }
 
   function openAt(i: number) {
@@ -119,6 +165,8 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   }
 
   function onListKey(e: KeyboardEvent<HTMLDivElement>) {
+    // Keys on the open row's button are the button's own (Enter/Space press it).
+    if (e.target !== e.currentTarget) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -136,10 +184,33 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     if (row) openAt(Number(row.dataset.row));
   }
 
-  // Access keys, shown underlined as in XP: Option+S agent picker, Option+O Sort by.
+  /** Turn Off / Turn On: only this agent's global list changes, then only its list is re-read
+   * (the row stays open and keeps the focus on its button). Hermes's text on any failure. */
+  async function switchSkill(skill: Skill) {
+    if (agent === null || switching !== null) return;
+    const profile = agent;
+    setSwitching(`${profile}/${skill.name}`);
+    try {
+      await setSkillEnabled(THIS_MAC, profile, skill.name, skill.status === 'disabled');
+      await lists.load(profile, { again: true });
+    } catch (e) {
+      showError(e);
+    } finally {
+      setSwitching(null);
+    }
+  }
+
+  // Access keys, shown underlined as in XP: Option+S agent picker, Option+F Find, Option+O Sort by.
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const to = e.code === 'KeyS' ? agentRef.current : e.code === 'KeyO' ? sortRef.current : null;
+    const to =
+      e.code === 'KeyS'
+        ? agentRef.current
+        : e.code === 'KeyF'
+          ? findRef.current
+          : e.code === 'KeyO'
+            ? sortRef.current
+            : null;
     if (!to) return;
     e.preventDefault();
     to.focus();
@@ -151,6 +222,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   // The row with the focus rectangle. Before any row is chosen it is row 0, as in XP: tabbing
   // in shows where the list is without opening anything; the first ↓ or Space then opens row 0.
   const focusRow = ready && skills.length > 0 ? Math.max(0, cursor) : -1;
+  const noMatch = ready && sorted.length > 0 && skills.length === 0;
 
   return (
     // The keydown here only serves the access keys of the controls inside it.
@@ -177,6 +249,20 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
         ) : (
           <span className="skills__agent skills__agent--none" />
         )}
+        <label htmlFor={findId} className="skills__find-label">
+          <u>F</u>ind:
+        </label>
+        <input
+          id={findId}
+          ref={findRef}
+          type="text"
+          className="skills__find"
+          value={query}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => find(e.target.value)}
+          onKeyDown={onFindKey}
+        />
         <span className="skills__space" />
         <label htmlFor={sortId}>
           S<u>o</u>rt by:
@@ -195,6 +281,9 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
           ))}
         </select>
       </div>
+      <p className="visually-hidden" role="status">
+        {ready ? findStatus(skills.length, query) : ''}
+      </p>
 
       <div
         className={`skills__list${waiting ? ' skills__list--wait' : ''}`}
@@ -211,21 +300,28 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
         {state?.status === 'error' && (
           <p className="skills__note">Hermes could not list the skills of {agent}.</p>
         )}
-        {ready && skills.length === 0 && (
+        {ready && sorted.length === 0 && (
           <p className="skills__note">{agent} has no skills installed.</p>
         )}
+        {noMatch && <p className="skills__note">No skills match &ldquo;{query.trim()}&rdquo;.</p>}
         {ready &&
+          agent !== null &&
           skills.map((skill, i) => (
             <SkillRow
               key={skill.name}
               id={rowId(i)}
               index={i}
               skill={skill}
+              agent={agent}
               open={skill.name === open}
               cursor={i === focusRow}
+              also={skill.name === open ? alsoOn(skill.name, others, lists.get) : null}
+              busy={switching !== null}
+              onSwitch={(s) => void switchSkill(s)}
             />
           ))}
       </div>
+      <p className="skills__foot">{NEW_CHATS_NOTE}</p>
     </div>
   );
 }
@@ -234,18 +330,28 @@ function SkillRow({
   id,
   index,
   skill,
+  agent,
   open,
   cursor,
+  also,
+  busy,
+  onSwitch,
 }: {
   id: string;
   index: number;
   skill: Skill;
+  agent: string;
   open: boolean;
   cursor: boolean;
+  also: AlsoOn | null;
+  busy: boolean;
+  onSwitch: (skill: Skill) => void;
 }) {
   const word = statusWord(skill);
   const off = word === 'Off' || word === 'Revoked';
   const essential = isEssential(skill);
+  const switchable = canSwitch(skill);
+  const action = skill.status === 'disabled' ? 'Turn On' : 'Turn Off';
   const detailsId = `${id}-details`;
   const factsId = `${id}-facts`;
   return (
@@ -302,6 +408,7 @@ function SkillRow({
         <div className="skills__full" id={detailsId}>
           {skill.description && <p className="skills__desc">{skill.description}</p>}
           {skill.note && <p className="skills__desc">{skill.note}</p>}
+          {also && <AlsoOnLine name={skill.name} also={also} />}
           {essential && (
             <p className="skills__desc">
               Hermes keeps this skill on for every agent. It can&rsquo;t be turned off.
@@ -309,6 +416,49 @@ function SkillRow({
           )}
         </div>
       )}
+      {open && switchable && (
+        // XP's sentence on the left, the button at the bottom right of the open row.
+        <div className="skills__act">
+          <p className="skills__how">
+            To turn this skill {action === 'Turn On' ? 'on' : 'off'} for {agent}, click {action}.
+          </p>
+          <button
+            type="button"
+            className={`skills__button${busy ? ' skills__button--busy' : ''}`}
+            aria-label={`${action} ${skill.name} for ${agent}`}
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) onSwitch(skill);
+            }}
+          >
+            {action}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** "Also on: coder, writer and 4 more" (other agents with a skill of this name; left out when
+ * there are none), "Also on: checking…" while their lists are read. */
+function AlsoOnLine({ name, also }: { name: string; also: AlsoOn }) {
+  if (also.state === 'known' && also.agents.length === 0 && also.failed.length === 0) return null;
+  const tip = `Other agents with a skill named ${name}`;
+  return (
+    <p className="skills__desc skills__also" data-tip={tip} {...described(tip)}>
+      <span className="skills__k">Also on:</span>{' '}
+      {also.state === 'checking' ? (
+        'checking…'
+      ) : (
+        <>
+          {alsoOnText(also.agents)}
+          {also.failed.length > 0 && (
+            <span className="skills__k">
+              {also.agents.length > 0 ? ' ' : ''}(could not check {also.failed.join(', ')})
+            </span>
+          )}
+        </>
+      )}
+    </p>
   );
 }

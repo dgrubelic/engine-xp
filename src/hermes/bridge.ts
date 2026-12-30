@@ -40,6 +40,9 @@ export type HermesFailure =
   | { kind: 'acp'; command: string; message: string; output: string }
   /** A project file could not be listed or opened (#29): the system's text, not Hermes's. */
   | { kind: 'file'; command: string; message: string }
+  /** Hermes reported success, but the value read back did not change (#197); `output` is what
+   * the write printed. */
+  | { kind: 'unchanged'; command: string; message: string; output: string }
   | { kind: 'no_desktop'; message: string };
 
 /** Every bridge call rejects with this; `failure` holds the details for the error dialog. */

@@ -270,6 +270,108 @@ pub fn skills(hermes: &Path, profile: &str) -> Result<Vec<skills::Skill>, Hermes
     Ok(rows)
 }
 
+/// `hermes -p <profile> config get skills.disabled` -> the agent's global off list. Hermes
+/// 1.1.0 answers exit 1 "Config key not set: skills.disabled" when there is none: that is an
+/// empty list; any other failure comes back as Hermes wrote it.
+fn disabled_skills(hermes: &Path, profile: &str) -> Result<Vec<String>, HermesError> {
+    let args = ["-p", profile, "config", "get", skills::DISABLED_KEY];
+    match spawn_hermes(hermes, &args, QUICK) {
+        Ok(out) => skills::parse_disabled(
+            &out.stdout,
+            &format!("hermes -p {profile} config get {}", skills::DISABLED_KEY),
+        ),
+        Err(HermesError::Exit {
+            code: Some(1),
+            stdout,
+            stderr,
+            ..
+        }) if format!("{stdout}{stderr}").trim()
+            == format!("Config key not set: {}", skills::DISABLED_KEY) =>
+        {
+            Ok(Vec::new())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Turns one skill on or off for one agent (#197): Hermes 1.1.0 has no `skills enable|disable`,
+/// so this is a read-modify-write of the GLOBAL off list, the way the round-1 facts verified:
+/// `config get skills.disabled`, add or remove this one name (every other entry kept as is,
+/// also names of skills that are not installed), `config set -- skills.disabled <JSON list>`
+/// (the whole value ONE argv element; JSON is YAML flow), then read the list again. Only
+/// `skills.disabled` is written (never `skills` as a mapping; `platform_disabled` untouched).
+/// When the list read back does not show the change (e.g. a managed pin), the result is
+/// [`HermesError::Unchanged`] with what the set printed, minus Hermes's false "not a recognized
+/// config key" warning. An essential skill (`hermes-agent`) is refused before any call.
+/// Returns the list as read back.
+pub fn skill_set_enabled(
+    hermes: &Path,
+    profile: &str,
+    name: &str,
+    enabled: bool,
+) -> Result<Vec<String>, HermesError> {
+    let command = format!("hermes -p {profile} config set {}", skills::DISABLED_KEY);
+    let refuse = |message: String| HermesError::Spawn {
+        command: command.clone(),
+        message,
+    };
+    if !valid_profile_name(profile) {
+        return Err(refuse(format!(
+            "not a profile name Hermes accepts: {profile:?}"
+        )));
+    }
+    if name.trim() != name
+        || name.is_empty()
+        || name.len() > 200
+        || name.chars().any(char::is_control)
+    {
+        return Err(refuse(format!("not a skill name Hermes listed: {name:?}")));
+    }
+    if skills::ESSENTIAL_SKILLS.contains(&name) {
+        return Err(refuse(format!(
+            "Hermes keeps {name} on for every agent; it can't be turned off"
+        )));
+    }
+    let mut list = disabled_skills(hermes, profile)?;
+    let before = list.clone();
+    if enabled {
+        list.retain(|n| n != name);
+    } else if !list.iter().any(|n| n == name) {
+        list.push(name.to_string());
+    }
+    if list == before {
+        return Ok(list); // already as asked: nothing to write
+    }
+    let value = serde_json::to_string(&list).map_err(|e| refuse(e.to_string()))?;
+    let args = [
+        "-p",
+        profile,
+        "config",
+        "set",
+        "--",
+        skills::DISABLED_KEY,
+        &value,
+    ];
+    let printed = spawn_hermes(hermes, &args, QUICK)?.stdout;
+    let after = disabled_skills(hermes, profile)?;
+    if after.iter().any(|n| n == name) == enabled {
+        return Err(HermesError::Unchanged {
+            command,
+            message: format!(
+                "Hermes reported no error, but {} {} {name} when read again",
+                skills::DISABLED_KEY,
+                if enabled {
+                    "still lists"
+                } else {
+                    "does not list"
+                }
+            ),
+            output: skills::without_key_warning(&printed),
+        });
+    }
+    Ok(after)
+}
+
 /// `hermes -p <profile> project show <slug>` (the text, parsed in `projects`). Hermes prints
 /// "no such project" on stdout with exit 1; that comes back as `Exit` with its text.
 pub fn project_show(hermes: &Path, profile: &str, slug: &str) -> Result<String, HermesError> {
@@ -685,6 +787,15 @@ fn with_note(err: HermesError, note: &str) -> HermesError {
         HermesError::File { command, message } => HermesError::File {
             command: format!("{command} ({note})"),
             message,
+        },
+        HermesError::Unchanged {
+            command,
+            message,
+            output,
+        } => HermesError::Unchanged {
+            command: format!("{command} ({note})"),
+            message,
+            output,
         },
     }
 }
@@ -1647,6 +1758,173 @@ echo "✓ Set $6 = $7 in config.yaml""#,
             ),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A fake Hermes for `config get/set skills.disabled` (#197), printing what Hermes 1.1.0
+    /// printed on the throwaway profile: one arg per line in `$0.argv`; the Nth `config get`
+    /// prints `$0.getN` (exit 1 "Config key not set" when that file is missing; the false key
+    /// warning on stderr); `config set` prints Hermes's success lines with the warning, or fails
+    /// (exit 1) when `$0.setfail` exists.
+    fn fake_disabled(name: &str, gets: &[Option<&str>]) -> FakeHermes {
+        let h = fake_hermes_in(
+            name,
+            r#"printf '%s\n' "$@" --end-- >> "$0.argv"
+if [ "$4" = get ]; then
+  n=$(( $(cat "$0.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$0.n"
+  if [ -f "$0.get$n" ]; then
+    cat "$0.get$n"
+    echo "⚠ 'skills.disabled' is not a recognized config key — Hermes may not read it; the value printed above comes from your config file." >&2
+    exit 0
+  fi
+  echo "Config key not set: $5" >&2; exit 1
+fi
+if [ -f "$0.setfail" ]; then echo "✗ config.yaml is read-only"; exit 1; fi
+echo "✓ Set $6 = $7 in /h/.hermes/profiles/$2/config.yaml"
+echo "⚠ '$6' is not a recognized config key — it was saved anyway, but Hermes may not read it."
+echo "  (Use --force to skip this notice.)""#,
+        );
+        for (i, get) in gets.iter().enumerate() {
+            if let Some(text) = get {
+                std::fs::write(h.with_extension(format!("get{}", i + 1)), text).unwrap();
+            }
+        }
+        h
+    }
+
+    #[test]
+    fn turning_off_adds_one_name_keeps_every_other_entry_and_reads_back() {
+        let h = fake_disabled(
+            "skill-off",
+            &[
+                Some("  - codex\n  - not-installed-any-more\n"),
+                Some("  - codex\n  - not-installed-any-more\n  - humanizer\n"),
+            ],
+        );
+        let after = skill_set_enabled(&h, "xp197a", "humanizer", false).unwrap();
+        assert_eq!(after, ["codex", "not-installed-any-more", "humanizer"]);
+        assert_eq!(
+            config_calls(&h),
+            [
+                "-p | xp197a | config | get | skills.disabled",
+                r#"-p | xp197a | config | set | -- | skills.disabled | ["codex","not-installed-any-more","humanizer"]"#,
+                "-p | xp197a | config | get | skills.disabled",
+            ]
+        );
+    }
+
+    #[test]
+    fn turning_on_removes_only_that_name_and_an_unset_key_is_an_empty_list() {
+        let h = fake_disabled(
+            "skill-on",
+            &[Some("  - codex\n  - humanizer\n"), Some("  - humanizer\n")],
+        );
+        assert_eq!(
+            skill_set_enabled(&h, "xp197a", "codex", true).unwrap(),
+            ["humanizer"]
+        );
+        assert!(config_calls(&h)[1].ends_with(r#"skills.disabled | ["humanizer"]"#));
+
+        // Key not set yet: the first switch-off writes a one-name list.
+        let h = fake_disabled("skill-off-unset", &[None, Some("  - codex\n")]);
+        assert_eq!(
+            skill_set_enabled(&h, "xp197a", "codex", false).unwrap(),
+            ["codex"]
+        );
+        assert!(config_calls(&h)[1].ends_with(r#"skills.disabled | ["codex"]"#));
+
+        // Last one back on: `[]`.
+        let h = fake_disabled("skill-on-last", &[Some("  - codex\n"), Some("[]\n")]);
+        assert_eq!(
+            skill_set_enabled(&h, "xp197a", "codex", true).unwrap(),
+            Vec::<String>::new()
+        );
+        assert!(config_calls(&h)[1].ends_with("skills.disabled | []"));
+    }
+
+    #[test]
+    fn a_switch_already_as_asked_writes_nothing() {
+        let h = fake_disabled("skill-same", &[None]);
+        assert_eq!(
+            skill_set_enabled(&h, "xp197a", "codex", true).unwrap(),
+            Vec::<String>::new()
+        );
+        let h2 = fake_disabled("skill-same-off", &[Some("  - codex\n")]);
+        assert_eq!(
+            skill_set_enabled(&h2, "xp197a", "codex", false).unwrap(),
+            ["codex"]
+        );
+        assert_eq!(config_calls(&h).len() + config_calls(&h2).len(), 2);
+    }
+
+    #[test]
+    fn a_set_the_list_does_not_show_is_an_error_with_hermes_text_without_the_false_warning() {
+        let h = fake_disabled("skill-pinned", &[Some("[]\n"), Some("[]\n")]);
+        match skill_set_enabled(&h, "xp197a", "codex", false) {
+            Err(HermesError::Unchanged {
+                command,
+                message,
+                output,
+            }) => {
+                assert_eq!(command, "hermes -p xp197a config set skills.disabled");
+                assert_eq!(
+                    message,
+                    "Hermes reported no error, but skills.disabled does not list codex when read again"
+                );
+                assert_eq!(
+                    output,
+                    r#"✓ Set skills.disabled = ["codex"] in /h/.hermes/profiles/xp197a/config.yaml"#
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_failed_set_or_get_comes_back_as_hermes_wrote_it() {
+        let h = fake_disabled("skill-setfail", &[Some("[]\n")]);
+        std::fs::write(h.with_extension("setfail"), "").unwrap();
+        match skill_set_enabled(&h, "xp197a", "codex", false) {
+            Err(HermesError::Exit { code, stdout, .. }) => {
+                assert_eq!(code, Some(1));
+                assert_eq!(stdout, "✗ config.yaml is read-only\n");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(config_calls(&h).len(), 2, "no read-back after a failed set");
+
+        let h = fake_disabled("skill-oddget", &[Some("codex\n")]);
+        assert!(matches!(
+            skill_set_enabled(&h, "xp197a", "humanizer", false),
+            Err(HermesError::Parse { .. })
+        ));
+        assert_eq!(
+            config_calls(&h).len(),
+            1,
+            "never written after a list it could not read"
+        );
+    }
+
+    #[test]
+    fn hermes_agent_and_bad_names_never_reach_the_cli() {
+        let h = fake_disabled("skill-refuse", &[Some("[]\n")]);
+        for (profile, name) in [
+            ("xp197a", "hermes-agent"),
+            ("../x", "codex"),
+            ("xp197a", ""),
+            ("xp197a", " codex"),
+            ("xp197a", "co\ndex"),
+        ] {
+            for enabled in [true, false] {
+                assert!(
+                    matches!(
+                        skill_set_enabled(&h, profile, name, enabled),
+                        Err(HermesError::Spawn { .. })
+                    ),
+                    "{profile} {name:?}"
+                );
+            }
+        }
+        assert!(config_calls(&h).is_empty());
     }
 
     #[test]

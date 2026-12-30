@@ -293,10 +293,118 @@ fn unquote(raw: &str) -> Option<String> {
     })
 }
 
+/// The config key of the global off list (#197). Only this key is ever written: never
+/// `skills` as a whole mapping, never `skills.platform_disabled`.
+pub const DISABLED_KEY: &str = "skills.disabled";
+
+/// Hermes keeps these on for every agent (`ESSENTIAL_SKILLS = {"hermes-agent"}` in Hermes
+/// 1.1.0; written to the list they are ignored). The CLI does not mark them, so the name lives
+/// here (and in the UI's `ESSENTIAL_SKILLS`); remove when `skills list --json` says so.
+pub const ESSENTIAL_SKILLS: [&str; 1] = ["hermes-agent"];
+
+/// `config get skills.disabled` -> the names, in Hermes's order. Hermes 1.1.0 prints the list
+/// as YAML block lines (`  - codex`) or `[]` on stdout; its false "not a recognized config
+/// key" warning goes to stderr and is not read. Anything else (a plain value, a nested item,
+/// a flow list with items) is a [`HermesError::Parse`], never a guess: the write must keep
+/// every entry exactly.
+pub fn parse_disabled(text: &str, command: &str) -> Result<Vec<String>, HermesError> {
+    let fail = |message: &str| HermesError::Parse {
+        command: command.to_string(),
+        message: message.to_string(),
+        output: text.to_string(),
+    };
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() == 1 && lines[0].trim() == "[]" {
+        return Ok(Vec::new());
+    }
+    if lines.is_empty() {
+        return Err(fail("Hermes printed no list"));
+    }
+    lines
+        .iter()
+        .map(|line| {
+            let item = line
+                .trim_start()
+                .strip_prefix("- ")
+                .ok_or_else(|| fail("a line is not a list item"))?;
+            let name = unquote(item.trim()).ok_or_else(|| fail("a list item is not closed"))?;
+            if name.is_empty() || name.starts_with(['[', '{', '-', '|', '>']) {
+                return Err(fail("a list item is not a plain name"));
+            }
+            Ok(name)
+        })
+        .collect()
+}
+
+/// What a `config set` printed, without Hermes's false warning about `skills.disabled` (the
+/// "⚠ … is not a recognized config key …" line and the "(Use --force …)" line after it).
+pub fn without_key_warning(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut skip_hint = false;
+    for line in text.lines() {
+        if line.starts_with('⚠') && line.contains("is not a recognized config key") {
+            skip_hint = true;
+            continue;
+        }
+        if skip_hint && line.trim_start().starts_with("(Use --force") {
+            skip_hint = false;
+            continue;
+        }
+        skip_hint = false;
+        out.push(line);
+    }
+    out.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hermes::test_support::tmp;
+
+    /// `config get skills.disabled` and `config set` output as Hermes 1.1.0 printed it on the
+    /// throwaway profile (path shortened).
+    #[test]
+    fn the_off_list_is_read_from_hermes_block_lines_or_an_empty_flow_list() {
+        let cmd = "hermes -p xp197a config get skills.disabled";
+        assert_eq!(parse_disabled("[]\n", cmd).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            parse_disabled("  - codex\n  - humanizer\n", cmd).unwrap(),
+            ["codex", "humanizer"]
+        );
+        assert_eq!(
+            parse_disabled("- 'true'\n- \"a b\"\n", cmd).unwrap(),
+            ["true", "a b"]
+        );
+        for bad in [
+            "",
+            "codex\n",
+            "[codex]\n",
+            "  - [a]\n",
+            "  -\n",
+            "  - 'open\n",
+            "x: 1\n",
+        ] {
+            assert!(
+                matches!(parse_disabled(bad, cmd), Err(HermesError::Parse { .. })),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_false_key_warning_is_dropped_from_what_a_set_printed() {
+        let printed = "✓ Set skills.disabled = ['codex'] in /h/.hermes/profiles/xp197a/config.yaml\n\
+            ⚠ 'skills.disabled' is not a recognized config key — it was saved anyway, but Hermes may not read it.\n  \
+            (Use --force to skip this notice.)\n";
+        assert_eq!(
+            without_key_warning(printed),
+            "✓ Set skills.disabled = ['codex'] in /h/.hermes/profiles/xp197a/config.yaml"
+        );
+        assert_eq!(
+            without_key_warning("✗ locked\n  (Use --force)"),
+            "✗ locked\n  (Use --force)"
+        );
+    }
 
     /// Real `COLUMNS=500 hermes -p <p> skills list` output, Hermes 1.1.0, throwaway profiles:
     /// a fresh profile (38 bundled), the same with a hub install + two made-up local skills

@@ -3,7 +3,12 @@ import { createSkillLists } from './skillLists';
 import { SKILLS } from './fixtures/skills';
 import {
   agentsAtoZ,
+  alsoOn,
+  alsoOnText,
+  canSwitch,
   categoryWord,
+  findStatus,
+  matchesFind,
   nextIndex,
   rowName,
   sortSkills,
@@ -118,6 +123,73 @@ describe('skillLists', () => {
     await expect(lists.load('writer')).rejects.toThrow('no writer');
     expect(lists.get('writer')?.status).toBe('error');
     expect(lists.get('default')).toBeUndefined();
-    expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
+    // A re-read keeps the list on screen: no loading state in between.
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('a re-read asked while a read runs waits for it and then reads once more', async () => {
+    const answers: ((v: typeof SKILLS) => void)[] = [];
+    const read = vi.fn(() => new Promise<typeof SKILLS>((resolve) => answers.push(resolve)));
+    const lists = createSkillLists('this-mac', read);
+    const first = lists.load('writer'); // e.g. the background read, begun before a switch
+    const again = lists.load('writer', { again: true });
+    expect(read).toHaveBeenCalledTimes(1);
+    answers[0]!(SKILLS);
+    await first;
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    const after = SKILLS.slice(0, 1);
+    answers[1]!(after);
+    await again;
+    expect(lists.get('writer')).toEqual({ status: 'ready', skills: after });
+  });
+});
+
+describe('Find, switch and Also on rules (#197)', () => {
+  it('Find matches name or description, any case; empty matches all', () => {
+    expect(matchesFind(skill('claude-code'), 'CLAUDE')).toBe(true);
+    expect(matchesFind(skill('codex'), ' coding ')).toBe(true); // in the description
+    expect(matchesFind(skill('model'), 'coding')).toBe(false); // no description
+    expect(matchesFind(skill('model'), '')).toBe(true);
+    expect(matchesFind(skill('model'), '   ')).toBe(true);
+  });
+
+  it('live region: "3 skills", "1 skill", "No skills match", nothing while empty', () => {
+    expect(findStatus(3, 'co')).toBe('3 skills');
+    expect(findStatus(1, 'co')).toBe('1 skill');
+    expect(findStatus(0, 'xlsx')).toBe('No skills match');
+    expect(findStatus(6, '')).toBe('');
+  });
+
+  it('a switch for on/off skills only: never hermes-agent, never a revoked one', () => {
+    expect(canSwitch(skill('claude-code'))).toBe(true);
+    expect(canSwitch(skill('codex'))).toBe(true);
+    expect(canSwitch(skill('hermes-agent'))).toBe(false);
+    expect(canSwitch({ ...skill('codex'), status: 'revoked' })).toBe(false);
+  });
+
+  it('Also on: other agents by name, checking while any list is read, failures kept apart', () => {
+    const lists: Record<string, { status: string; skills?: typeof SKILLS }> = {
+      a: { status: 'ready', skills: SKILLS },
+      b: { status: 'ready', skills: [] },
+      c: { status: 'error' },
+    };
+    const of = (p: string) => lists[p];
+    expect(alsoOn('codex', ['a', 'b', 'c'], of)).toEqual({
+      state: 'known',
+      agents: ['a'],
+      failed: ['c'],
+    });
+    expect(alsoOn('codex', ['a', 'd'], of)).toEqual({ state: 'checking' });
+    lists.d = { status: 'loading' };
+    expect(alsoOn('codex', ['a', 'd'], of)).toEqual({ state: 'checking' });
+    expect(alsoOn('codex', [], of)).toEqual({ state: 'known', agents: [], failed: [] });
+  });
+
+  it('Also on text: one name, two names, then "and N more"', () => {
+    expect(alsoOnText(['coder'])).toBe('coder');
+    expect(alsoOnText(['coder', 'writer'])).toBe('coder and writer');
+    expect(alsoOnText(['a', 'b', 'c'])).toBe('a, b and 1 more');
+    expect(alsoOnText(['coder', 'tester', 'c', 'd', 'e', 'f'])).toBe('coder, tester and 4 more');
   });
 });

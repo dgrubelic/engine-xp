@@ -83,6 +83,13 @@ pub enum HermesError {
     /// A project file could not be listed or opened (#29): not inside the project, or the
     /// system's own error text. Not a Hermes call.
     File { command: String, message: String },
+    /// Hermes reported success, but reading the value back shows nothing changed (#197: a
+    /// `config set` the list does not reflect). `output` is what the write printed.
+    Unchanged {
+        command: String,
+        message: String,
+        output: String,
+    },
 }
 
 impl std::fmt::Display for HermesError {
@@ -106,6 +113,9 @@ impl std::fmt::Display for HermesError {
                 command, message, ..
             }
             | Self::Acp {
+                command, message, ..
+            }
+            | Self::Unchanged {
                 command, message, ..
             }
             | Self::File { command, message } => write!(f, "{command}: {message}"),

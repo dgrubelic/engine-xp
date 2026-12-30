@@ -1,7 +1,7 @@
 /**
  * The skills lists one Skills window has read, per agent (#196). One store per window, kept
- * while it is open. #197 reuses it: "Also on" loads the other agents' lists through `load`,
- * and a switch re-reads one agent with `load(profile, { again: true })`.
+ * while it is open. "Also on" (#197) loads the other agents' lists through `load` in the
+ * background, and a Turn Off / Turn On re-reads only that agent with `load(p, { again: true })`.
  */
 import { skillsList, type Skill } from '../../hermes/skills';
 
@@ -34,28 +34,39 @@ export function createSkillLists(
     version += 1;
     for (const l of listeners) l();
   };
+  const load: SkillLists['load'] = (profile, options) => {
+    const running = pending.get(profile);
+    // A re-read after a switch must start after the switch: a read already running may have
+    // begun before it, so `again` waits for that one and then reads once more.
+    if (running) {
+      return options?.again
+        ? running.then(
+            () => load(profile, options),
+            () => load(profile, options),
+          )
+        : running;
+    }
+    const now = states.get(profile);
+    if (now?.status === 'ready' && !options?.again) return Promise.resolve();
+    // A re-read keeps the list on screen (and the focus in it) until the new one arrives.
+    if (now?.status !== 'ready') set(profile, { status: 'loading' });
+    const p = read(connectionId, profile).then(
+      (skills) => {
+        pending.delete(profile);
+        set(profile, { status: 'ready', skills });
+      },
+      (error: unknown) => {
+        pending.delete(profile);
+        set(profile, { status: 'error', error });
+        throw error;
+      },
+    );
+    pending.set(profile, p);
+    return p;
+  };
   return {
     get: (profile) => states.get(profile),
-    load: (profile, options) => {
-      const running = pending.get(profile);
-      if (running) return running;
-      const now = states.get(profile);
-      if (now?.status === 'ready' && !options?.again) return Promise.resolve();
-      set(profile, { status: 'loading' });
-      const p = read(connectionId, profile).then(
-        (skills) => {
-          pending.delete(profile);
-          set(profile, { status: 'ready', skills });
-        },
-        (error: unknown) => {
-          pending.delete(profile);
-          set(profile, { status: 'error', error });
-          throw error;
-        },
-      );
-      pending.set(profile, p);
-      return p;
-    },
+    load,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
