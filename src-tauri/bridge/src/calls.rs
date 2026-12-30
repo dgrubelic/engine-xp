@@ -270,6 +270,41 @@ pub fn skills(hermes: &Path, profile: &str) -> Result<Vec<skills::Skill>, Hermes
     Ok(rows)
 }
 
+/// `skills search`: Hermes asks every hub source in parallel with its own 30 s limit (plus a
+/// short fallback pass); leave room for that and a cold start.
+const SEARCH: Duration = Duration::from_secs(90);
+
+/// Add New Skills (#198): `hermes -p <profile> skills search --json -- <text>`, the user's
+/// text as ONE argv element after `--` (so `-h` or `pdf; x` are just the query), results in
+/// Hermes's order. Hermes 1.1.0 prints `[]` for nothing found, and also when a hub source
+/// fails (it swallows per-source errors, exit 0); its own failures (exit != 0) come back as
+/// they are, and output of another shape is a [`HermesError::Parse`].
+pub fn skills_search(
+    hermes: &Path,
+    profile: &str,
+    text: &str,
+) -> Result<Vec<skills::HubSkill>, HermesError> {
+    let command = format!("hermes -p {profile} skills search");
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if !skills::valid_search_text(text) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!(
+                "search text must be 1 to {} characters on one line",
+                skills::SEARCH_TEXT_MAX
+            ),
+        });
+    }
+    let args = ["-p", profile, "skills", "search", "--json", "--", text];
+    let out = spawn_hermes(hermes, &args, SEARCH)?;
+    skills::parse_search(&out.stdout, &command)
+}
+
 /// `hermes -p <profile> config get skills.disabled` -> the agent's global off list. Hermes
 /// 1.1.0 answers exit 1 "Config key not set: skills.disabled" when there is none: that is an
 /// empty list; any other failure comes back as Hermes wrote it.
@@ -951,6 +986,66 @@ esac"#,
             skills(&h, "nosuch"),
             Err(HermesError::Exit { code: Some(1), .. })
         ));
+    }
+
+    #[test]
+    fn skills_search_sends_the_text_as_one_arg_after_a_double_dash() {
+        let h = fake_hermes_in(
+            "skills-search",
+            "printf '%s\\n' \"$@\" --end-- >> \"$0.argv\"\nprintf '[{\"name\":\"docx\",\"identifier\":\"anthropics/skills/skills/docx\",\"source\":\"github\",\"trust_level\":\"trusted\",\"description\":\"Word files.\"}]\\n'",
+        );
+        let hits = skills_search(&h, "xp198a", "-h; echo $(id) \"x\"").unwrap();
+        assert_eq!(
+            argv(&h),
+            "-p\nxp198a\nskills\nsearch\n--json\n--\n-h; echo $(id) \"x\"\n--end--\n"
+        );
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].trust, "trusted");
+        assert_eq!(hits[0].identifier, "anthropics/skills/skills/docx");
+    }
+
+    #[test]
+    fn skills_search_refuses_bad_input_before_any_call_and_passes_hermes_failures_on() {
+        let h = fake("skills-search-bad");
+        for (profile, text) in [
+            ("../x", "docx"),
+            ("xp198a", ""),
+            ("xp198a", "  "),
+            ("xp198a", "a\nb"),
+            ("xp198a", &"a".repeat(201)),
+        ] {
+            assert!(
+                matches!(
+                    skills_search(&h, profile, text),
+                    Err(HermesError::Spawn { .. })
+                ),
+                "{profile} {text:?}"
+            );
+        }
+        assert_eq!(argv(&h), "");
+        // Hermes's own failure comes back as is.
+        let h = fake_hermes_in(
+            "skills-search-exit",
+            "echo 'Error: hub index unavailable' >&2; exit 1",
+        );
+        match skills_search(&h, "xp198a", "docx") {
+            Err(HermesError::Exit { code, stderr, .. }) => {
+                assert_eq!(code, Some(1));
+                assert_eq!(stderr.trim(), "Error: hub index unavailable");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Exit 0 with something that is not the JSON list: a parse error, not a guess.
+        let h = fake_hermes_in("skills-search-text", "echo 'No skills found.'");
+        match skills_search(&h, "xp198a", "docx") {
+            Err(HermesError::Parse {
+                command, output, ..
+            }) => {
+                assert_eq!(command, "hermes -p xp198a skills search");
+                assert_eq!(output, "No skills found.\n");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

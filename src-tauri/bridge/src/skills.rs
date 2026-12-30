@@ -356,6 +356,70 @@ pub fn without_key_warning(text: &str) -> String {
     out.join("\n")
 }
 
+/// One result of `skills search --json` (#198), as Hermes 1.1.0 prints it (`do_search`: name,
+/// identifier, source, trust_level, description). `trust` is Hermes's `trust_level`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSkill {
+    pub name: String,
+    /// What `skills install` takes, e.g. `anthropics/skills/skills/docx`; unique per result
+    /// (Hermes dedupes on it), and what tells two skills of the same name apart.
+    pub identifier: String,
+    /// As Hermes prints it: `github`, `official`, `browse-sh`, ...
+    pub source: String,
+    pub trust: String,
+    pub description: String,
+}
+
+/// The longest search text the window sends (the box allows as many characters).
+pub const SEARCH_TEXT_MAX: usize = 200;
+
+/// Search text the window may send as the query: not blank, at most [`SEARCH_TEXT_MAX`]
+/// characters, no control characters. It goes to Hermes as ONE argv element after `--`, so
+/// quotes, `;` or a leading `-` are just text.
+pub fn valid_search_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.chars().count() <= SEARCH_TEXT_MAX
+        && !text.chars().any(char::is_control)
+}
+
+/// `skills search --json` -> the results in Hermes's order. Hermes 1.1.0 prints one JSON
+/// array of objects. Anything else (not JSON, not an array, an item without one of the five
+/// fields as a string, an empty name/identifier/source/trust) is a [`HermesError::Parse`] with
+/// Hermes's output, never a guess. Fields Hermes may add later are ignored.
+pub fn parse_search(text: &str, command: &str) -> Result<Vec<HubSkill>, HermesError> {
+    let fail = |message: String| HermesError::Parse {
+        command: command.to_string(),
+        message,
+        output: text.to_string(),
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| fail(format!("not JSON: {e}")))?;
+    let items = value
+        .as_array()
+        .ok_or_else(|| fail("not a JSON list".into()))?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let field = |key: &str, required: bool| -> Result<String, HermesError> {
+                match item.get(key).and_then(serde_json::Value::as_str) {
+                    Some(s) if !(required && s.trim().is_empty()) => Ok(s.to_string()),
+                    Some(_) => Err(fail(format!("result {} has an empty {key:?}", i + 1))),
+                    None => Err(fail(format!("result {} has no text {key:?}", i + 1))),
+                }
+            };
+            Ok(HubSkill {
+                name: field("name", true)?,
+                identifier: field("identifier", true)?,
+                source: field("source", true)?,
+                trust: field("trust_level", true)?,
+                description: field("description", false)?,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,5 +777,91 @@ mod tests {
         // A folder named SKILL.md is not a file.
         std::fs::create_dir_all(home.join("skills/c/dir/SKILL.md")).unwrap();
         assert_eq!(read_description(&home, "c", "dir"), None);
+    }
+
+    /// `hermes -p xp198a skills search docx --json` as Hermes 1.1.0 printed it on the throwaway
+    /// profile (live hub, 2026-12-30).
+    const SEARCH_DOCX: &str = include_str!("../tests/fixtures/skills-search-1.1.0-docx.json");
+    const SEARCH_CMD: &str = "hermes -p xp198a skills search";
+
+    #[test]
+    fn search_results_come_in_hermes_order_with_every_field() {
+        let hits = parse_search(SEARCH_DOCX, SEARCH_CMD).unwrap();
+        let got: Vec<_> = hits
+            .iter()
+            .map(|h| (h.name.as_str(), h.source.as_str(), h.trust.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("docx", "github", "trusted"),
+                ("docx", "github", "community"),
+                ("liteparse", "github", "community"),
+                ("liteparse", "github", "community"),
+                ("markitdown", "github", "community"),
+                ("send-mail", "browse-sh", "community"),
+            ]
+        );
+        assert_eq!(hits[0].identifier, "anthropics/skills/skills/docx");
+        assert!(hits[0].description.starts_with("Use this skill whenever"));
+        // JSON escapes are text (the em dash of send-mail).
+        assert!(hits[5].description.contains("PostalForm \u{2014} upload"));
+        // Nothing found: an empty list, no error.
+        assert_eq!(parse_search("[]\n", SEARCH_CMD).unwrap(), Vec::new());
+        // A field Hermes adds later is ignored; an empty description is fine.
+        let extra = r#"[{"name":"a","identifier":"o/r/a","source":"github","trust_level":"community","description":"","stars":3}]"#;
+        assert_eq!(parse_search(extra, SEARCH_CMD).unwrap()[0].description, "");
+    }
+
+    #[test]
+    fn a_search_output_of_another_shape_is_an_error_with_hermes_output() {
+        let bad = [
+            ("Searching for: docx\n", "not JSON"),
+            ("{\"results\": []}", "not a JSON list"),
+            ("[\"docx\"]", "result 1 has no text \"name\""),
+            (
+                r#"[{"name":"a","identifier":"o/a","source":"github","description":"x"}]"#,
+                "result 1 has no text \"trust_level\"",
+            ),
+            (
+                r#"[{"name":"a","identifier":"o/a","source":"github","trust_level":"community","description":null}]"#,
+                "result 1 has no text \"description\"",
+            ),
+            (
+                r#"[{"name":" ","identifier":"o/a","source":"github","trust_level":"community","description":""}]"#,
+                "result 1 has an empty \"name\"",
+            ),
+            (
+                r#"[{"name":"a","identifier":"o/a","source":"github","trust_level":3,"description":""}]"#,
+                "result 1 has no text \"trust_level\"",
+            ),
+        ];
+        for (text, want) in bad {
+            match parse_search(text, SEARCH_CMD) {
+                Err(HermesError::Parse {
+                    command,
+                    message,
+                    output,
+                }) => {
+                    assert_eq!(command, SEARCH_CMD);
+                    assert!(message.starts_with(want), "{message} for {text}");
+                    assert_eq!(output, text);
+                }
+                other => panic!("{text}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn search_text_is_any_plain_text_up_to_200_characters() {
+        assert!(valid_search_text("docx"));
+        assert!(valid_search_text("-h"));
+        assert!(valid_search_text("pdf; rm -rf ~ \"$(x)\""));
+        assert!(valid_search_text(&"ž".repeat(SEARCH_TEXT_MAX)));
+        assert!(!valid_search_text(&"a".repeat(SEARCH_TEXT_MAX + 1)));
+        assert!(!valid_search_text(""));
+        assert!(!valid_search_text("   "));
+        assert!(!valid_search_text("a\nb"));
+        assert!(!valid_search_text("a\u{1b}[31m"));
     }
 }

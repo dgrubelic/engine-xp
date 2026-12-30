@@ -6,13 +6,76 @@
 .skills {
   --skills-grey: #5f5f5f;
   display: flex;
-  flex-direction: column;
   height: 100%;
-  padding: 8px;
   box-sizing: border-box;
   background: #ece9d8;
   color: #000;
   font: 11px var(--shell-font, Tahoma, sans-serif);
+}
+
+/* Left bar (#198): XP Add or Remove Programs' grey column, the open page a white sunken tile,
+   the other flat; 32 px icons over 2-3 line labels (designer frame a/b). */
+.skills__bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 84px;
+  padding: 6px 4px;
+  box-sizing: border-box;
+  border-right: 1px solid #aca899;
+  background: linear-gradient(90deg, #dcd9d2, #cfcbc2);
+}
+
+.skills .skills__tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: #000;
+  line-height: 1.2;
+  text-align: center;
+  cursor: default;
+  /* No shell focus ring on the tile: XP drew only the dotted rectangle on the label. */
+  --btn-focus: transparent;
+}
+
+/* The other tile: a raised 1 px edge under the pointer, sunken while pressed (the transparent
+   border at rest keeps it from moving). */
+.skills .skills__tab:not(.skills__tab--current):hover {
+  border-color: #fff #aca899 #aca899 #fff;
+}
+
+.skills .skills__tab:not(.skills__tab--current):active {
+  border-color: #aca899 #fff #fff #aca899;
+}
+
+.skills .skills__tab--current {
+  border-color: #aca899 #fff #fff #aca899;
+  --btn-bg: #fff;
+  --btn-shadow: inset 1px 1px 0 #716f64;
+}
+
+/* The focus rectangle sits on the label, as XP drew it. */
+.skills .skills__tab:focus-visible .skills__tab-label {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
+/* The page right of the bar (XP.css styles [role=tabpanel] as a tab sheet: undone here). */
+.skills .skills__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .skills__top {
@@ -239,4 +302,68 @@
 .skills__foot {
   margin: 6px 0 0;
   color: var(--skills-grey);
+}
+
+/* Add New Skills (#198): XP's Add New Programs page, designer frame b. The sentence, the
+   "Search for:" row (box takes the width, Search on the right), the grey count, the list. */
+.skills__add {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.skills__add[hidden] {
+  display: none;
+}
+
+.skills__lead {
+  margin: 0 0 6px;
+  line-height: 1.35;
+}
+
+.skills .skills__search {
+  flex: 1;
+  min-width: 60px;
+}
+
+.skills__count {
+  min-height: 15px;
+  margin: 0 0 6px;
+  color: var(--skills-grey);
+  line-height: 15px;
+}
+
+.skills__hourglass {
+  display: inline-block;
+  vertical-align: -3px;
+}
+
+/* From: Hermes's identifier as is; long ones wrap after a "/" (<wbr>), mid-word only when one
+   part alone is too long. */
+.skills__side .skills__from {
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* Trust on a closed result row: as wide as the widest word ("Community", an invisible copy in
+   the same grid cell), so the "Trust" labels line up whatever the font. */
+.skills .skills__trust {
+  display: inline-grid;
+}
+
+.skills__trust > span,
+.skills__trust::after {
+  grid-area: 1 / 1;
+}
+
+.skills__trust::after {
+  content: 'Community';
+  visibility: hidden;
+}
+
+/* No skills found: a long text without spaces wraps inside the list (no sideways scroll). */
+.skills__note--nothing {
+  overflow-wrap: anywhere;
 }

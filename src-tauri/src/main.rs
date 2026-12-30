@@ -12,7 +12,7 @@ use hermes_bridge::hermes::HermesError;
 use hermes_bridge::own_folder::{self, OwnFolder};
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
-use hermes_bridge::skills::Skill;
+use hermes_bridge::skills::{HubSkill, Skill};
 use hermes_bridge::watch::{BoardWatch, WatchEvent};
 use serde::Serialize;
 use serde_json::Value;
@@ -94,6 +94,21 @@ async fn skills_list(
 ) -> Result<Vec<Skill>, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
         calls::skills(&h, &profile)
+    })
+    .await
+}
+
+/// Add New Skills (#198): `hermes -p <profile> skills search --json -- <text>`, results in
+/// Hermes's order.
+#[tauri::command]
+async fn skills_search(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    text: String,
+) -> Result<Vec<HubSkill>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skills_search(&h, &profile, &text)
     })
     .await
 }
@@ -991,6 +1006,7 @@ fn main() {
             hermes_version,
             profile_list,
             skills_list,
+            skills_search,
             skills_set_enabled,
             kanban_boards,
             kanban_list,

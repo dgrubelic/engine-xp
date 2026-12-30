@@ -2,7 +2,7 @@
  * Pure rules of the Skills window (#196): wording, sorting and screen-reader names. The window
  * shows Hermes's list as it is; only the words and the order are ours.
  */
-import { ESSENTIAL_SKILLS, type Skill } from '../../hermes/skills';
+import { ESSENTIAL_SKILLS, type HubSkill, type Skill } from '../../hermes/skills';
 
 /** Sort by: XP's Add or Remove Programs had Name / Size / Frequency / Date; ours sort what the
  * list really has. Each choice changes the order. */
@@ -138,6 +138,33 @@ export function alsoOnText(agents: readonly string[]): string {
   if (agents.length <= 1) return agents.join('');
   if (agents.length === 2) return `${agents[0]} and ${agents[1]}`;
   return `${agents[0]}, ${agents[1]} and ${agents.length - 2} more`;
+}
+
+/** A search result's screen-reader name: "docx, Trusted. Use this skill whenever…". */
+export function hubRowName(hit: HubSkill): string {
+  const head = `${hit.name}, ${trustWord(hit.trust)}`;
+  return hit.description ? `${head}. ${hit.description}` : head;
+}
+
+/** The grey line over the results: `4 skills found for "docx".` (the text as searched). */
+export function foundText(count: number, text: string): string {
+  return `${count === 1 ? '1 skill' : `${count} skills`} found for \u201c${text}\u201d.`;
+}
+
+/** Where a search stands (#198): nothing asked yet, Hermes searching, or its results. */
+export type HubSearch =
+  | { state: 'idle' }
+  | { state: 'searching'; text: string }
+  | { state: 'done'; text: string; hits: HubSkill[] };
+
+/** The live-region text for a search: said once when it starts and once when it ends. */
+export function searchStatus(search: HubSearch): string {
+  if (search.state === 'searching') return 'Searching the skills hub';
+  if (search.state === 'done') {
+    const n = search.hits.length;
+    return n === 0 ? 'No skills found' : n === 1 ? '1 skill found' : `${n} skills found`;
+  }
+  return '';
 }
 
 /** Profiles for "Skills for agent:", A to Z. */

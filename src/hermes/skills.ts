@@ -25,6 +25,35 @@ export function skillsList(connectionId: string, profile: string): Promise<Skill
   return call<Skill[]>('skills_list', { connectionId, profile });
 }
 
+/** One result of `skills search --json` (#198), as Hermes prints it (`trust` = `trust_level`). */
+export interface HubSkill {
+  name: string;
+  /** What `skills install` takes (e.g. `anthropics/skills/skills/docx`); tells two results of
+   * the same name apart. */
+  identifier: string;
+  /** As Hermes prints it: `github`, `official`, `browse-sh`, ... */
+  source: string;
+  trust: string;
+  /** May be empty. */
+  description: string;
+}
+
+/** The longest search text the bridge sends (Rust `skills::SEARCH_TEXT_MAX`). */
+export const SEARCH_TEXT_MAX = 200;
+
+/**
+ * Add New Skills (#198): `hermes -p <profile> skills search --json -- <text>` (the text is ONE
+ * argument), results in Hermes's order. Hermes 1.1.0 prints `[]` both for nothing found and
+ * when a hub source fails (it reports no error then).
+ */
+export function skillsSearch(
+  connectionId: string,
+  profile: string,
+  text: string,
+): Promise<HubSkill[]> {
+  return call<HubSkill[]>('skills_search', { connectionId, profile, text });
+}
+
 /**
  * Turn Off / Turn On (#197), only on the user's click: the bridge reads the agent's global
  * `skills.disabled`, changes this one name, writes the list back as one JSON value and reads it

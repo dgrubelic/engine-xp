@@ -8,7 +8,10 @@ import {
   canSwitch,
   categoryWord,
   findStatus,
+  foundText,
+  hubRowName,
   matchesFind,
+  searchStatus,
   nextIndex,
   rowName,
   sortSkills,
@@ -191,5 +194,27 @@ describe('Find, switch and Also on rules (#197)', () => {
     expect(alsoOnText(['coder', 'writer'])).toBe('coder and writer');
     expect(alsoOnText(['a', 'b', 'c'])).toBe('a, b and 1 more');
     expect(alsoOnText(['coder', 'tester', 'c', 'd', 'e', 'f'])).toBe('coder, tester and 4 more');
+  });
+});
+
+describe('Add New Skills words (#198)', () => {
+  const hit = { name: 'docx', identifier: 'o/r/docx', source: 'github', trust: 'trusted' };
+
+  it('a result reads name, trust, then its description (none: no full stop)', () => {
+    expect(hubRowName({ ...hit, description: 'Word files.' })).toBe('docx, Trusted. Word files.');
+    expect(hubRowName({ ...hit, trust: 'community', description: '' })).toBe('docx, Community');
+  });
+
+  it('the count line and the live region', () => {
+    expect(foundText(4, 'docx')).toBe('4 skills found for “docx”.');
+    expect(foundText(1, 'pdf; x')).toBe('1 skill found for “pdf; x”.');
+    expect(searchStatus({ state: 'idle' })).toBe('');
+    expect(searchStatus({ state: 'searching', text: 'docx' })).toBe('Searching the skills hub');
+    expect(searchStatus({ state: 'done', text: 'x', hits: [] })).toBe('No skills found');
+    const one = [{ ...hit, description: '' }];
+    expect(searchStatus({ state: 'done', text: 'x', hits: one })).toBe('1 skill found');
+    expect(searchStatus({ state: 'done', text: 'x', hits: [...one, ...one] })).toBe(
+      '2 skills found',
+    );
   });
 });

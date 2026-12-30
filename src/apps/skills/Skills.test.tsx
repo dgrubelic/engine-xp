@@ -9,9 +9,10 @@ import { WindowManager } from '../../wm/WindowManager';
 import { CONTROL_PANEL_APP } from '../controlPanel/ControlPanel';
 import { findApp } from '../registry';
 import type { AppDefinition } from '../types';
-import type { Skill } from '../../hermes/skills';
+import type { HubSkill, Skill } from '../../hermes/skills';
+import { NOTHING_HINT, SEARCH_LEAD, SEARCHING_TEXT } from './AddSkills';
 import { OTHER_SKILLS, SKILLS } from './fixtures/skills';
-import { NEW_CHATS_NOTE, Skills, SKILLS_APP, WAIT_TEXT } from './Skills';
+import { NEW_CHATS_NOTE, NO_MATCH_HINT, Skills, SKILLS_APP, WAIT_TEXT } from './Skills';
 
 const desktop = globalThis as { isTauri?: boolean };
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -32,6 +33,34 @@ let held: (() => void) | null;
 let coderSkills: Skill[];
 /** The answer to `skills_set_enabled`: a function that may throw (Hermes failed) or hold. */
 let setAnswer: (args: Record<string, unknown>) => unknown;
+/** The answer to `skills_search` (may throw or hold). */
+let searchAnswer: (args: Record<string, unknown>) => unknown;
+
+/** Search results in Hermes's shape (trimmed from the live `docx` search, plus one result named
+ * like an installed skill for "Installed on"). */
+const HUB_DOCX: HubSkill[] = [
+  {
+    name: 'docx',
+    identifier: 'anthropics/skills/skills/docx',
+    source: 'github',
+    trust: 'trusted',
+    description: 'Use this skill whenever the user wants to create, read or edit Word documents.',
+  },
+  {
+    name: 'docx',
+    identifier: 'someone/openscience/skills/document-parsing/docx',
+    source: 'github',
+    trust: 'community',
+    description: 'Use this skill whenever the user wants to manipulate Word documents.',
+  },
+  {
+    name: 'claude-code',
+    identifier: 'official/autonomous-ai-agents/claude-code',
+    source: 'official',
+    trust: 'builtin',
+    description: '',
+  },
+];
 
 /** What the bridge does on success: the list read back; coder's list changes with it. */
 function switchOk(args: Record<string, unknown>) {
@@ -48,6 +77,7 @@ beforeEach(() => {
   held = null;
   coderSkills = SKILLS;
   setAnswer = switchOk;
+  searchAnswer = () => HUB_DOCX;
   desktop.isTauri = true;
   mockIPC((cmd, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
@@ -81,6 +111,8 @@ beforeEach(() => {
         return coderSkills;
       case 'skills_set_enabled':
         return setAnswer(args);
+      case 'skills_search':
+        return searchAnswer(args);
       default:
         return null;
     }
@@ -341,6 +373,11 @@ const releaseWriter = () =>
     held?.();
     await Promise.resolve();
   });
+/** The controls Tab reaches, in DOM order (the page that is not shown is `hidden`). */
+const tabOrder = () =>
+  [...document.querySelectorAll<HTMLElement>('.skills select, .skills input, [tabindex="0"]')]
+    .filter((el) => !el.closest('[hidden]'))
+    .map((el) => el.getAttribute('aria-label') ?? el.id);
 
 describe('Turn Off / Turn On (#197)', () => {
   it('Turn Off: one call for that agent and skill, only that agent re-read, focus kept', async () => {
@@ -460,7 +497,7 @@ describe('Find (#197)', () => {
     expect(status()).toBe('1 skill');
     fireEvent.change(findBox(), { target: { value: 'xlsx' } });
     expect(rows()).toHaveLength(0);
-    expect(list().textContent).toBe('No skills match “xlsx”.');
+    expect(list().textContent).toBe(`No skills match “xlsx”.${NO_MATCH_HINT}`);
     expect(status()).toBe('No skills match');
     fireEvent.keyDown(findBox(), { key: 'Escape' });
     expect(findBox().value).toBe('');
@@ -477,14 +514,12 @@ describe('Find (#197)', () => {
     expect(row('codex').getAttribute('aria-selected')).toBe('true');
   });
 
-  it('Option+F moves to Find; Tab order: agent picker, Find, Sort by, list', async () => {
+  it('Option+F moves to Find; Tab order: left bar, agent picker, Find, Sort by, list', async () => {
     await ready();
     fireEvent.keyDown(list(), { key: 'ƒ', code: 'KeyF', altKey: true });
     expect(document.activeElement).toBe(findBox());
-    const order = [
-      ...document.querySelectorAll<HTMLElement>('.skills select, .skills input, [tabindex="0"]'),
-    ];
-    expect(order.map((el) => el.getAttribute('aria-label') ?? el.id)).toEqual([
+    expect(tabOrder()).toEqual([
+      screen.getByRole('tab', { name: 'Change or Remove Skills' }).id,
       screen.getByRole('combobox', { name: 'Skills for agent:' }).id,
       findBox().id,
       screen.getByRole('combobox', { name: 'Sort by:' }).id,
@@ -534,6 +569,214 @@ describe('Also on (#197)', () => {
     await tick();
     expect([listCalls('coder'), listCalls('default'), listCalls('writer')]).toEqual([2, 1, 1]);
     expect(alsoLine()?.textContent).toBe('Also on: default');
+  });
+});
+
+describe('Left bar (#198)', () => {
+  const tab = (name: string) => screen.getByRole('tab', { name });
+
+  it('two pages, one Tab stop; ↑/↓ move the focus, Enter/click opens; Option+N opens Add New', async () => {
+    await ready();
+    const change = tab('Change or Remove Skills');
+    const add = tab('Add New Skills');
+    expect(screen.getByRole('tablist', { name: 'Skills pages' })).toBeTruthy();
+    expect([change.getAttribute('aria-selected'), add.getAttribute('aria-selected')]).toEqual([
+      'true',
+      'false',
+    ]);
+    expect([change.tabIndex, add.tabIndex]).toEqual([0, -1]);
+    change.focus();
+    fireEvent.keyDown(change, { key: 'ArrowDown' });
+    // The focus moved; the page did not (XP: Enter or a click opens it).
+    expect(document.activeElement).toBe(add);
+    expect([change.tabIndex, add.tabIndex]).toEqual([-1, 0]);
+    expect(add.getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(add); // Enter/Space on a button is a click
+    expect(add.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(add.id);
+    expect(screen.queryByRole('textbox', { name: 'Find:' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search for:' })).toBeTruthy();
+    fireEvent.keyDown(add, { key: 'ArrowUp' });
+    fireEvent.click(change);
+    expect(screen.getByRole('textbox', { name: 'Find:' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Search for:' })).toBeNull();
+    // Option+N from anywhere in the window: Add New Skills, focus on its tile.
+    fireEvent.keyDown(list(), { key: '˜', code: 'KeyN', altKey: true });
+    expect(add.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('"No skills match" points to Add New Skills', async () => {
+    await ready();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find:' }), {
+      target: { value: 'xlsx' },
+    });
+    expect(list().querySelector('.skills__note .skills__k')?.textContent).toBe(NO_MATCH_HINT);
+  });
+});
+
+describe('Add New Skills (#198)', () => {
+  const box = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Search for:' });
+  const searchButton = () => screen.getByRole('button', { name: 'Search' });
+  const hub = () => screen.getByRole('listbox', { name: 'Skills found' });
+  const hubRows = () => within(hub()).queryAllByRole('option');
+  const status = () => screen.getByRole('status').textContent;
+  const searches = () => calls.filter((c) => c.cmd === 'skills_search').map((c) => c.args);
+  const openAdd = async () => {
+    await ready();
+    fireEvent.click(screen.getByRole('tab', { name: 'Add New Skills' }));
+  };
+  const searchFor = async (text: string) => {
+    fireEvent.change(box(), { target: { value: text } });
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await Promise.resolve();
+    });
+    await tick();
+  };
+
+  it('Enter in the box searches with the text as typed (trimmed) for the picked agent', async () => {
+    await openAdd();
+    expect(screen.getByText(SEARCH_LEAD)).toBeTruthy();
+    // Hermes 1.1.0 matches one piece of text, so the page asks for one word.
+    expect(SEARCH_LEAD).toBe(
+      "Search the Hermes skills hub. Type one word from the skill's name or what it does, for example pdf, then click Search.",
+    );
+    expect(hubRows()).toHaveLength(0);
+    await searchFor('  docx ');
+    expect(searches()).toEqual([{ connectionId: 'this-mac', profile: 'coder', text: 'docx' }]);
+    expect(hubRows().map((r) => r.querySelector('.skills__name')?.textContent)).toEqual([
+      'docx',
+      'docx',
+      'claude-code',
+    ]);
+    expect(screen.getByText('3 skills found for “docx”.')).toBeTruthy();
+    expect(status()).toBe('3 skills found');
+    // Rows: name, Trust where Status was, the preview; screen-reader name with the trust.
+    const first = hubRows()[0] as HTMLElement;
+    expect(first.querySelector('.skills__kv')?.textContent).toBe('TrustTrusted');
+    expect(first.querySelector('.skills__preview')?.textContent).toBe(HUB_DOCX[0]?.description);
+    expect(first.getAttribute('aria-label')).toBe(`docx, Trusted. ${HUB_DOCX[0]?.description}`);
+    expect(hubRows()[2]?.getAttribute('aria-label')).toBe('claude-code, Built-in');
+    // No Add button yet (it comes with the install check).
+    expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull();
+  });
+
+  it('the open row: full text, Trust / Source / From, and Installed on from the cached lists', async () => {
+    await openAdd();
+    await searchFor('docx');
+    fireEvent.click(hubRows()[1] as HTMLElement);
+    const open = hubRows()[1] as HTMLElement;
+    expect(open.getAttribute('aria-selected')).toBe('true');
+    expect(hub().getAttribute('aria-activedescendant')).toBe(open.id);
+    const facts = [...open.querySelectorAll('.skills__side dt, .skills__side dd')].map(
+      (el) => el.textContent,
+    );
+    expect(facts).toEqual([
+      'Trust',
+      'Community',
+      'Source',
+      'GitHub',
+      'From',
+      'someone/openscience/skills/document-parsing/docx',
+    ]);
+    // From wraps after a "/" (a <wbr> after each one), never mid-word.
+    expect(open.querySelector('.skills__from')?.innerHTML).toBe(
+      'someone/<wbr>openscience/<wbr>skills/<wbr>document-parsing/<wbr>docx',
+    );
+    expect(open.querySelector('.skills__desc')?.textContent).toBe(HUB_DOCX[1]?.description);
+    // writer's list is still being read.
+    expect(open.querySelector('.skills__also')?.textContent).toBe('Installed on: checking…');
+    await releaseWriter();
+    await tick();
+    // No agent has a docx: no Installed on line.
+    expect((hubRows()[1] as HTMLElement).querySelector('.skills__also')).toBeNull();
+    // ↓ opens the next row (as on the installed page): claude-code is on coder and default.
+    fireEvent.keyDown(hub(), { key: 'ArrowDown' });
+    const cc = hubRows()[2] as HTMLElement;
+    expect(cc.getAttribute('aria-selected')).toBe('true');
+    expect(cc.querySelector('.skills__also')?.textContent).toBe('Installed on: coder and default');
+  });
+
+  it('while Hermes searches: the hourglass line, Search greyed, a second Search does nothing', async () => {
+    let finish: (hits: HubSkill[]) => void = () => undefined;
+    searchAnswer = () => new Promise<HubSkill[]>((resolve) => (finish = resolve));
+    await openAdd();
+    await searchFor('docx');
+    expect(hub().textContent).toBe(SEARCHING_TEXT.padStart(SEARCHING_TEXT.length + 1));
+    expect(hub().getAttribute('aria-busy')).toBe('true');
+    expect(searchButton().getAttribute('aria-disabled')).toBe('true');
+    expect(status()).toBe('Searching the skills hub');
+    fireEvent.click(searchButton());
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(searches()).toHaveLength(1);
+    await act(async () => {
+      finish(HUB_DOCX);
+      await Promise.resolve();
+    });
+    expect(hubRows()).toHaveLength(3);
+    expect(searchButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('nothing found: says so with a hint; blank text never searches', async () => {
+    searchAnswer = () => [];
+    await openAdd();
+    fireEvent.click(searchButton());
+    await searchFor('   ');
+    expect(searches()).toHaveLength(0);
+    await searchFor('wordperfect');
+    expect(hub().textContent).toBe(`No skills found for “wordperfect”.${NOTHING_HINT}`);
+    expect(NOTHING_HINT).toBe('Try a single word, for example pdf or word.');
+    expect(status()).toBe('No skills found');
+    expect(document.querySelector('.skills__count')?.textContent).toBe('');
+  });
+
+  it("Hermes's failure: its text in the XP error box, the list keeps what it showed", async () => {
+    await openAdd();
+    await searchFor('docx');
+    searchAnswer = () =>
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      Promise.reject({
+        kind: 'exit',
+        command: 'hermes -p coder skills search',
+        code: 1,
+        stdout: '',
+        stderr: 'Error: hub index unavailable',
+      });
+    await searchFor('pdf');
+    await tick();
+    expect(screen.getByRole('alertdialog').textContent).toContain('Error: hub index unavailable');
+    expect(hubRows()).toHaveLength(3);
+    expect(screen.getByText('3 skills found for “docx”.')).toBeTruthy();
+  });
+
+  it('Option+O goes to the box, Option+A searches; Tab order; results survive a page switch', async () => {
+    await openAdd();
+    fireEvent.change(box(), { target: { value: 'docx' } });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Add New Skills' }), {
+      key: 'ø',
+      code: 'KeyO',
+      altKey: true,
+    });
+    expect(document.activeElement).toBe(box());
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: 'å', code: 'KeyA', altKey: true });
+      await Promise.resolve();
+    });
+    await tick();
+    expect(searches()).toHaveLength(1);
+    expect(tabOrder()).toEqual([
+      screen.getByRole('tab', { name: 'Add New Skills' }).id,
+      screen.getByRole('combobox', { name: 'Skills for agent:' }).id,
+      box().id,
+      'Skills found',
+    ]);
+    fireEvent.click(hubRows()[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('tab', { name: 'Change or Remove Skills' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Add New Skills' }));
+    expect(hubRows()).toHaveLength(3);
+    expect(hubRows()[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(box().value).toBe('docx');
   });
 });
 

@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import { hermes, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
@@ -13,6 +14,7 @@ import { setSkillEnabled, type Skill } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
 import { described } from '../../shell/described';
 import type { AppProps } from '../types';
+import { AddSkills } from './AddSkills';
 import { createSkillLists, type SkillLists } from './skillLists';
 import {
   agentsAtoZ,
@@ -45,8 +47,24 @@ export const WAIT_TEXT = 'Please wait while the list is being populated...';
 export const NEW_CHATS_NOTE =
   'Changes apply to new chats. Chats already open keep their current skills.';
 
+/** Under "No skills match": where new skills are (plain text, not a button; designer frame a). */
+export const NO_MATCH_HINT = 'To look for new skills, click Add New Skills.';
+
 /** Rows moved by Page Up / Page Down. */
 const PAGE = 8;
+
+/** The left bar's pages (#198), top to bottom, as XP's Add or Remove Programs had them. */
+type SkillsPage = 'change' | 'add';
+const PAGES: readonly SkillsPage[] = ['change', 'add'];
+const PAGE_ICONS: Record<SkillsPage, string> = { change: 'skills', add: 'skills-add' };
+const PAGE_LABELS: Record<SkillsPage, ReactNode> = {
+  change: 'Change or Remove Skills',
+  add: (
+    <>
+      Add <u>N</u>ew Skills
+    </>
+  ),
+};
 
 /**
  * Skills (#196, #197): which skills an agent has, in the form of XP's Add or Remove Programs >
@@ -73,6 +91,12 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   const agentRef = useRef<HTMLSelectElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
   const sortRef = useRef<HTMLSelectElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const [page, setPage] = useState<SkillsPage>('change');
+  /** The left-bar page with the bar's one Tab stop (moves with ↑/↓ before Enter opens it). */
+  const [barFocus, setBarFocus] = useState<SkillsPage>('change');
+  const barRefs = useRef<Partial<Record<SkillsPage, HTMLButtonElement | null>>>({});
   const agentId = useId();
   const findId = useId();
   const sortId = useId();
@@ -200,20 +224,55 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     }
   }
 
-  // Access keys, shown underlined as in XP: Option+S agent picker, Option+F Find, Option+O Sort by.
+  function showPage(to: SkillsPage) {
+    setPage(to);
+    setBarFocus(to);
+  }
+
+  // Access keys, shown underlined as in XP: Option+N Add New Skills (left bar), Option+S agent
+  // picker; on Change or Remove Option+F Find and Option+O Sort by; on Add New Option+O
+  // "Search for:" and Option+A Search (an access key on a button presses it, as in XP).
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.code === 'KeyN') {
+      e.preventDefault();
+      showPage('add');
+      barRefs.current.add?.focus();
+      return;
+    }
+    const change = page === 'change';
+    if (!change && e.code === 'KeyA') {
+      e.preventDefault();
+      searchButtonRef.current?.click();
+      return;
+    }
     const to =
       e.code === 'KeyS'
         ? agentRef.current
-        : e.code === 'KeyF'
+        : change && e.code === 'KeyF'
           ? findRef.current
           : e.code === 'KeyO'
-            ? sortRef.current
+            ? change
+              ? sortRef.current
+              : searchRef.current
             : null;
     if (!to) return;
     e.preventDefault();
     to.focus();
+  }
+
+  // Left bar: one Tab stop; ↑/↓ move the focus between the two pages, Enter/Space (the
+  // buttons' own keys) or a click open one, as in XP's Add or Remove Programs.
+  function onBarKey(e: KeyboardEvent<HTMLButtonElement>) {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const at = PAGES.indexOf(barFocus);
+    const to =
+      PAGES[e.key === 'ArrowDown' ? Math.min(PAGES.length - 1, at + 1) : Math.max(0, at - 1)];
+    if (!to) return;
+    setBarFocus(to);
+    barRefs.current[to]?.focus();
   }
 
   const waiting =
@@ -224,104 +283,164 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   const focusRow = ready && skills.length > 0 ? Math.max(0, cursor) : -1;
   const noMatch = ready && sorted.length > 0 && skills.length === 0;
 
+  const tabId = (p: SkillsPage) => `${windowId}-page-${p}`;
+  const panelId = `${windowId}-page`;
+
   return (
     // The keydown here only serves the access keys of the controls inside it.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className="skills" onKeyDown={onKey}>
-      <div className="skills__top">
-        <label htmlFor={agentId}>
-          <u>S</u>kills for agent:
-        </label>
-        {profiles && agent !== null ? (
-          <select
-            id={agentId}
-            ref={agentRef}
-            className="skills__agent"
-            value={agent}
-            onChange={(e) => pickAgent(e.target.value)}
-          >
-            {profiles.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="skills__agent skills__agent--none" />
-        )}
-        <label htmlFor={findId} className="skills__find-label">
-          <u>F</u>ind:
-        </label>
-        <input
-          id={findId}
-          ref={findRef}
-          type="text"
-          className="skills__find"
-          value={query}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => find(e.target.value)}
-          onKeyDown={onFindKey}
-        />
-        <span className="skills__space" />
-        <label htmlFor={sortId}>
-          S<u>o</u>rt by:
-        </label>
-        <select
-          id={sortId}
-          ref={sortRef}
-          className="skills__sort"
-          value={sort}
-          onChange={(e) => pickSort(e.target.value as SortBy)}
-        >
-          {SORTS.map((s) => (
-            <option key={s} value={s}>
-              {SORT_LABELS[s]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p className="visually-hidden" role="status">
-        {ready ? findStatus(skills.length, query) : ''}
-      </p>
-
       <div
-        className={`skills__list${waiting ? ' skills__list--wait' : ''}`}
-        role="listbox"
-        aria-label={agent ? `Skills for ${agent}` : 'Skills'}
-        aria-busy={waiting}
-        tabIndex={0}
-        aria-activedescendant={focusRow >= 0 ? rowId(focusRow) : undefined}
-        onKeyDown={onListKey}
-        onClick={onListClick}
+        className="skills__bar"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Skills pages"
+        onBlur={(e) => {
+          // Tabbing back in lands on the page that is open.
+          if (!e.currentTarget.contains(e.relatedTarget)) setBarFocus(page);
+        }}
       >
-        {waiting && !profilesFailed && <p className="skills__note">{WAIT_TEXT}</p>}
-        {profilesFailed && <p className="skills__note">Hermes could not list your agents.</p>}
-        {state?.status === 'error' && (
-          <p className="skills__note">Hermes could not list the skills of {agent}.</p>
-        )}
-        {ready && sorted.length === 0 && (
-          <p className="skills__note">{agent} has no skills installed.</p>
-        )}
-        {noMatch && <p className="skills__note">No skills match &ldquo;{query.trim()}&rdquo;.</p>}
-        {ready &&
-          agent !== null &&
-          skills.map((skill, i) => (
-            <SkillRow
-              key={skill.name}
-              id={rowId(i)}
-              index={i}
-              skill={skill}
-              agent={agent}
-              open={skill.name === open}
-              cursor={i === focusRow}
-              also={skill.name === open ? alsoOn(skill.name, others, lists.get) : null}
-              busy={switching !== null}
-              onSwitch={(s) => void switchSkill(s)}
-            />
-          ))}
+        {PAGES.map((p) => (
+          <button
+            key={p}
+            id={tabId(p)}
+            ref={(el) => {
+              barRefs.current[p] = el;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={page === p}
+            aria-controls={panelId}
+            tabIndex={barFocus === p ? 0 : -1}
+            className={`xp-plain skills__tab${page === p ? ' skills__tab--current' : ''}`}
+            onFocus={() => setBarFocus(p)}
+            onKeyDown={onBarKey}
+            onClick={() => showPage(p)}
+          >
+            <img src={iconUrl(PAGE_ICONS[p], 32)} alt="" width={32} height={32} />
+            <span className="skills__tab-label">{PAGE_LABELS[p]}</span>
+          </button>
+        ))}
       </div>
-      <p className="skills__foot">{NEW_CHATS_NOTE}</p>
+      <div className="skills__content" role="tabpanel" id={panelId} aria-labelledby={tabId(page)}>
+        <div className="skills__top">
+          <label htmlFor={agentId}>
+            <u>S</u>kills for agent:
+          </label>
+          {profiles && agent !== null ? (
+            <select
+              id={agentId}
+              ref={agentRef}
+              className="skills__agent"
+              value={agent}
+              onChange={(e) => pickAgent(e.target.value)}
+            >
+              {profiles.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="skills__agent skills__agent--none" />
+          )}
+          {page === 'change' && (
+            <>
+              <label htmlFor={findId} className="skills__find-label">
+                <u>F</u>ind:
+              </label>
+              <input
+                id={findId}
+                ref={findRef}
+                type="text"
+                className="skills__find"
+                value={query}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => find(e.target.value)}
+                onKeyDown={onFindKey}
+              />
+              <span className="skills__space" />
+              <label htmlFor={sortId}>
+                S<u>o</u>rt by:
+              </label>
+              <select
+                id={sortId}
+                ref={sortRef}
+                className="skills__sort"
+                value={sort}
+                onChange={(e) => pickSort(e.target.value as SortBy)}
+              >
+                {SORTS.map((s) => (
+                  <option key={s} value={s}>
+                    {SORT_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
+        <AddSkills
+          windowId={windowId}
+          shown={page === 'add'}
+          agent={agent}
+          profiles={profiles ?? []}
+          lists={lists}
+          boxRef={searchRef}
+          buttonRef={searchButtonRef}
+        />
+        {page === 'change' && (
+          <>
+            <p className="visually-hidden" role="status">
+              {ready ? findStatus(skills.length, query) : ''}
+            </p>
+
+            <div
+              className={`skills__list${waiting ? ' skills__list--wait' : ''}`}
+              role="listbox"
+              aria-label={agent ? `Skills for ${agent}` : 'Skills'}
+              aria-busy={waiting}
+              tabIndex={0}
+              aria-activedescendant={focusRow >= 0 ? rowId(focusRow) : undefined}
+              onKeyDown={onListKey}
+              onClick={onListClick}
+            >
+              {waiting && !profilesFailed && <p className="skills__note">{WAIT_TEXT}</p>}
+              {profilesFailed && <p className="skills__note">Hermes could not list your agents.</p>}
+              {state?.status === 'error' && (
+                <p className="skills__note">Hermes could not list the skills of {agent}.</p>
+              )}
+              {ready && sorted.length === 0 && (
+                <p className="skills__note">{agent} has no skills installed.</p>
+              )}
+              {noMatch && (
+                <p className="skills__note">
+                  No skills match &ldquo;{query.trim()}&rdquo;.
+                  <br />
+                  <span className="skills__k">{NO_MATCH_HINT}</span>
+                </p>
+              )}
+              {ready &&
+                agent !== null &&
+                skills.map((skill, i) => (
+                  <SkillRow
+                    key={skill.name}
+                    id={rowId(i)}
+                    index={i}
+                    skill={skill}
+                    agent={agent}
+                    open={skill.name === open}
+                    cursor={i === focusRow}
+                    also={skill.name === open ? alsoOn(skill.name, others, lists.get) : null}
+                    busy={switching !== null}
+                    onSwitch={(s) => void switchSkill(s)}
+                  />
+                ))}
+            </div>
+            <p className="skills__foot">{NEW_CHATS_NOTE}</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

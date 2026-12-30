@@ -38,7 +38,7 @@ Opening Engine XP changes nothing in your Hermes. It reads your agents, chats, p
 
 - **Chats.** Every Hermes agent (profile) is a contact; every chat opens in its own Messenger-style window, with live replies and tool activity. [More](docs/using-the-app.md#chats)
 - **Board.** A read-only view of your Hermes boards, in an Outlook-style task list with a reading pane. [More](docs/using-the-app.md#board)
-- **Skills.** Which skills each agent has, and turn them on or off, in an Add or Remove Programs style window (Control Panel > Skills). [More](docs/using-the-app.md#skills)
+- **Skills.** Which skills each agent has, turn them on or off, and search the Hermes skills hub, in an Add or Remove Programs style window (Control Panel > Skills). [More](docs/using-the-app.md#skills)
 - **Wingy.** The assistant on your desktop. When an agent needs you, Wingy says so in a balloon. [More](docs/using-the-app.md#wingy)
 - **Wingy's Patience.** A card game for while your agents work: our own game on Klondike rules, with our own cards. [More](docs/using-the-app.md#wingys-patience)
 

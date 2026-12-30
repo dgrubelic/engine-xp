@@ -1,0 +1,44 @@
+[
+  {
+    "name": "docx",
+    "identifier": "anthropics/skills/skills/docx",
+    "source": "github",
+    "trust_level": "trusted",
+    "description": "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation."
+  },
+  {
+    "name": "docx",
+    "identifier": "synthetic-sciences/openscience/backend/cli/skills/document-parsing/docx",
+    "source": "github",
+    "trust_level": "community",
+    "description": "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation."
+  },
+  {
+    "name": "liteparse",
+    "identifier": "K-Dense-AI/scientific-agent-skills/skills/liteparse",
+    "source": "github",
+    "trust_level": "community",
+    "description": "Local document and PDF parsing that returns spatial text with bounding boxes. Use for extracting text from PDFs, DOCX, Office files, and images; running OCR on scans; producing layout-preserved JSON for RAG; batch-ingesting folders of papers; or rendering pages to PNG for multimodal agents. Distinguishing capabilities are spatial text boxes, Markdown, page raster output, and local parsing with optional custom HTTP OCR."
+  },
+  {
+    "name": "liteparse",
+    "identifier": "synthetic-sciences/openscience/backend/cli/skills/document-parsing/liteparse",
+    "source": "github",
+    "trust_level": "community",
+    "description": "Use this skill when the user asks to parse, perform multi-format document conversion or spatially extract text from an unstructured file (PDF, DOCX, PPTX, XLSX, images, etc.) locally without cloud dependencies."
+  },
+  {
+    "name": "markitdown",
+    "identifier": "synthetic-sciences/openscience/backend/cli/skills/data-engineering/markitdown",
+    "source": "github",
+    "trust_level": "community",
+    "description": "Convert files and office documents to Markdown. Supports PDF, DOCX, PPTX, XLSX, images (with OCR), audio (with transcription), HTML, CSV, JSON, XML, ZIP, YouTube URLs, EPubs and more."
+  },
+  {
+    "name": "send-mail",
+    "identifier": "browse-sh/postalform.com/send-mail-vfizjl",
+    "source": "browse-sh",
+    "trust_level": "community",
+    "description": "Place a real print-and-mail order on PostalForm \u2014 upload (or compose) a document, attach a sender and recipient address, choose mail options, pay, and receive a tracked order ID. Supports letters (PDF/DOCX/Markdown/HTML/RTF) and postcards (4x6/6x9/11x6). Optimized for agent-native machine payments (x402/MPP/MCP) with a browser-Stripe fallback."
+  }
+]

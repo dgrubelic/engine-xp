@@ -60,6 +60,10 @@ export const LINE_ICONS = [
   'skills',
   'skill',
   'skill-essential',
+  // Add New Skills in the Skills window's left bar (#198): our own page with a green plus (XP
+  // had a CD with a green arrow). Own-folder slot skills-add.png (marchmountain: Add New
+  // Programs.png).
+  'skills-add',
   // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
   // new-chat.png, show-in-finder.png, system-info.png (closest XP: shell32 ICON16_1.ico),
   // desktop.png (XP: shell32 ICON35_1.ico).
