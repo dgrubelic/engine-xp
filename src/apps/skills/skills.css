@@ -194,13 +194,21 @@
   font-weight: bold;
 }
 
-/* The open row: XP's tint, bold name, the full text in black, details on the right. Row 1 is
-   one name line: the facts span both rows, so a fixed first row keeps their extra height out of
-   it (a 1-line description stays right under the name). */
+/* The open row: XP's selection blue (#316ac5, white text 5.3:1) in both lists, bold name,
+   details on the right. Row 1 is one name line: the facts span both rows, so a fixed first row
+   keeps their extra height out of it (a 1-line description stays right under the name). */
 .skills__row--open {
   grid-template-rows: 16px auto;
   padding-bottom: 7px;
-  background: #f0efe7;
+  background: #316ac5;
+  color: #fff;
+}
+
+.skills__row--open .skills__k,
+.skills__row--open .skills__src,
+.skills__row--open .skills__preview,
+.skills__row--open .skills__side dt {
+  color: #fff;
 }
 
 .skills__row--open .skills__name {
@@ -212,6 +220,12 @@
 .skills__list:focus .skills__row--cursor {
   outline: 1px dotted #000;
   outline-offset: -1px;
+}
+
+/* On the blue row in a colour that shows on the blue (as in the installed list). */
+.skills__list:focus-visible .skills__row--open.skills__row--cursor,
+.skills__list:focus .skills__row--open.skills__row--cursor {
+  outline-color: #f0c000;
 }
 
 /* Open row: the full text under the name, the facts (Status first) in one dl on the right,
@@ -302,14 +316,6 @@
 .skills__list--installed .skills__row--open {
   grid-template-rows: auto;
   padding-bottom: 6px;
-  background: #316ac5;
-  color: #fff;
-}
-
-.skills__list--installed .skills__row--open .skills__k,
-.skills__list--installed .skills__row--open .skills__src,
-.skills__list--installed .skills__row--open .skills__preview {
-  color: #fff;
 }
 
 .skills__list--installed .skills__row--open .skills__preview {
@@ -497,10 +503,13 @@
   overflow-wrap: anywhere;
 }
 
+/* XP group box: the dialog face shows through (XP.css paints fieldsets white); only the scan
+   text box and the tick list inside are white. */
 .skills .skill-install__group {
   margin: 0;
   padding: 4px 8px 6px;
   min-width: 0;
+  background: transparent;
 }
 
 .skill-install__wait,
@@ -533,13 +542,13 @@
 }
 
 /* Hermes's report as printed: monospace, one line per finding, sideways scroll for long
-   matches, 4 lines tall so the dialog fits the default Skills window (more scroll). Two
+   matches, up to 8 lines plus the sideways scroll bar (17 px), more lines scroll. Two
    classes beat XP.css's black `.window-body pre`. */
 .skill-install__body .skill-install__report,
 .skill-blocked__body .skill-install__report {
   margin: 0;
   padding: 4px 6px;
-  max-height: calc(4 * 14px + 8px);
+  max-height: calc(8 * 14px + 17px);
   overflow: auto;
   border: 1px solid #7f9db9;
   background: #fff;
@@ -552,10 +561,10 @@
   white-space: pre;
 }
 
-/* "Install for:": a Windows Components style checkbox list, 4 rows of 18 px (fits the
-   default Skills window; more agents scroll). */
+/* "Install for:": a Windows Components style checkbox list, 6 rows of 18 px (more agents
+   scroll). */
 .skill-install__agents {
-  height: calc(4 * 18px);
+  height: calc(6 * 18px);
   overflow-y: auto;
   border: 1px solid #7f9db9;
   background: #fff;
