@@ -8,6 +8,7 @@ import {
   type InstallCheck,
 } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
+import { OwnedDialog } from '../../wm/OwnedDialog';
 import { useModal } from '../newProject/useModal';
 import {
   agentRows,
@@ -202,169 +203,167 @@ export function InstallSkillDialog({
   const resultOf = (agent: string) => results?.find((r) => r.agent === agent) ?? null;
 
   return (
-    <div className="skills__modal">
-      <div
-        ref={ref}
-        className="window skill-install"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={questionId}
-      >
-        <div className="title-bar">
-          <div className="title-bar-text" id={titleId}>
-            Add New Skills - Security Warning
-          </div>
-          <div className="title-bar-controls">
-            <button
-              type="button"
-              aria-label="Close"
-              tabIndex={-1}
-              disabled={installing}
-              onClick={onClose}
-            />
-          </div>
+    <OwnedDialog
+      frameRef={ref}
+      className="window skill-install"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={questionId}
+    >
+      <div className="title-bar wm-window__bar">
+        <div className="title-bar-text" id={titleId}>
+          Add New Skills - Security Warning
         </div>
-        <div className="window-body skill-install__body">
-          <div className="skill-install__main">
-            <p className="skill-install__question" id={questionId}>
-              Do you want to install this skill?
-            </p>
-            <div className="skill-install__file">
-              <img src={iconUrl('skill', 32)} alt="" width={32} height={32} />
-              <dl>
-                <dt>Name:</dt>
-                <dd>{hit.name}</dd>
-                <dt>From:</dt>
-                <dd>{hit.identifier}</dd>
-                <dt>Trust:</dt>
-                <dd>
-                  {trustWord(hit.trust)} ({sourceWord(hit.source)})
-                </dd>
-              </dl>
-            </div>
-
-            <fieldset className="skill-install__group">
-              <legend>Security scan by Hermes</legend>
-              {check === null ? (
-                <p className="skill-install__wait" role="status">
-                  {CHECKING_TEXT}
-                </p>
-              ) : (
-                <>
-                  <p className="skill-install__verdict">
-                    Verdict:{' '}
-                    <span className={`skill-install__badge skill-install__badge--${verdict}`}>
-                      {verdict}
-                    </span>
-                  </p>
-                  <pre
-                    className="skill-install__report"
-                    tabIndex={-1}
-                    aria-label="Hermes's scan report"
-                  >
-                    {check.report.join('\n')}
-                  </pre>
-                </>
-              )}
-            </fieldset>
-
-            <fieldset className="skill-install__group">
-              <legend>Install for</legend>
-              <div className="skill-install__agents">
-                {rows.map((row) => {
-                  const id = `${idBase}-${row.agent}`;
-                  const result = resultOf(row.agent);
-                  const greyed = !canTick(row) || locked;
-                  const checked =
-                    row.state === 'installed' || (canTick(row) && ticked.has(row.agent));
-                  const note = result ? resultText(result) : rowNote(row, hit.name);
-                  return (
-                    <div
-                      key={row.agent}
-                      className={`skill-install__agent${greyed ? ' skill-install__agent--off' : ''}`}
-                    >
-                      <input
-                        ref={(el) => {
-                          boxRefs.current.set(row.agent, el);
-                        }}
-                        id={id}
-                        type="checkbox"
-                        checked={checked}
-                        disabled={greyed}
-                        tabIndex={row.agent === stop ? 0 : -1}
-                        onFocus={() => setListFocus(row.agent)}
-                        onKeyDown={onListKey}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          setTicked((t) => {
-                            const next = new Set(t);
-                            if (on) next.add(row.agent);
-                            else next.delete(row.agent);
-                            return next;
-                          });
-                        }}
-                      />
-                      <label htmlFor={id}>
-                        {result ? `${row.agent}:` : row.agent}
-                        {note && (
-                          <>
-                            {' '}
-                            <span
-                              className={`skill-install__note${result?.state === 'failed' ? ' skill-install__note--failed' : ''}`}
-                            >
-                              {note}
-                            </span>
-                          </>
-                        )}
-                      </label>
-                    </div>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </div>
-
-          <div className="skill-install__buttons">
-            <p className="skill-install__progress" id={statusId} role="status">
-              {results ? (phase.state === 'done' ? 'Done.' : progressText(results)) : ''}
-            </p>
-            {phase.state !== 'done' && (
-              <button
-                type="button"
-                className={canInstall ? undefined : 'skill-install__button--off'}
-                aria-disabled={!canInstall || undefined}
-                aria-keyshortcuts="Alt+I"
-                onClick={() => void install()}
-              >
-                <u>I</u>nstall
-              </button>
-            )}
-            <button
-              ref={cancelRef}
-              type="button"
-              className={installing ? 'skill-install__button--off' : undefined}
-              aria-disabled={installing || undefined}
-              onClick={() => {
-                if (!installing) onClose();
-              }}
-            >
-              {phase.state === 'done' ? 'Close' : 'Cancel'}
-            </button>
-          </div>
+        <div className="title-bar-controls">
+          <button
+            type="button"
+            aria-label="Close"
+            tabIndex={-1}
+            disabled={installing}
+            onClick={onClose}
+          />
         </div>
-        {check && (
-          <div className="skill-install__band">
-            <img src={iconUrl('warning', 32)} alt="" width={32} height={32} />
-            <div aria-label={check.disclaimerTitle} role="note">
-              {check.disclaimer.map((p, i) => (
-                <p key={i}>{p}</p>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
-    </div>
+      <div className="window-body skill-install__body">
+        <div className="skill-install__main">
+          <p className="skill-install__question" id={questionId}>
+            Do you want to install this skill?
+          </p>
+          <div className="skill-install__file">
+            <img src={iconUrl('skill', 32)} alt="" width={32} height={32} />
+            <dl>
+              <dt>Name:</dt>
+              <dd>{hit.name}</dd>
+              <dt>From:</dt>
+              <dd>{hit.identifier}</dd>
+              <dt>Trust:</dt>
+              <dd>
+                {trustWord(hit.trust)} ({sourceWord(hit.source)})
+              </dd>
+            </dl>
+          </div>
+
+          <fieldset className="skill-install__group">
+            <legend>Security scan by Hermes</legend>
+            {check === null ? (
+              <p className="skill-install__wait" role="status">
+                {CHECKING_TEXT}
+              </p>
+            ) : (
+              <>
+                <p className="skill-install__verdict">
+                  Verdict:{' '}
+                  <span className={`skill-install__badge skill-install__badge--${verdict}`}>
+                    {verdict}
+                  </span>
+                </p>
+                <pre
+                  className="skill-install__report"
+                  tabIndex={-1}
+                  aria-label="Hermes's scan report"
+                >
+                  {check.report.join('\n')}
+                </pre>
+              </>
+            )}
+          </fieldset>
+
+          <fieldset className="skill-install__group">
+            <legend>Install for</legend>
+            <div className="skill-install__agents">
+              {rows.map((row) => {
+                const id = `${idBase}-${row.agent}`;
+                const result = resultOf(row.agent);
+                const greyed = !canTick(row) || locked;
+                const checked =
+                  row.state === 'installed' || (canTick(row) && ticked.has(row.agent));
+                const note = result ? resultText(result) : rowNote(row, hit.name);
+                return (
+                  <div
+                    key={row.agent}
+                    className={`skill-install__agent${greyed ? ' skill-install__agent--off' : ''}`}
+                  >
+                    <input
+                      ref={(el) => {
+                        boxRefs.current.set(row.agent, el);
+                      }}
+                      id={id}
+                      type="checkbox"
+                      checked={checked}
+                      disabled={greyed}
+                      tabIndex={row.agent === stop ? 0 : -1}
+                      onFocus={() => setListFocus(row.agent)}
+                      onKeyDown={onListKey}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setTicked((t) => {
+                          const next = new Set(t);
+                          if (on) next.add(row.agent);
+                          else next.delete(row.agent);
+                          return next;
+                        });
+                      }}
+                    />
+                    <label htmlFor={id}>
+                      {result ? `${row.agent}:` : row.agent}
+                      {note && (
+                        <>
+                          {' '}
+                          <span
+                            className={`skill-install__note${result?.state === 'failed' ? ' skill-install__note--failed' : ''}`}
+                          >
+                            {note}
+                          </span>
+                        </>
+                      )}
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="skill-install__buttons">
+          <p className="skill-install__progress" id={statusId} role="status">
+            {results ? (phase.state === 'done' ? 'Done.' : progressText(results)) : ''}
+          </p>
+          {phase.state !== 'done' && (
+            <button
+              type="button"
+              className={canInstall ? undefined : 'skill-install__button--off'}
+              aria-disabled={!canInstall || undefined}
+              aria-keyshortcuts="Alt+I"
+              onClick={() => void install()}
+            >
+              <u>I</u>nstall
+            </button>
+          )}
+          <button
+            ref={cancelRef}
+            type="button"
+            className={installing ? 'skill-install__button--off' : undefined}
+            aria-disabled={installing || undefined}
+            onClick={() => {
+              if (!installing) onClose();
+            }}
+          >
+            {phase.state === 'done' ? 'Close' : 'Cancel'}
+          </button>
+        </div>
+      </div>
+      {check && (
+        <div className="skill-install__band">
+          <img src={iconUrl('warning', 32)} alt="" width={32} height={32} />
+          <div aria-label={check.disclaimerTitle} role="note">
+            {check.disclaimer.map((p, i) => (
+              <p key={i}>{p}</p>
+            ))}
+          </div>
+        </div>
+      )}
+    </OwnedDialog>
   );
 }
 
@@ -389,46 +388,44 @@ export function BlockedDialog({
   useModal(ref, okRef, onClose, false);
   const verdict = verdictOf(check);
   return (
-    <div className="skills__modal">
-      <div
-        ref={ref}
-        className="window skill-blocked"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={textId}
-      >
-        <div className="title-bar">
-          <div className="title-bar-text" id={titleId}>
-            Add New Skills
-          </div>
-          <div className="title-bar-controls">
-            <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} />
-          </div>
+    <OwnedDialog
+      frameRef={ref}
+      className="window skill-blocked"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={textId}
+    >
+      <div className="title-bar wm-window__bar">
+        <div className="title-bar-text" id={titleId}>
+          Add New Skills
         </div>
-        <div className="window-body skill-blocked__body">
-          <img src={iconUrl('error', 32)} alt="" width={32} height={32} />
-          <div id={textId} className="skill-blocked__text">
-            <p className="skill-blocked__lead">Hermes did not install &ldquo;{hit.name}&rdquo;.</p>
-            {verdict && (
-              <p className="skill-install__verdict">
-                Verdict:{' '}
-                <span className={`skill-install__badge skill-install__badge--${verdict}`}>
-                  {verdict}
-                </span>
-              </p>
-            )}
-            <pre className="skill-install__report">{check.report.join('\n')}</pre>
-            <p className="skill-blocked__hermes">{check.message}</p>
-            {offersForce(check.message) && <p className="skill-blocked__note">{NO_FORCE_LINE}</p>}
-          </div>
-          <div className="skill-blocked__buttons">
-            <button ref={okRef} type="button" onClick={onClose}>
-              OK
-            </button>
-          </div>
+        <div className="title-bar-controls">
+          <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} />
         </div>
       </div>
-    </div>
+      <div className="window-body skill-blocked__body">
+        <img src={iconUrl('error', 32)} alt="" width={32} height={32} />
+        <div id={textId} className="skill-blocked__text">
+          <p className="skill-blocked__lead">Hermes did not install &ldquo;{hit.name}&rdquo;.</p>
+          {verdict && (
+            <p className="skill-install__verdict">
+              Verdict:{' '}
+              <span className={`skill-install__badge skill-install__badge--${verdict}`}>
+                {verdict}
+              </span>
+            </p>
+          )}
+          <pre className="skill-install__report">{check.report.join('\n')}</pre>
+          <p className="skill-blocked__hermes">{check.message}</p>
+          {offersForce(check.message) && <p className="skill-blocked__note">{NO_FORCE_LINE}</p>}
+        </div>
+        <div className="skill-blocked__buttons">
+          <button ref={okRef} type="button" onClick={onClose}>
+            OK
+          </button>
+        </div>
+      </div>
+    </OwnedDialog>
   );
 }

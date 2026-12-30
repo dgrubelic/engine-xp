@@ -171,8 +171,12 @@ ul.tree-view,
   overflow: auto;
 }
 
-/* Inactive: the paler XP title bar and a lighter frame. */
-.wm-window--inactive {
+/* Inactive: the paler XP title bar and a lighter frame. An owned dialog (#214) is inactive
+   while its owner window is, and while a dialog opened from it is open; its owner window shows
+   the inactive title bar while the dialog is open (XP's Explorer under Folder Options). */
+.wm-window--inactive,
+.window.wm-owned--inactive,
+.window.wm-owned:has(> .wm-owned-backdrop) {
   box-shadow:
     inset -1px -1px #7a8fd6,
     inset 1px 1px #a5b6ea,
@@ -182,7 +186,10 @@ ul.tree-view,
     inset 3px 3px #a9baec;
 }
 
-.wm-window--inactive .title-bar {
+.wm-window--inactive .title-bar,
+.wm-window:has(> .wm-window__body .wm-owned-backdrop) > .wm-window__bar,
+.wm-owned--inactive > .title-bar,
+.wm-owned:has(> .wm-owned-backdrop) > .title-bar {
   background: linear-gradient(
     180deg,
     #a9bdf2,
@@ -198,11 +205,17 @@ ul.tree-view,
   text-shadow: none;
 }
 
-.wm-window--inactive .title-bar-text {
+.wm-window--inactive .title-bar-text,
+.wm-window:has(> .wm-window__body .wm-owned-backdrop) > .wm-window__bar .title-bar-text,
+.wm-owned--inactive > .title-bar .title-bar-text,
+.wm-owned:has(> .wm-owned-backdrop) > .title-bar .title-bar-text {
   color: #e3eafb;
 }
 
-.wm-window--inactive .title-bar-controls button {
+.wm-window--inactive .title-bar-controls button,
+.wm-window:has(> .wm-window__body .wm-owned-backdrop) > .wm-window__bar .title-bar-controls button,
+.wm-owned--inactive > .title-bar .title-bar-controls button,
+.wm-owned:has(> .wm-owned-backdrop) > .title-bar .title-bar-controls button {
   opacity: 0.7;
 }
 
@@ -274,6 +287,78 @@ ul.tree-view,
   bottom: -3px;
   right: -3px;
   cursor: nwse-resize;
+}
+
+/* ---------- Owned dialogs (#214) ----------
+   Dialogs owned by a window (Skills > Properties) are drawn on the WM layer, each in its own
+   layer at the owner's z-index (later in the DOM, so just above the owner). The owner keeps a
+   grey backdrop. Frame and title bar as the WM's dialog windows (Display Properties, #138). */
+.wm-owner {
+  display: contents;
+}
+
+.wm-owned-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  /* Flex, not grid: a grid's auto row left a dialog's max-height percentage unresolved (#199).
+     Centres the dialog when it is drawn in place (no window manager). */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 8%);
+}
+
+.wm-owned-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.window.wm-owned {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+
+.wm-owned-backdrop > .window.wm-owned {
+  position: relative;
+}
+
+.window.wm-owned[hidden] {
+  display: none;
+}
+
+.wm-owned > .title-bar {
+  flex: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+/* While a dialog opened from this one is open, its edges take no presses. */
+.wm-owned:has(> .wm-owned-backdrop) > [data-owned-edge] {
+  pointer-events: none;
+}
+
+/* XP's size grip in the frame corner, inside the blue frame, below and right of the last
+   button. Only its lower right triangle (where the dots are) takes presses. */
+.wm-owned__grip {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 13px;
+  height: 13px;
+  cursor: nwse-resize;
+  touch-action: none;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.wm-owned__grip .xp-size-grip {
+  display: block;
+  margin: 0;
 }
 
 /* ---------- Apps ---------- */

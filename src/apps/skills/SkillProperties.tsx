@@ -20,6 +20,7 @@ import {
   type SkillText,
 } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
+import { OwnedDialog, type OwnedResize } from '../../wm/OwnedDialog';
 import { useModal } from '../newProject/useModal';
 import { failureMessage } from './installModel';
 import { BlockedDialog, InstallSkillDialog } from './InstallSkillDialog';
@@ -53,6 +54,14 @@ type TextState = { state: 'loading' } | { state: 'none' } | ({ state: 'shown' } 
 type Installing =
   | { state: 'check'; hit: HubSkill; agents: string[]; closeAfter: boolean }
   | { state: 'blocked'; hit: HubSkill; check: Extract<InstallCheck, { outcome: 'blocked' }> };
+
+/** Resizable as XP's Open dialog (#214): opens at the #204 size, which is also the smallest;
+ * then at the last size until the app quits. */
+const PROPERTIES_SIZE: OwnedResize = {
+  min: { width: 420, height: 440 },
+  start: { width: 420, height: 440 },
+  remember: 'skill-properties',
+};
 
 interface Props {
   of: PropertiesOf;
@@ -229,6 +238,13 @@ export function SkillProperties({ of, agents, lists, onClose }: Props) {
     const el = ref.current;
     if (!el) return;
     function onKeyDown(e: globalThis.KeyboardEvent) {
+      // Keys in the install check opened from here belong to it (it sits inside this frame
+      // when drawn in place).
+      const owner =
+        e.target instanceof Element
+          ? e.target.closest('[role="dialog"], [role="alertdialog"]')
+          : null;
+      if (owner && owner !== el) return;
       if (e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
@@ -311,168 +327,166 @@ export function SkillProperties({ of, agents, lists, onClose }: Props) {
   const blocked = busy || installing !== null;
 
   return (
-    <>
-      <div className="skills__modal">
-        <div
-          ref={ref}
-          className={`window skill-props${busy ? ' skill-props--busy' : ''}`}
-          role="dialog"
-          aria-modal="true"
-          // A click on a blank spot (face, title bar, empty tab area) focuses the frame, not the
-          // Skills window behind, so Esc and Enter keep working (#200).
-          tabIndex={-1}
-          aria-labelledby={titleId}
-        >
-          <div className={`title-bar${installing ? ' inactive' : ''}`}>
-            <div className="title-bar-text" id={titleId}>
-              {name} Properties
-            </div>
-            <div className="title-bar-controls">
-              <button
-                type="button"
-                aria-label="Close"
-                tabIndex={-1}
-                disabled={busy}
-                onClick={onClose}
-              />
-            </div>
-          </div>
-          <div className="window-body skill-props__body">
-            {/* XP.css draws tabs only for `menu[role=tablist]`. */}
-            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
-            <menu role="tablist" aria-label={`${name} Properties`} className="skill-props__tabs">
-              <TabButton
-                id={tabId('general')}
-                tabRef={generalRef}
-                selected={shown === 'general'}
-                controls={panelId}
-                onSelect={() => switchTab('general')}
-                onKeyDown={onTabKey}
-              >
-                General
-              </TabButton>
-              {withAgents && (
-                <TabButton
-                  id={tabId('agents')}
-                  tabRef={agentsTabRef}
-                  selected={shown === 'agents'}
-                  controls={panelId}
-                  onSelect={() => switchTab('agents')}
-                  onKeyDown={onTabKey}
-                >
-                  Agents
-                </TabButton>
-              )}
-            </menu>
-            <div
-              role="tabpanel"
-              id={panelId}
-              aria-labelledby={tabId(shown)}
-              className="skill-props__panel"
-            >
-              {shown === 'general' ? (
-                <General of={of} text={text} textRef={textRef} textId={`${id}-text`} />
-              ) : (
-                <div className="skill-props__agents-tab">
-                  <div className="skill-props__line">
-                    <span id={`${id}-agents`}>
-                      A<u>g</u>ents:
-                    </span>
-                    <span>Takes effect in new chats.</span>
-                  </div>
-                  <div
-                    className="skill-props__agents"
-                    role="group"
-                    aria-labelledby={`${id}-agents`}
-                    aria-keyshortcuts="Alt+G"
-                  >
-                    {ticks.map((tick) => {
-                      const boxId = `${id}-agent-${tick.agent}`;
-                      // Greyed only when it can't be ticked; while a write runs the boxes keep
-                      // the focus (a disabled box would drop it) and ignore changes.
-                      const greyed = !canTick(tick);
-                      const note = tickNote(tick);
-                      return (
-                        <div
-                          key={tick.agent}
-                          className={`skill-props__agent${canTick(tick) ? '' : ' skill-props__agent--off'}`}
-                        >
-                          <input
-                            ref={(el) => {
-                              boxRefs.current.set(tick.agent, el);
-                            }}
-                            id={boxId}
-                            type="checkbox"
-                            checked={canTick(tick) && isTicked(tick)}
-                            disabled={greyed}
-                            tabIndex={tick.agent === stop ? 0 : -1}
-                            onFocus={() => setListFocus(tick.agent)}
-                            onKeyDown={onListKey}
-                            onChange={(e) => {
-                              if (!blocked) setTick(tick.agent, e.target.checked);
-                            }}
-                          />
-                          <label htmlFor={boxId}>
-                            <img
-                              src={iconUrl('agent', 16)}
-                              alt=""
-                              width={16}
-                              height={16}
-                              className="skill-props__agent-icon"
-                            />
-                            {tick.agent}
-                            {note && (
-                              <>
-                                {' '}
-                                <span className="skill-props__note">{note}</span>
-                              </>
-                            )}
-                          </label>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="skill-props__buttons">
-              <button
-                type="button"
-                className={blocked ? 'skill-install__button--off' : undefined}
-                aria-disabled={blocked || undefined}
-                onClick={() => void apply(true)}
-              >
-                OK
-              </button>
-              {withAgents && (
-                <>
-                  <button
-                    type="button"
-                    className={busy ? 'skill-install__button--off' : undefined}
-                    aria-disabled={busy || undefined}
-                    onClick={() => {
-                      if (!busy) onClose();
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className={!dirty || blocked ? 'skill-install__button--off' : undefined}
-                    aria-disabled={!dirty || blocked || undefined}
-                    aria-keyshortcuts="Alt+A"
-                    onClick={() => {
-                      if (dirty) void apply(false);
-                    }}
-                  >
-                    <u>A</u>pply
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+    <OwnedDialog
+      frameRef={ref}
+      resize={PROPERTIES_SIZE}
+      className={`window skill-props${busy ? ' skill-props--busy' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      // A click on a blank spot (face, title bar, empty tab area) focuses the frame, not the
+      // Skills window behind, so Esc and Enter keep working (#200).
+      tabIndex={-1}
+      aria-labelledby={titleId}
+    >
+      <div className="title-bar wm-window__bar">
+        <div className="title-bar-text" id={titleId}>
+          {name} Properties
+        </div>
+        <div className="title-bar-controls">
+          <button
+            type="button"
+            aria-label="Close"
+            tabIndex={-1}
+            disabled={busy}
+            onClick={onClose}
+          />
         </div>
       </div>
+      <div className="window-body skill-props__body">
+        {/* XP.css draws tabs only for `menu[role=tablist]`. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
+        <menu role="tablist" aria-label={`${name} Properties`} className="skill-props__tabs">
+          <TabButton
+            id={tabId('general')}
+            tabRef={generalRef}
+            selected={shown === 'general'}
+            controls={panelId}
+            onSelect={() => switchTab('general')}
+            onKeyDown={onTabKey}
+          >
+            General
+          </TabButton>
+          {withAgents && (
+            <TabButton
+              id={tabId('agents')}
+              tabRef={agentsTabRef}
+              selected={shown === 'agents'}
+              controls={panelId}
+              onSelect={() => switchTab('agents')}
+              onKeyDown={onTabKey}
+            >
+              Agents
+            </TabButton>
+          )}
+        </menu>
+        <div
+          role="tabpanel"
+          id={panelId}
+          aria-labelledby={tabId(shown)}
+          className="skill-props__panel"
+        >
+          {shown === 'general' ? (
+            <General of={of} text={text} textRef={textRef} textId={`${id}-text`} />
+          ) : (
+            <div className="skill-props__agents-tab">
+              <div className="skill-props__line">
+                <span id={`${id}-agents`}>
+                  A<u>g</u>ents:
+                </span>
+                <span>Takes effect in new chats.</span>
+              </div>
+              <div
+                className="skill-props__agents"
+                role="group"
+                aria-labelledby={`${id}-agents`}
+                aria-keyshortcuts="Alt+G"
+              >
+                {ticks.map((tick) => {
+                  const boxId = `${id}-agent-${tick.agent}`;
+                  // Greyed only when it can't be ticked; while a write runs the boxes keep
+                  // the focus (a disabled box would drop it) and ignore changes.
+                  const greyed = !canTick(tick);
+                  const note = tickNote(tick);
+                  return (
+                    <div
+                      key={tick.agent}
+                      className={`skill-props__agent${canTick(tick) ? '' : ' skill-props__agent--off'}`}
+                    >
+                      <input
+                        ref={(el) => {
+                          boxRefs.current.set(tick.agent, el);
+                        }}
+                        id={boxId}
+                        type="checkbox"
+                        checked={canTick(tick) && isTicked(tick)}
+                        disabled={greyed}
+                        tabIndex={tick.agent === stop ? 0 : -1}
+                        onFocus={() => setListFocus(tick.agent)}
+                        onKeyDown={onListKey}
+                        onChange={(e) => {
+                          if (!blocked) setTick(tick.agent, e.target.checked);
+                        }}
+                      />
+                      <label htmlFor={boxId}>
+                        <img
+                          src={iconUrl('agent', 16)}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="skill-props__agent-icon"
+                        />
+                        {tick.agent}
+                        {note && (
+                          <>
+                            {' '}
+                            <span className="skill-props__note">{note}</span>
+                          </>
+                        )}
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="skill-props__buttons">
+          <button
+            type="button"
+            className={blocked ? 'skill-install__button--off' : undefined}
+            aria-disabled={blocked || undefined}
+            onClick={() => void apply(true)}
+          >
+            OK
+          </button>
+          {withAgents && (
+            <>
+              <button
+                type="button"
+                className={busy ? 'skill-install__button--off' : undefined}
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (!busy) onClose();
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={!dirty || blocked ? 'skill-install__button--off' : undefined}
+                aria-disabled={!dirty || blocked || undefined}
+                aria-keyshortcuts="Alt+A"
+                onClick={() => {
+                  if (dirty) void apply(false);
+                }}
+              >
+                <u>A</u>pply
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {/* Owned by Properties: centred over it (also after a move), Properties greyed meanwhile. */}
       {installing?.state === 'check' && (
         <InstallSkillDialog
           hit={installing.hit}
@@ -498,7 +512,7 @@ export function SkillProperties({ of, agents, lists, onClose }: Props) {
           onClose={() => setInstalling(null)}
         />
       )}
-    </>
+    </OwnedDialog>
   );
 }
 

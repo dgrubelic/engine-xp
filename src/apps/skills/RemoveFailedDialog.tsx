@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { iconUrl } from '../../icons';
+import { OwnedDialog } from '../../wm/OwnedDialog';
 import { useModal } from '../newProject/useModal';
 import { removeFailedText, removeResultText, type RemoveResult } from './removeModel';
 
@@ -24,48 +25,46 @@ export function RemoveFailedDialog({
   const textId = useId();
   useModal(ref, okRef, onClose, false);
   return (
-    <div className="skills__modal">
-      <div
-        ref={ref}
-        className="window skill-blocked skill-remove"
-        role="alertdialog"
-        aria-modal="true"
-        tabIndex={-1}
-        aria-labelledby={titleId}
-        aria-describedby={textId}
-      >
-        <div className="title-bar">
-          <div className="title-bar-text" id={titleId}>
-            Skills
-          </div>
-          <div className="title-bar-controls">
-            <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} />
-          </div>
+    <OwnedDialog
+      frameRef={ref}
+      className="window skill-blocked skill-remove"
+      role="alertdialog"
+      aria-modal="true"
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      aria-describedby={textId}
+    >
+      <div className="title-bar wm-window__bar">
+        <div className="title-bar-text" id={titleId}>
+          Skills
         </div>
-        <div className="window-body skill-blocked__body">
-          <img src={iconUrl('error', 32)} alt="" width={32} height={32} />
-          <div id={textId} className="skill-blocked__text">
-            <p className="skill-blocked__lead">{removeFailedText(name)}</p>
-            <ul className="skill-remove__results">
-              {results.map((r) => (
-                <li key={r.agent}>
-                  {r.agent}:{' '}
-                  <span
-                    className={`skill-install__note${r.state === 'failed' ? ' skill-install__note--failed' : ''}`}
-                  >
-                    {removeResultText(r)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="skill-blocked__buttons">
-            <button ref={okRef} type="button" onClick={onClose}>
-              OK
-            </button>
-          </div>
+        <div className="title-bar-controls">
+          <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} />
         </div>
       </div>
-    </div>
+      <div className="window-body skill-blocked__body">
+        <img src={iconUrl('error', 32)} alt="" width={32} height={32} />
+        <div id={textId} className="skill-blocked__text">
+          <p className="skill-blocked__lead">{removeFailedText(name)}</p>
+          <ul className="skill-remove__results">
+            {results.map((r) => (
+              <li key={r.agent}>
+                {r.agent}:{' '}
+                <span
+                  className={`skill-install__note${r.state === 'failed' ? ' skill-install__note--failed' : ''}`}
+                >
+                  {removeResultText(r)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="skill-blocked__buttons">
+          <button ref={okRef} type="button" onClick={onClose}>
+            OK
+          </button>
+        </div>
+      </div>
+    </OwnedDialog>
   );
 }

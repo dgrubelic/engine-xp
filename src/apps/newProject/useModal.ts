@@ -40,7 +40,10 @@ export function useModal(
     if (!el) return;
     function onKeyDown(e: KeyboardEvent) {
       // Keys inside a dialog opened from this one (Add Agents) belong to that dialog.
-      const owner = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null;
+      const owner =
+        e.target instanceof Element
+          ? e.target.closest('[role="dialog"], [role="alertdialog"]')
+          : null;
       if (owner && owner !== el) return;
       if (e.key === 'Escape') {
         e.preventDefault();

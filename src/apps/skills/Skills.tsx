@@ -13,6 +13,7 @@ import { hermes, THIS_MAC } from '../../hermes/bridge';
 import { useShowError } from '../../hermes/errorContext';
 import { skillUninstall } from '../../hermes/skills';
 import { iconUrl } from '../../icons';
+import { DialogOwner } from '../../wm/OwnedDialog';
 import { ConfirmDeleteDialog } from '../deleteChat/ConfirmDeleteDialog';
 import { isDeleteKey } from '../deleteChat/deleteChatContext';
 import type { AppProps } from '../types';
@@ -422,182 +423,187 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
 
   return (
     // The keydown here only serves the access keys of the controls inside it.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div className="skills" onKeyDown={onKey}>
-      <div
-        className="skills__bar"
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label="Skills pages"
-        onBlur={(e) => {
-          // Tabbing back in lands on the page that is open.
-          if (!e.currentTarget.contains(e.relatedTarget)) setBarFocus(page);
-        }}
-      >
-        {PAGES.map((p) => (
-          <button
-            key={p}
-            id={tabId(p)}
-            ref={(el) => {
-              barRefs.current[p] = el;
-            }}
-            type="button"
-            role="tab"
-            aria-selected={page === p}
-            aria-current={page === p ? 'page' : undefined}
-            aria-controls={panelId}
-            tabIndex={barFocus === p ? 0 : -1}
-            className={`xp-plain skills__tab${page === p ? ' skills__tab--current' : ''}`}
-            onFocus={() => setBarFocus(p)}
-            onKeyDown={onBarKey}
-            onClick={() => showPage(p)}
-          >
-            <img src={iconUrl(PAGE_ICONS[p], 32)} alt="" width={32} height={32} />
-            <span className="skills__tab-label">{PAGE_LABELS[p]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="skills__content" role="tabpanel" id={panelId} aria-labelledby={tabId(page)}>
-        {page === 'change' && (
-          <div className="skills__top">
-            <label htmlFor={findId}>
-              <u>F</u>ind:
-            </label>
-            <input
-              id={findId}
-              ref={findRef}
-              type="text"
-              className="skills__find"
-              value={query}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => find(e.target.value)}
-              onKeyDown={onFindKey}
-            />
-            <span className="skills__space" />
-            <label htmlFor={sortId}>
-              S<u>o</u>rt by:
-            </label>
-            <select
-              id={sortId}
-              ref={sortRef}
-              className="skills__sort"
-              value={sort}
-              onChange={(e) => pickSort(e.target.value as SortBy)}
+    // Properties and the other boxes are owned dialogs on the desktop layer (#214).
+    <DialogOwner windowId={windowId} layerClass="skills skills-dialogs">
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div className="skills" onKeyDown={onKey}>
+        <div
+          className="skills__bar"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Skills pages"
+          onBlur={(e) => {
+            // Tabbing back in lands on the page that is open.
+            if (!e.currentTarget.contains(e.relatedTarget)) setBarFocus(page);
+          }}
+        >
+          {PAGES.map((p) => (
+            <button
+              key={p}
+              id={tabId(p)}
+              ref={(el) => {
+                barRefs.current[p] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={page === p}
+              aria-current={page === p ? 'page' : undefined}
+              aria-controls={panelId}
+              tabIndex={barFocus === p ? 0 : -1}
+              className={`xp-plain skills__tab${page === p ? ' skills__tab--current' : ''}`}
+              onFocus={() => setBarFocus(p)}
+              onKeyDown={onBarKey}
+              onClick={() => showPage(p)}
             >
-              {SORTS.map((s) => (
-                <option key={s} value={s}>
-                  {SORT_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <AddSkills
-          windowId={windowId}
-          shown={page === 'add'}
-          profiles={agents}
-          lists={lists}
-          boxRef={searchRef}
-          buttonRef={searchButtonRef}
-          propertiesRef={addPropertiesRef}
-        />
-        {page === 'change' && (
-          <>
-            <p className="visually-hidden" role="status">
-              {ready ? findStatus(skills.length, query) : ''}
-            </p>
-            {failed.length > 0 && (
-              <div className="skills__failed" role="alert">
-                <p>{failedText(failed.map((f) => f.agent))}</p>
-                <button
-                  ref={tryAgainRef}
-                  type="button"
-                  className="skills__button"
-                  onClick={tryAgain}
-                >
-                  Try Again
-                </button>
-              </div>
-            )}
-            <div
-              ref={boxRef}
-              className={`skills__list skills__list--installed${waiting ? ' skills__list--wait' : ''}`}
-              tabIndex={-1}
-            >
-              {waiting && <p className="skills__note">{WAIT_TEXT}</p>}
-              {profilesFailed && <p className="skills__note">Hermes could not list your agents.</p>}
-              {noMatch && (
-                <p className="skills__note skills__note--nothing">
-                  No skills match &ldquo;{query.trim()}&rdquo;.
-                </p>
-              )}
-              {/* Keys and clicks of the rows (each row takes the focus) are handled here once. */}
-              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-              <div
-                className="skills__rows"
-                role="list"
-                aria-label="Skills"
-                aria-busy={waiting}
-                onKeyDown={onListKey}
-                onClick={onListClick}
-                onDoubleClick={onListDoubleClick}
+              <img src={iconUrl(PAGE_ICONS[p], 32)} alt="" width={32} height={32} />
+              <span className="skills__tab-label">{PAGE_LABELS[p]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="skills__content" role="tabpanel" id={panelId} aria-labelledby={tabId(page)}>
+          {page === 'change' && (
+            <div className="skills__top">
+              <label htmlFor={findId}>
+                <u>F</u>ind:
+              </label>
+              <input
+                id={findId}
+                ref={findRef}
+                type="text"
+                className="skills__find"
+                value={query}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => find(e.target.value)}
+                onKeyDown={onFindKey}
+              />
+              <span className="skills__space" />
+              <label htmlFor={sortId}>
+                S<u>o</u>rt by:
+              </label>
+              <select
+                id={sortId}
+                ref={sortRef}
+                className="skills__sort"
+                value={sort}
+                onChange={(e) => pickSort(e.target.value as SortBy)}
               >
-                {skills.map((skill, i) => (
-                  <SkillListRow
-                    key={skill.key}
-                    id={rowId(i)}
-                    index={i}
-                    row={skill}
-                    open={skill.key === open}
-                    stop={i === focusRow}
-                    busy={skill.key === removing}
-                    onProperties={(button) => {
-                      // WebKit doesn't focus a clicked button: focus it, so Properties gives the
-                      // focus back to it when it closes.
-                      button.focus();
-                      showProperties(i);
-                    }}
-                    onRemove={(button) => {
-                      button.focus();
-                      askRemove(i, button);
-                    }}
-                  />
+                {SORTS.map((s) => (
+                  <option key={s} value={s}>
+                    {SORT_LABELS[s]}
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
-          </>
-        )}
-        {properties && (
-          <SkillProperties
-            of={{
-              kind: 'installed',
-              row: merged.find((r) => r.key === properties.key) ?? properties,
-            }}
-            agents={agents}
+          )}
+          <AddSkills
+            windowId={windowId}
+            shown={page === 'add'}
+            profiles={agents}
             lists={lists}
-            onClose={() => setProperties(null)}
+            boxRef={searchRef}
+            buttonRef={searchButtonRef}
+            propertiesRef={addPropertiesRef}
           />
-        )}
-        {removal?.state === 'confirm' && (
-          <ConfirmDeleteDialog
-            title={REMOVE_TITLE}
-            icon="question"
-            lines={[removeQuestion(removal.row)]}
-            returnTo={removal.from}
-            onYes={() => void remove(removal.row)}
-            onNo={() => setRemoval(null)}
-          />
-        )}
-        {removal?.state === 'failed' && (
-          <RemoveFailedDialog
-            name={removal.row.name}
-            results={removal.results}
-            onClose={() => setRemoval(null)}
-          />
-        )}
+          {page === 'change' && (
+            <>
+              <p className="visually-hidden" role="status">
+                {ready ? findStatus(skills.length, query) : ''}
+              </p>
+              {failed.length > 0 && (
+                <div className="skills__failed" role="alert">
+                  <p>{failedText(failed.map((f) => f.agent))}</p>
+                  <button
+                    ref={tryAgainRef}
+                    type="button"
+                    className="skills__button"
+                    onClick={tryAgain}
+                  >
+                    Try Again
+                  </button>
+                </div>
+              )}
+              <div
+                ref={boxRef}
+                className={`skills__list skills__list--installed${waiting ? ' skills__list--wait' : ''}`}
+                tabIndex={-1}
+              >
+                {waiting && <p className="skills__note">{WAIT_TEXT}</p>}
+                {profilesFailed && (
+                  <p className="skills__note">Hermes could not list your agents.</p>
+                )}
+                {noMatch && (
+                  <p className="skills__note skills__note--nothing">
+                    No skills match &ldquo;{query.trim()}&rdquo;.
+                  </p>
+                )}
+                {/* Keys and clicks of the rows (each row takes the focus) are handled here once. */}
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+                <div
+                  className="skills__rows"
+                  role="list"
+                  aria-label="Skills"
+                  aria-busy={waiting}
+                  onKeyDown={onListKey}
+                  onClick={onListClick}
+                  onDoubleClick={onListDoubleClick}
+                >
+                  {skills.map((skill, i) => (
+                    <SkillListRow
+                      key={skill.key}
+                      id={rowId(i)}
+                      index={i}
+                      row={skill}
+                      open={skill.key === open}
+                      stop={i === focusRow}
+                      busy={skill.key === removing}
+                      onProperties={(button) => {
+                        // WebKit doesn't focus a clicked button: focus it, so Properties gives the
+                        // focus back to it when it closes.
+                        button.focus();
+                        showProperties(i);
+                      }}
+                      onRemove={(button) => {
+                        button.focus();
+                        askRemove(i, button);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+          {properties && (
+            <SkillProperties
+              of={{
+                kind: 'installed',
+                row: merged.find((r) => r.key === properties.key) ?? properties,
+              }}
+              agents={agents}
+              lists={lists}
+              onClose={() => setProperties(null)}
+            />
+          )}
+          {removal?.state === 'confirm' && (
+            <ConfirmDeleteDialog
+              title={REMOVE_TITLE}
+              icon="question"
+              lines={[removeQuestion(removal.row)]}
+              returnTo={removal.from}
+              onYes={() => void remove(removal.row)}
+              onNo={() => setRemoval(null)}
+            />
+          )}
+          {removal?.state === 'failed' && (
+            <RemoveFailedDialog
+              name={removal.row.name}
+              results={removal.results}
+              onClose={() => setRemoval(null)}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </DialogOwner>
   );
 }
 

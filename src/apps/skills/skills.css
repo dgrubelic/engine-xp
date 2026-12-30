@@ -416,16 +416,15 @@
    Window-owned modals over the Skills window (designer frames c and d). The check is held
    against XP SP2's "File Download - Security Warning": bold question, Name / From / Trust,
    group boxes, buttons bottom right, the warning band at the bottom. */
-.skills__modal {
+/* Since #214 these, Properties and Remove's error box are owned dialogs (`OwnedDialog`): drawn on
+   the desktop layer, in a layer that also has the `skills` class so every `.skills ...` rule
+   (font, grey, the parts) reaches them; here it is only a transparent full-desktop layer. */
+.skills.skills-dialogs {
   position: absolute;
   inset: 0;
-  z-index: 20;
-  /* Flex, not grid: a grid's auto row left the dialog's max-height percentage unresolved, so a
-     tall dialog ran past the window. */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(0 0 0 / 8%);
+  display: block;
+  height: auto;
+  background: none;
 }
 
 .skill-install,
