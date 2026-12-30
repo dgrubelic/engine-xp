@@ -20,7 +20,7 @@ import {
   rememberSize,
   resizeOwned,
   type DialogOwnerInfo,
-} from './ownedDialog';
+} from './ownedDialogOwner';
 import { clampPosition, displayRect, type Edge, type Rect, type Size } from './windowStore';
 
 const EDGES: readonly Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];

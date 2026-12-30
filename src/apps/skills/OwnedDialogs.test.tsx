@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ErrorDialogProvider } from '../../hermes/ErrorDialog';
 import type { InstallCheck, Skill } from '../../hermes/skills';
 import { useWindowManager, type WindowManagerApi } from '../../wm/context';
-import { forgetSizes } from '../../wm/ownedDialog';
+import { forgetSizes } from '../../wm/ownedDialogOwner';
 import { WindowManager } from '../../wm/WindowManager';
 import { clampPosition, type Rect } from '../../wm/windowStore';
 import type { AppDefinition } from '../types';

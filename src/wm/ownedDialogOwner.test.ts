@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centreOver, resizeOwned } from './ownedDialog';
+import { centreOver, resizeOwned } from './ownedDialogOwner';
 
 const screen = { width: 1000, height: 700 };
 const min = { width: 420, height: 440 };
