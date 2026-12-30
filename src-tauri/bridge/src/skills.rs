@@ -155,59 +155,263 @@ pub fn parse_profile_path(text: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Bytes of SKILL.md read at most.
+/// Bytes of SKILL.md read at most for the description.
 pub const DESCRIPTION_READ_MAX: u64 = 2048;
 /// Characters of the description kept at most.
 pub const DESCRIPTION_MAX_CHARS: usize = 200;
+/// Bytes of SKILL.md shown at most in Properties (#204); a longer file shows these bytes and
+/// "Text cut at 256 KB.".
+pub const TEXT_READ_MAX: u64 = 256 * 1024;
+
+/// Sources whose skills live in `<profile>/skills/`: `builtin`, `local` and the hub sources.
+/// Hermes 1.1.0 labels skills of its other tiers `project`, `create_dir` and `external`; those
+/// live elsewhere, and the path rule would miss them or, worse, find a shadowed copy of the same
+/// name and show the wrong file. A hub source is a plain word as Hermes prints it (`github`,
+/// `official`, `well-known`, `skills.sh`, ...); the source never becomes part of a path.
+pub fn readable_source(source: &str) -> bool {
+    !matches!(source, "project" | "create_dir" | "external")
+        && !source.is_empty()
+        && source
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
+}
 
 /// THE ONE EXCEPTION to "Engine XP never reads Hermes's files" (founder 2026-12-30, project
-/// file "Skills description read"). Delete this function once Hermes ships `skills list --json`
-/// with descriptions (upstream ask: `skills list --json`).
+/// file "Skills description read", widened for #204): a LISTED skill's own SKILL.md, opened
+/// here and nowhere else. [`read_description`] and [`read_skill_text`] both go through it.
+/// Delete both once Hermes ships `skills inspect --full --json` for installed skills or
+/// `skills list --json` with the text (upstream asks 13 / 7).
 ///
 /// - Path only from `profile show` (`profile_dir`) and the `skills list` row:
 ///   `<profile_dir>/skills/<category>/<name>/SKILL.md`, or `<profile_dir>/skills/<name>/SKILL.md`
 ///   when the category is empty. A name or category with `/` or `..`, a lone `.`, an empty
 ///   name or a NUL is refused. No searching, no globbing, no other file.
-/// - The last part is opened without following a symlink, must be a regular file, and only the
-///   first [`DESCRIPTION_READ_MAX`] bytes are read.
-/// - Only the frontmatter (between the first two `---` lines) is looked at, and in it only a
-///   line starting with `description:`. Quotes are stripped; at most [`DESCRIPTION_MAX_CHARS`]
-///   characters, control characters turned into spaces (the UI renders plain text).
-/// - A YAML block value (`|` / `>`), an empty value, a missing or unreadable file, or no
-///   closing `---` within the bytes read: `None` (the window shows nothing).
+/// - Only rows whose source is [`readable_source`] (never `project`, `create_dir`, `external`).
+/// - `<profile_dir>/skills` is made canonical; every part below it is opened relative to the
+///   folder above it with `O_NOFOLLOW`, so no part can be a symlink and nothing outside that
+///   folder is reached. SKILL.md is opened `O_NOFOLLOW | O_NONBLOCK` (a FIFO never blocks) and
+///   must be a regular file by `fstat` on the opened handle (never re-opened by path).
+/// - At most `max` + 1 bytes are read: `Some((the first max bytes, true))` when the file is
+///   longer, else `Some((all, false))`. Nothing is cached or logged.
 /// - Local Hermes only: a remote connection (later) must not call this.
-pub fn read_description(profile_dir: &Path, category: &str, name: &str) -> Option<String> {
+fn read_skill_md(
+    profile_dir: &Path,
+    source: &str,
+    category: &str,
+    name: &str,
+    max: u64,
+) -> Option<(Vec<u8>, bool)> {
     let safe = |part: &str| {
         part != "." && !part.contains('/') && !part.contains("..") && !part.contains('\0')
     };
-    if name.is_empty() || !safe(name) || !safe(category) {
+    if name.is_empty() || !safe(name) || !safe(category) || !readable_source(source) {
         return None;
     }
-    let mut path = profile_dir.join("skills");
-    if !category.is_empty() {
-        path.push(category);
+    let root = std::fs::canonicalize(profile_dir.join("skills")).ok()?;
+    let mut dir = open_at(None, root.as_os_str(), libc::O_DIRECTORY)?;
+    for part in [category, name].into_iter().filter(|p| !p.is_empty()) {
+        dir = open_at(Some(&dir), part.as_ref(), libc::O_DIRECTORY)?;
     }
-    path.push(name);
-    path.push("SKILL.md");
-    let head = read_head(&path)?;
-    description_of(&String::from_utf8_lossy(&head))
-}
-
-fn read_head(path: &Path) -> Option<Vec<u8>> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
+    let file = open_at(Some(&dir), "SKILL.md".as_ref(), libc::O_NONBLOCK)?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
-    let mut head = Vec::new();
-    file.take(DESCRIPTION_READ_MAX)
-        .read_to_end(&mut head)
-        .ok()?;
-    Some(head)
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes).ok()?;
+    let longer = bytes.len() as u64 > max;
+    bytes.truncate(max as usize);
+    Some((bytes, longer))
+}
+
+/// `openat(dir, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | flags)` (plain `open` without a
+/// folder): a symlink as `name` fails with ELOOP.
+fn open_at(
+    dir: Option<&std::fs::File>,
+    name: &std::ffi::OsStr,
+    flags: i32,
+) -> Option<std::fs::File> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    let c_name = std::ffi::CString::new(name.as_bytes()).ok()?;
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | flags;
+    // SAFETY: `c_name` is a valid NUL-terminated string and `dir` (if any) an open folder; the
+    // returned descriptor is owned by the `File` made from it.
+    let fd = unsafe {
+        match dir {
+            Some(d) => libc::openat(d.as_raw_fd(), c_name.as_ptr(), flags),
+            None => libc::open(c_name.as_ptr(), flags),
+        }
+    };
+    // SAFETY: a non-negative `fd` was just opened here and is not owned elsewhere.
+    (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
+/// The `description:` line of a listed skill's SKILL.md (list rows, #196), read through
+/// [`read_skill_md`] (first [`DESCRIPTION_READ_MAX`] bytes).
+///
+/// - Only the frontmatter (between the first two `---` lines) is looked at, and in it only a
+///   line starting with `description:`. Quotes are stripped; at most [`DESCRIPTION_MAX_CHARS`]
+///   characters, control characters turned into spaces (the UI renders plain text).
+/// - A YAML block value (`|` / `>`), an empty value, a missing or unreadable file, a source
+///   that is not [`readable_source`], or no closing `---` within the bytes read: `None` (the
+///   window shows nothing).
+pub fn read_description(
+    profile_dir: &Path,
+    source: &str,
+    category: &str,
+    name: &str,
+) -> Option<String> {
+    let (head, _) = read_skill_md(profile_dir, source, category, name, DESCRIPTION_READ_MAX)?;
+    description_of(&String::from_utf8_lossy(&head))
+}
+
+/// A skill's text for Properties (#204): an installed skill's whole SKILL.md, or the lines
+/// `skills inspect` shows of a registry skill. Plain text; the UI puts it in a text node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillText {
+    pub text: String,
+    /// The file is longer than [`TEXT_READ_MAX`]: the text is its first 256 KB.
+    pub cut: bool,
+}
+
+/// An installed skill's whole SKILL.md (#204), through [`read_skill_md`] with
+/// [`TEXT_READ_MAX`], cleaned by [`plain_text`]. Read only when Properties opens (on demand),
+/// never cached. `None` = "Hermes doesn't show this skill's text."
+pub fn read_skill_text(profile_dir: &Path, row: &Skill) -> Option<SkillText> {
+    let (bytes, cut) = read_skill_md(
+        profile_dir,
+        &row.source,
+        &row.category,
+        &row.name,
+        TEXT_READ_MAX,
+    )?;
+    Some(SkillText {
+        text: plain_text(&bytes, cut),
+        cut,
+    })
+}
+
+/// File bytes as text to show: UTF-8 (bad bytes become U+FFFD; a character split by the cut is
+/// dropped), a leading BOM removed, CRLF made LF, and every C0 control character except `\n`
+/// and `\t` dropped.
+pub fn plain_text(bytes: &[u8], cut: bool) -> String {
+    let bytes = if cut {
+        without_split_char(bytes)
+    } else {
+        bytes
+    };
+    let text = String::from_utf8_lossy(bytes);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    text.replace("\r\n", "\n")
+        .chars()
+        .filter(|&c| c >= ' ' || c == '\n' || c == '\t')
+        .collect()
+}
+
+/// `bytes` without a UTF-8 character cut off at its end.
+fn without_split_char(bytes: &[u8]) -> &[u8] {
+    let len = bytes.len();
+    let Some(lead) = (1..=4.min(len))
+        .map(|back| len - back)
+        .find(|&i| bytes[i] & 0b1100_0000 != 0b1000_0000)
+    else {
+        return bytes;
+    };
+    let width = match bytes[lead] {
+        b if b >= 0b1111_0000 => 4,
+        b if b >= 0b1110_0000 => 3,
+        b if b >= 0b1100_0000 => 2,
+        _ => 1,
+    };
+    if len - lead < width {
+        &bytes[..lead]
+    } else {
+        bytes
+    }
+}
+
+/// The title of the panel in which `skills inspect` prints a registry skill's text (Hermes
+/// 1.1.0 `do_inspect`, 50 lines hard-coded in `_skill_md_preview`).
+const INSPECT_PANEL: &str = " SKILL.md (first 50 lines) ";
+
+/// `skills inspect <identifier>` output -> the text in its "SKILL.md (first 50 lines)" panel,
+/// as Hermes printed it (its own "... (N more lines)" line included), with the panel's borders
+/// and padding taken off. Hermes escapes a backslash as `\\` and a tab as `\t` there; those two
+/// are undone, every other escape is left as printed. `None` when that panel is not there:
+/// Hermes 1.1.0 exits 0 for "Could not find", "No skill named", "No exact match ... Did you
+/// mean", and for a bundle without SKILL.md alike.
+pub fn parse_inspect(stdout: &str) -> Option<String> {
+    let lines: Vec<&str> = stdout.lines().collect();
+    let top = lines
+        .iter()
+        .position(|l| l.starts_with('╭') && l.contains(INSPECT_PANEL))?;
+    let bottom = (top + 1..lines.len()).find(|&i| !lines[i].starts_with('│'))?;
+    if !lines[bottom].starts_with('╰') {
+        return None;
+    }
+    let body: Vec<String> = lines[top + 1..bottom]
+        .iter()
+        .map(|raw| {
+            let inner = raw.strip_prefix('│').unwrap_or(raw).trim_end();
+            let inner = inner.strip_suffix('│').unwrap_or(inner).trim_end();
+            unescape_inspect(inner.strip_prefix(' ').unwrap_or(inner))
+        })
+        .collect();
+    Some(plain_text(body.join("\n").as_bytes(), false))
+}
+
+/// Undoes Hermes's `\\` and `\t` (left to right, so `\\t` stays a backslash and a `t`).
+fn unescape_inspect(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.peek() {
+                Some('\\') => {
+                    chars.next();
+                    out.push('\\');
+                    continue;
+                }
+                Some('t') => {
+                    chars.next();
+                    out.push('\t');
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `skills snapshot export -` (JSON on stdout) -> the hub identifier Hermes recorded for the
+/// installed hub skill `name` from `source`, or `None`. Hermes 1.1.0 writes
+/// `{"skills": [{"name", "source", "identifier", "category"}], ...}` from its hub lock file.
+pub fn parse_snapshot_identifier(
+    text: &str,
+    name: &str,
+    source: &str,
+    command: &str,
+) -> Result<Option<String>, HermesError> {
+    let fail = |message: &str| HermesError::Parse {
+        command: command.to_string(),
+        message: message.to_string(),
+        output: text.to_string(),
+    };
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| fail("not JSON"))?;
+    let skills = value
+        .get("skills")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| fail("no \"skills\" list"))?;
+    Ok(skills.iter().find_map(|s| {
+        let field = |k: &str| s.get(k).and_then(serde_json::Value::as_str);
+        (field("name")? == name && field("source")? == source)
+            .then(|| field("identifier"))?
+            .filter(|id| valid_identifier(id))
+            .map(str::to_string)
+    }))
 }
 
 /// The `description:` value of a SKILL.md head (rules on [`read_description`]).
@@ -1196,22 +1400,25 @@ mod tests {
             fm(r#"description: "Say \"hi\".""#).as_bytes(),
         );
         assert_eq!(
-            read_description(&home, "creative", "plain").as_deref(),
+            read_description(&home, "local", "creative", "plain").as_deref(),
             Some("Plain words.")
         );
         assert_eq!(
-            read_description(&home, "", "hubbed").as_deref(),
+            read_description(&home, "local", "", "hubbed").as_deref(),
             Some("It's hub.")
         );
         assert_eq!(
-            read_description(&home, "creative", "dq").as_deref(),
+            read_description(&home, "local", "creative", "dq").as_deref(),
             Some("Say \"hi\".")
         );
         // No searching: the hub path is not tried for a categorised row, nor the reverse.
-        assert_eq!(read_description(&home, "other", "plain"), None);
-        assert_eq!(read_description(&home, "", "plain"), None);
+        assert_eq!(read_description(&home, "local", "other", "plain"), None);
+        assert_eq!(read_description(&home, "local", "", "plain"), None);
         // Missing file.
-        assert_eq!(read_description(&home, "creative", "nothing-here"), None);
+        assert_eq!(
+            read_description(&home, "local", "creative", "nothing-here"),
+            None
+        );
     }
 
     #[test]
@@ -1231,14 +1438,25 @@ mod tests {
             ("", ""),
             ("", "a\0"),
         ] {
-            assert_eq!(read_description(&home, cat, name), None, "{cat:?} {name:?}");
+            assert_eq!(
+                read_description(&home, "local", cat, name),
+                None,
+                "{cat:?} {name:?}"
+            );
         }
         // A lone "." as either part: `skills/./a` and `skills/a/.` would reach skills/a/SKILL.md.
         for (cat, name) in [(".", "a"), ("a", "."), (".", ".")] {
-            assert_eq!(read_description(&home, cat, name), None, "{cat:?} {name:?}");
+            assert_eq!(
+                read_description(&home, "local", cat, name),
+                None,
+                "{cat:?} {name:?}"
+            );
         }
         // The same files are readable through a plain listed name.
-        assert_eq!(read_description(&home, "", "a").as_deref(), Some("secret"));
+        assert_eq!(
+            read_description(&home, "local", "", "a").as_deref(),
+            Some("secret")
+        );
     }
 
     #[test]
@@ -1250,14 +1468,14 @@ mod tests {
             "x".repeat(2100)
         );
         write(&home, "skills/c/long/SKILL.md", long.as_bytes());
-        assert_eq!(read_description(&home, "c", "long"), None);
+        assert_eq!(read_description(&home, "local", "c", "long"), None);
         // Closing at byte 2047: read.
         let pad = 2047 - "---\ndescription: Fits.\nf: \n---".len();
         let fits = format!("---\ndescription: Fits.\nf: {}\n---\nmore", "y".repeat(pad));
         assert_eq!(fits.find("\n---\n").unwrap() + 4, 2047);
         write(&home, "skills/c/fits/SKILL.md", fits.as_bytes());
         assert_eq!(
-            read_description(&home, "c", "fits").as_deref(),
+            read_description(&home, "local", "c", "fits").as_deref(),
             Some("Fits.")
         );
     }
@@ -1334,10 +1552,302 @@ mod tests {
             home.join("skills/c/linked/SKILL.md"),
         )
         .unwrap();
-        assert_eq!(read_description(&home, "c", "linked"), None);
+        assert_eq!(read_description(&home, "local", "c", "linked"), None);
         // A folder named SKILL.md is not a file.
         std::fs::create_dir_all(home.join("skills/c/dir/SKILL.md")).unwrap();
-        assert_eq!(read_description(&home, "c", "dir"), None);
+        assert_eq!(read_description(&home, "local", "c", "dir"), None);
+    }
+
+    fn listed(source: &str, category: &str, name: &str) -> Skill {
+        Skill {
+            name: name.into(),
+            category: category.into(),
+            source: source.into(),
+            trust: source.into(),
+            status: "enabled".into(),
+            note: None,
+            description: None,
+        }
+    }
+
+    fn text_of(home: &Path, source: &str, category: &str, name: &str) -> Option<SkillText> {
+        read_skill_text(home, &listed(source, category, name))
+    }
+
+    #[test]
+    fn the_whole_text_is_read_as_plain_text_from_the_listed_path() {
+        let home = tmp("skills-text");
+        let body = "\u{feff}---\r\nname: x\r\n---\r\n\r\n# Title\r\n<script>alert(1)</script>\r\n\
+                    **bold** a\u{7}b\u{1b}[31mc\td\u{7f}\n";
+        write(&home, "skills/creative/x/SKILL.md", body.as_bytes());
+        write(&home, "skills/hubbed/SKILL.md", b"hub text\n");
+        assert_eq!(
+            text_of(&home, "builtin", "creative", "x"),
+            Some(SkillText {
+                // BOM gone, CRLF -> LF, BEL and ESC dropped (the `[31m` after ESC is text),
+                // tab kept, DEL (not C0) kept; tags and Markdown stay plain characters.
+                text: "---\nname: x\n---\n\n# Title\n<script>alert(1)</script>\n**bold** ab[31mc\td\u{7f}\n"
+                    .into(),
+                cut: false,
+            })
+        );
+        assert_eq!(
+            text_of(&home, "github", "", "hubbed").map(|t| t.text),
+            Some("hub text\n".into())
+        );
+        assert_eq!(
+            text_of(&home, "skills.sh", "", "hubbed").map(|t| t.text),
+            Some("hub text\n".into())
+        );
+        // The same rules as the description: no searching, nothing for a missing file.
+        assert_eq!(text_of(&home, "builtin", "", "x"), None);
+        assert_eq!(text_of(&home, "builtin", "creative", "nothing"), None);
+    }
+
+    #[test]
+    fn rows_of_other_tiers_are_never_read() {
+        let home = tmp("skills-tier");
+        write(
+            &home,
+            "skills/c/shadowed/SKILL.md",
+            b"---\ndescription: the profile copy\n---\n",
+        );
+        for source in [
+            "project",
+            "create_dir",
+            "external",
+            "",
+            "GitHub",
+            "a/b",
+            "x y",
+        ] {
+            assert_eq!(text_of(&home, source, "c", "shadowed"), None, "{source:?}");
+            assert_eq!(
+                read_description(&home, source, "c", "shadowed"),
+                None,
+                "{source:?}"
+            );
+        }
+        for source in ["builtin", "local", "github", "official", "well-known"] {
+            assert!(
+                text_of(&home, source, "c", "shadowed").is_some(),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_with_slash_dot_dot_or_nul_are_refused_for_the_text_too() {
+        let home = tmp("skills-text-refuse");
+        write(&home, "skills/a/SKILL.md", b"inside");
+        write(&home, "x/SKILL.md", b"outside");
+        for (cat, name) in [
+            ("..", "x"),
+            ("", "../x"),
+            ("a", ".."),
+            ("", "a/../a"),
+            (".", "a"),
+            ("", "a\0"),
+            ("", ""),
+        ] {
+            assert_eq!(text_of(&home, "local", cat, name), None, "{cat:?} {name:?}");
+        }
+        assert_eq!(
+            text_of(&home, "local", "", "a").map(|t| t.text),
+            Some("inside".into())
+        );
+    }
+
+    #[test]
+    fn no_part_of_the_path_may_be_a_symlink() {
+        let home = tmp("skills-text-links");
+        write(&home, "outside/c/s/SKILL.md", b"outside");
+        write(&home, "outside/SKILL.md", b"outside");
+        std::fs::create_dir_all(home.join("skills/c2")).unwrap();
+        // skills/c -> outside/c (a category folder that is a link)
+        std::os::unix::fs::symlink(home.join("outside/c"), home.join("skills/c")).unwrap();
+        assert_eq!(text_of(&home, "local", "c", "s"), None);
+        // skills/c2/s -> outside (a skill folder that is a link)
+        std::os::unix::fs::symlink(home.join("outside"), home.join("skills/c2/s")).unwrap();
+        assert_eq!(text_of(&home, "local", "c2", "s"), None);
+        // skills/c3/s/SKILL.md -> outside/SKILL.md (the file itself)
+        std::fs::create_dir_all(home.join("skills/c3/s")).unwrap();
+        std::os::unix::fs::symlink(
+            home.join("outside/SKILL.md"),
+            home.join("skills/c3/s/SKILL.md"),
+        )
+        .unwrap();
+        assert_eq!(text_of(&home, "local", "c3", "s"), None);
+        // A link to a folder inside skills/ is refused as well (no symlinked part at all).
+        write(&home, "skills/real/SKILL.md", b"real");
+        std::os::unix::fs::symlink(home.join("skills/real"), home.join("skills/alias")).unwrap();
+        assert_eq!(text_of(&home, "local", "", "alias"), None);
+        assert_eq!(
+            text_of(&home, "local", "", "real").map(|t| t.text),
+            Some("real".into())
+        );
+        // The profile's own skills folder is taken as Hermes finds it (made canonical first).
+        let other = tmp("skills-text-links-profile");
+        std::os::unix::fs::symlink(home.join("skills"), other.join("skills")).unwrap();
+        assert_eq!(
+            text_of(&other, "local", "", "real").map(|t| t.text),
+            Some("real".into())
+        );
+    }
+
+    #[test]
+    fn a_fifo_or_a_folder_named_skill_md_is_not_read_and_never_blocks() {
+        let home = tmp("skills-text-fifo");
+        std::fs::create_dir_all(home.join("skills/c/pipe")).unwrap();
+        let fifo = std::ffi::CString::new(
+            home.join("skills/c/pipe/SKILL.md")
+                .into_os_string()
+                .into_encoded_bytes(),
+        )
+        .unwrap();
+        // SAFETY: a valid C string; mkfifo only creates the node.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let started = std::time::Instant::now();
+        assert_eq!(text_of(&home, "local", "c", "pipe"), None);
+        assert_eq!(read_description(&home, "local", "c", "pipe"), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        std::fs::create_dir_all(home.join("skills/c/dir/SKILL.md")).unwrap();
+        assert_eq!(text_of(&home, "local", "c", "dir"), None);
+    }
+
+    #[test]
+    fn a_file_over_256_kb_shows_its_first_256_kb_and_says_so() {
+        let home = tmp("skills-text-big");
+        let max = TEXT_READ_MAX as usize;
+        write(&home, "skills/c/exact/SKILL.md", &vec![b'a'; max]);
+        let exact = text_of(&home, "local", "c", "exact").unwrap();
+        assert_eq!((exact.text.len(), exact.cut), (max, false));
+        let mut big = vec![b'b'; max + 10];
+        big[max - 1] = 0xc3; // "é" split by the cut: dropped, never a broken character
+        big[max] = 0xa9;
+        write(&home, "skills/c/big/SKILL.md", &big);
+        let cut = text_of(&home, "local", "c", "big").unwrap();
+        assert!(cut.cut);
+        assert_eq!(cut.text.len(), max - 1);
+        assert!(cut.text.bytes().all(|b| b == b'b'));
+        // One byte over is enough to be cut.
+        write(&home, "skills/c/one/SKILL.md", &vec![b'c'; max + 1]);
+        let one = text_of(&home, "local", "c", "one").unwrap();
+        assert_eq!((one.text.len(), one.cut), (max, true));
+    }
+
+    #[test]
+    fn plain_text_rules() {
+        // CRLF -> LF; a lone CR is a C0 character like any other: dropped.
+        assert_eq!(plain_text(b"a\r\nb\rc\n", false), "a\nbc\n");
+        assert_eq!(plain_text(b"\xef\xbb\xbfhi", false), "hi");
+        assert_eq!(plain_text(b"bad \xff byte", false), "bad \u{fffd} byte");
+        assert_eq!(plain_text(b"\x00\x01\x1f\t\n", false), "\t\n");
+        // A cut in the middle of a 3- or 4-byte character drops that character only.
+        assert_eq!(plain_text("x€".as_bytes().split_at(3).0, true), "x");
+        assert_eq!(plain_text("x😀".as_bytes().split_at(4).0, true), "x");
+        assert_eq!(plain_text("x😀".as_bytes(), true), "x😀");
+        assert_eq!(plain_text(b"", true), "");
+    }
+
+    /// `COLUMNS=1000 hermes -p xp204a skills inspect -- <id>` as Hermes 1.1.0 printed it on the
+    /// throwaway profile (2026-12-30): an official skill (panel 2 present), and the three
+    /// exit-0 failures (full identifier not found, short name not found, "Did you mean").
+    const INSPECT_OK: &str = include_str!("../tests/fixtures/skills-inspect-1.1.0-official.txt");
+    const INSPECT_FAILS: [&str; 3] = [
+        include_str!("../tests/fixtures/skills-inspect-1.1.0-could-not-find.txt"),
+        include_str!("../tests/fixtures/skills-inspect-1.1.0-no-skill-named.txt"),
+        include_str!("../tests/fixtures/skills-inspect-1.1.0-did-you-mean.txt"),
+    ];
+
+    #[test]
+    fn inspect_gives_the_lines_of_its_skill_md_panel_as_printed() {
+        let text = parse_inspect(INSPECT_OK).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 52); // 50 lines, a blank line, Hermes's "more lines" line
+        assert_eq!(
+            &lines[..3],
+            [
+                "---",
+                "name: chroma",
+                "description: Embedding database for RAG and semantic search."
+            ]
+        );
+        assert_eq!(lines[51], "... (361 more lines)");
+        // No border or padding left; inner indentation kept.
+        assert!(lines.iter().all(|l| !l.contains('│') && l.trim_end() == *l));
+        assert!(!text.contains("Identifier: official/mlops/chroma")); // panel 1 is not text
+        assert!(!text.contains("Other files in this bundle"));
+    }
+
+    #[test]
+    fn inspect_without_the_skill_md_panel_shows_no_text() {
+        for out in INSPECT_FAILS {
+            assert_eq!(parse_inspect(out), None, "{out}");
+        }
+        // A bundle without SKILL.md: panel 1 only.
+        let panel_one: String = INSPECT_OK
+            .lines()
+            .take_while(|l| !l.contains(INSPECT_PANEL))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert!(panel_one.contains("Skill: chroma"));
+        assert_eq!(parse_inspect(&panel_one), None);
+        // A panel that never ends, or a stray line inside it.
+        let open: String = INSPECT_OK
+            .lines()
+            .take(20)
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_eq!(parse_inspect(&open), None);
+        assert_eq!(parse_inspect(""), None);
+    }
+
+    #[test]
+    fn inspect_undoes_only_hermes_backslash_and_tab_escapes() {
+        let out = "╭─ SKILL.md (first 50 lines) ─╮\n\
+                   │ a\\\\nb \\tc \\\\t \\x07 \\u200b │\n\
+                   │   indented     │\n\
+                   ╰─ hermes skills install <id> to install ─╯\n";
+        assert_eq!(
+            parse_inspect(out).as_deref(),
+            Some("a\\nb \tc \\t \\x07 \\u200b\n  indented")
+        );
+    }
+
+    const SNAPSHOT: &str = include_str!("../tests/fixtures/skills-snapshot-1.1.0.json");
+
+    #[test]
+    fn the_hub_identifier_comes_from_hermes_snapshot_export() {
+        let c = "hermes -p xp204a skills snapshot export -";
+        assert_eq!(
+            parse_snapshot_identifier(SNAPSHOT, "openhue", "official", c).unwrap(),
+            Some("official/smart-home/openhue".into())
+        );
+        // Same name from another source, or not recorded: none.
+        assert_eq!(
+            parse_snapshot_identifier(SNAPSHOT, "openhue", "github", c).unwrap(),
+            None
+        );
+        assert_eq!(
+            parse_snapshot_identifier(SNAPSHOT, "chroma", "official", c).unwrap(),
+            None
+        );
+        // An identifier the install call would refuse is never handed on.
+        let odd = r#"{"skills":[{"name":"x","source":"github","identifier":"--force"}]}"#;
+        assert_eq!(
+            parse_snapshot_identifier(odd, "x", "github", c).unwrap(),
+            None
+        );
+        for bad in ["", "Snapshot exported: -", "[]", r#"{"skills": 3}"#] {
+            assert!(
+                matches!(
+                    parse_snapshot_identifier(bad, "x", "github", c),
+                    Err(HermesError::Parse { .. })
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     /// `hermes -p xp198a skills search docx --json` as Hermes 1.1.0 printed it on the throwaway

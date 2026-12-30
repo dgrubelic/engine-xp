@@ -1,0 +1,13 @@
+{
+  "hermes_version": "0.1.0",
+  "exported_at": "2026-12-30T16:08:41.803319+00:00",
+  "skills": [
+    {
+      "name": "openhue",
+      "source": "official",
+      "identifier": "official/smart-home/openhue",
+      "category": "smart-home"
+    }
+  ],
+  "taps": []
+}

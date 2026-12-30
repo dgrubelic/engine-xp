@@ -14,6 +14,7 @@ import { useShowError } from '../../hermes/errorContext';
 import { iconUrl } from '../../icons';
 import type { AppProps } from '../types';
 import { AddSkills } from './AddSkills';
+import { SkillProperties } from './SkillProperties';
 import { createSkillLists, type SkillLists } from './skillLists';
 import {
   agentsAtoZ,
@@ -81,6 +82,12 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   /** The open row's key (name + source). */
   const [open, setOpen] = useState<string | null>(null);
   const [cursor, setCursor] = useState(-1);
+  /** Properties (#204) while open: the row as it was opened (its current version is looked up
+   * by key, so a re-read after Apply shows). */
+  const [properties, setProperties] = useState<SkillRow | null>(null);
+  /** Add New Skills' Properties for its open result (Option+P / Option+Enter from anywhere). */
+  const addPropertiesRef = useRef<(() => void) | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
   const sortRef = useRef<HTMLSelectElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -180,10 +187,23 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     setOpen(skill.key);
   }
 
+  /** Properties of row `i` (opens that row first, as XP selects before it shows Properties). */
+  function showProperties(i: number) {
+    const skill = skills[i];
+    if (!skill) return;
+    openAt(i);
+    setProperties(skill);
+  }
+
   function onListKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      showProperties(Math.max(0, cursor));
+      return;
+    }
+    if (e.key === ' ') {
       e.preventDefault();
       openAt(Math.max(0, cursor));
       return;
@@ -199,6 +219,17 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
     if (row) openAt(Number(row.dataset.row));
   }
 
+  // Double-click on a row = Properties (not on the row's own button).
+  function onListDoubleClick(e: MouseEvent<HTMLDivElement>) {
+    if (!(e.target instanceof Element) || e.target.closest('button')) return;
+    const row = e.target.closest<HTMLElement>('[data-row]');
+    if (!row) return;
+    // The list keeps the focus, so it gets it back when Properties closes (WebKit doesn't focus
+    // on a click by itself in every case).
+    listRef.current?.focus();
+    showProperties(Number(row.dataset.row));
+  }
+
   function showPage(to: SkillsPage) {
     setPage(to);
     setBarFocus(to);
@@ -209,6 +240,17 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
   // Search (an access key on a button presses it, as in XP).
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Option+P (the open row's Properties button) and Option+Enter (XP's Properties key).
+    if (e.code === 'KeyP' || e.key === 'Enter') {
+      e.preventDefault();
+      if (page === 'add') {
+        addPropertiesRef.current?.();
+      } else {
+        const at = skills.findIndex((s) => s.key === open);
+        if (at >= 0) showProperties(at);
+      }
+      return;
+    }
     if (e.code === 'KeyN') {
       e.preventDefault();
       showPage('add');
@@ -337,6 +379,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
           lists={lists}
           boxRef={searchRef}
           buttonRef={searchButtonRef}
+          propertiesRef={addPropertiesRef}
         />
         {page === 'change' && (
           <>
@@ -361,6 +404,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
               </div>
             )}
             <div
+              ref={listRef}
               className={`skills__list skills__list--installed${waiting ? ' skills__list--wait' : ''}`}
               role="listbox"
               aria-label="Skills"
@@ -369,6 +413,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
               aria-activedescendant={focusRow >= 0 ? rowId(focusRow) : undefined}
               onKeyDown={onListKey}
               onClick={onListClick}
+              onDoubleClick={onListDoubleClick}
             >
               {waiting && <p className="skills__note">{WAIT_TEXT}</p>}
               {profilesFailed && <p className="skills__note">Hermes could not list your agents.</p>}
@@ -385,10 +430,27 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
                   row={skill}
                   open={skill.key === open}
                   cursor={i === focusRow}
+                  onProperties={(button) => {
+                    // WebKit doesn't focus a clicked button: focus it, so Properties gives the
+                    // focus back to it when it closes.
+                    button.focus();
+                    showProperties(i);
+                  }}
                 />
               ))}
             </div>
           </>
+        )}
+        {properties && (
+          <SkillProperties
+            of={{
+              kind: 'installed',
+              row: merged.find((r) => r.key === properties.key) ?? properties,
+            }}
+            agents={agents}
+            lists={lists}
+            onClose={() => setProperties(null)}
+          />
         )}
       </div>
     </div>
@@ -396,19 +458,22 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
 }
 
 /** One row: icon, name (with its source when the name comes from two sources), "On for N of
- * M" on the right, the description under the name: cut at 2 lines, full in the open row. */
+ * M" on the right, the description under the name: cut at 2 lines, full in the open row, with
+ * Properties at its bottom right (#204; XP ARP's buttons sat inside the open row). */
 function SkillListRow({
   id,
   index,
   row,
   open,
   cursor,
+  onProperties,
 }: {
   id: string;
   index: number;
   row: SkillRow;
   open: boolean;
   cursor: boolean;
+  onProperties: (button: HTMLButtonElement) => void;
 }) {
   const status = rowStatus(row);
   const descId = `${id}-desc`;
@@ -453,6 +518,18 @@ function SkillListRow({
         <span className="skills__preview" id={descId}>
           {row.description}
         </span>
+      )}
+      {open && (
+        <div className="skills__act skills__act--end">
+          <button
+            type="button"
+            className="skills__button"
+            aria-keyshortcuts="Alt+P"
+            onClick={(e) => onProperties(e.currentTarget)}
+          >
+            <u>P</u>roperties
+          </button>
+        </div>
       )}
     </div>
   );

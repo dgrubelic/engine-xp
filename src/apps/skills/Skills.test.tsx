@@ -302,17 +302,23 @@ describe('One list (#208)', () => {
     expect(list().getAttribute('aria-busy')).toBe('false');
   });
 
-  it('a click opens one row as in Add or Remove Programs: the full description, nothing else', async () => {
+  it('a click opens one row as in Add or Remove Programs: the full description and Properties', async () => {
     await ready();
     fireEvent.click(row('ascii-video').querySelector('.skills__name')!);
     const open = row('ascii-video');
     expect(open.getAttribute('aria-selected')).toBe('true');
     expect(open.className).toContain('skills__row--open');
-    // The whole description, read out with the row; no facts, ticks, buttons or sentences.
+    // The whole description, read out with the row, and the row's one button (#204; #200 adds
+    // Remove...); no facts, ticks or sentences.
     const desc = document.getElementById(open.getAttribute('aria-describedby')!)!;
     expect(desc.textContent).toBe(SKILLS.find((s) => s.name === 'ascii-video')?.description);
-    expect(open.textContent).toBe(`ascii-videoOn for2 of 4${desc.textContent}`);
-    expect(open.querySelectorAll('button, input, dl')).toHaveLength(0);
+    expect(open.textContent).toBe(`ascii-videoOn for2 of 4${desc.textContent}Properties`);
+    expect(
+      within(open)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Properties']);
+    expect(open.querySelectorAll('input, dl')).toHaveLength(0);
     expect(list().getAttribute('aria-activedescendant')).toBe(open.id);
     // One open row at a time.
     fireEvent.click(row('model'));
@@ -320,7 +326,9 @@ describe('One list (#208)', () => {
     expect(row('model').getAttribute('aria-selected')).toBe('true');
     // No description: nothing to describe it with.
     expect(row('model').hasAttribute('aria-describedby')).toBe(false);
-    expect(row('model').textContent).toBe('modelOn for1 of 4');
+    expect(row('model').textContent).toBe('modelOn for1 of 4Properties');
+    // Only the open row has a button.
+    expect(within(row('ascii-video')).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('no hint sentence anywhere in the window', async () => {

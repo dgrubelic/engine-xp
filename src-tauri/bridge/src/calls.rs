@@ -2,7 +2,9 @@
 //! [`spawn_hermes`] (or [`stream_hermes`] for the export); this file only picks the args and
 //! reads the answer.
 
-use crate::hermes::{spawn_hermes, stream_hermes, valid_profile_name, HermesError};
+use crate::hermes::{
+    spawn_hermes, spawn_hermes_columns, stream_hermes, valid_profile_name, HermesError,
+};
 use crate::profiles::{self, Profile};
 use crate::projects;
 use crate::skills;
@@ -240,6 +242,19 @@ pub fn project_list(hermes: &Path, profile: &str) -> Result<String, HermesError>
 /// (project-file exception); a remote connection (later) must skip that step and leave
 /// descriptions empty.
 pub fn skills(hermes: &Path, profile: &str) -> Result<Vec<skills::Skill>, HermesError> {
+    let (mut rows, dir) = listed_skills(hermes, profile)?;
+    for row in &mut rows {
+        row.description = skills::read_description(&dir, &row.source, &row.category, &row.name);
+    }
+    Ok(rows)
+}
+
+/// `skills list` and `profile show` in parallel: the rows and the profile folder, the only
+/// sources of the path `skills::read_description` / `skills::read_skill_text` open.
+fn listed_skills(
+    hermes: &Path,
+    profile: &str,
+) -> Result<(Vec<skills::Skill>, std::path::PathBuf), HermesError> {
     if !valid_profile_name(profile) {
         return Err(HermesError::Spawn {
             command: "hermes skills list".into(),
@@ -257,17 +272,114 @@ pub fn skills(hermes: &Path, profile: &str) -> Result<Vec<skills::Skill>, Hermes
         });
         (list, show)
     });
-    let mut rows = skills::parse_skills_list(&list?.stdout)?;
+    let rows = skills::parse_skills_list(&list?.stdout)?;
     let show = show?.stdout;
     let dir = skills::parse_profile_path(&show).ok_or_else(|| HermesError::Parse {
         command: format!("hermes profile show {profile}"),
         message: "could not find the profile's Path line".into(),
         output: show.clone(),
     })?;
-    for row in &mut rows {
-        row.description = skills::read_description(&dir, &row.category, &row.name);
+    Ok((rows, dir))
+}
+
+/// A skill name as the window got it from `skills list` (checked before any call; it is only
+/// compared with the rows Hermes lists again, never used to build a path).
+fn valid_listed_name(name: &str) -> bool {
+    name.trim() == name
+        && !name.is_empty()
+        && name.len() <= 200
+        && !name.chars().any(char::is_control)
+}
+
+/// Properties (#204), General tab of an INSTALLED skill: its whole SKILL.md, read when the
+/// dialog opens (never before, never cached). The agent's `skills list` and `profile show` are
+/// read again here, and the path comes only from Hermes's row with this name AND source (the
+/// window's own copy of the row is never trusted for the path); then
+/// `skills::read_skill_text` (the widened one-file-read exception, same function as the
+/// description). `None` = "Hermes doesn't show this skill's text." (the row is gone, its
+/// source is another tier, or the file can't be read within the limits). A remote connection
+/// (later) must not call this.
+pub fn skill_text(
+    hermes: &Path,
+    profile: &str,
+    name: &str,
+    source: &str,
+) -> Result<Option<skills::SkillText>, HermesError> {
+    if !valid_listed_name(name) || !valid_listed_name(source) {
+        return Err(HermesError::Spawn {
+            command: "hermes skills list".into(),
+            message: format!("not a skill Hermes listed: {name:?} ({source:?})"),
+        });
     }
-    Ok(rows)
+    let (rows, dir) = listed_skills(hermes, profile)?;
+    Ok(rows
+        .iter()
+        .find(|r| r.name == name && r.source == source)
+        .and_then(|row| skills::read_skill_text(&dir, row)))
+}
+
+/// `skills inspect` fetches from the hub (2.5-5 s measured, plus a cold start).
+const INSPECT: Duration = Duration::from_secs(90);
+/// `COLUMNS` for `skills inspect`: its text panel is drawn this wide, so long lines don't wrap
+/// (a wrap can't be told from a real line break).
+const INSPECT_COLUMNS: u16 = 1000;
+
+/// Properties (#204), General tab of a REGISTRY skill (an Add New Skills result):
+/// `hermes -p <profile> skills inspect -- <identifier>` with the full identifier from the
+/// search row as ONE argv element (so Hermes never takes its "Did you mean" path). Hermes 1.1.0
+/// prints only the first 50 lines (hard-coded) and exits 0 even when it finds nothing: the text
+/// is there only when its "SKILL.md (first 50 lines)" panel is (`skills::parse_inspect`), else
+/// `None`. An identifier starting with `-` (or any the install call refuses) is refused before
+/// any call.
+pub fn skill_inspect(
+    hermes: &Path,
+    profile: &str,
+    identifier: &str,
+) -> Result<Option<skills::SkillText>, HermesError> {
+    let command = format!("hermes -p {profile} skills inspect");
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if !skills::valid_identifier(identifier) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a skill identifier from the skills hub: {identifier:?}"),
+        });
+    }
+    let args = ["-p", profile, "skills", "inspect", "--", identifier];
+    let out = spawn_hermes_columns(hermes, &args, INSPECT, INSPECT_COLUMNS)?;
+    Ok(skills::parse_inspect(&out.stdout).map(|text| skills::SkillText { text, cut: false }))
+}
+
+/// Properties (#204), Agents tab: the hub identifier of an installed hub skill, for the install
+/// check when the user ticks an agent that doesn't have it. `skills list` doesn't print it;
+/// `hermes -p <profile> skills snapshot export -` does (JSON on stdout, from Hermes's hub lock
+/// file). `None` when Hermes has no record of that name from that source.
+pub fn skill_identifier(
+    hermes: &Path,
+    profile: &str,
+    name: &str,
+    source: &str,
+) -> Result<Option<String>, HermesError> {
+    let command = format!("hermes -p {profile} skills snapshot export -");
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    if !valid_listed_name(name) || !valid_listed_name(source) {
+        return Err(HermesError::Spawn {
+            command,
+            message: format!("not a skill Hermes listed: {name:?} ({source:?})"),
+        });
+    }
+    let args = ["-p", profile, "skills", "snapshot", "export", "-"];
+    let out = spawn_hermes(hermes, &args, QUICK)?;
+    skills::parse_snapshot_identifier(&out.stdout, name, source, &command)
 }
 
 /// `skills search`: Hermes asks every hub source in parallel with its own 30 s limit (plus a
@@ -1063,6 +1175,168 @@ esac"#,
             skills(&h, "nosuch"),
             Err(HermesError::Exit { code: Some(1), .. })
         ));
+    }
+
+    /// A fake Hermes for #204: `profile show` -> a Path line, `-p <p> skills list` -> `table`.
+    fn fake_listing(
+        name: &str,
+        profile: &Path,
+        table: &str,
+    ) -> crate::hermes::test_support::FakeHermes {
+        // The table lives in the fake's own temp folder, removed with it.
+        let h = fake_hermes_in(
+            name,
+            &format!(
+                "echo \"$*|COLUMNS=$COLUMNS\" >> \"$0.argv\"\n\
+                 case \"$1\" in\n  profile) printf '\\nProfile: x\\nPath:    {}\\n' ;;\n  \
+                 -p) cat \"$(dirname \"$0\")/table\" ;;\nesac",
+                profile.display(),
+            ),
+        );
+        std::fs::write(h.with_file_name("table"), table).unwrap();
+        h
+    }
+
+    #[test]
+    fn skill_text_reads_only_the_row_hermes_lists_again_by_name_and_source() {
+        let home = tmp("skill-text-home");
+        let profile = home.join("profiles/xp204a");
+        for rel in ["creative/claude-design", "shadow"] {
+            let p = profile.join("skills").join(rel);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("SKILL.md"), format!("# {rel}\n<b>x</b>\r\n")).unwrap();
+        }
+        let table = "┃ Name ┃ Category ┃ Source ┃ Trust ┃ Status ┃\n\
+            │ claude-design │ creative │ builtin │ builtin │ enabled │\n\
+            │ shadow        │          │ project │ local   │ enabled │\n\
+            0 hub-installed, 1 builtin, 1 local — 2 enabled, 0 disabled\n";
+        let h = fake_listing("skill-text", &profile, table);
+        assert_eq!(
+            skill_text(&h, "xp204a", "claude-design", "builtin").unwrap(),
+            Some(skills::SkillText {
+                text: "# creative/claude-design\n<b>x</b>\n".into(),
+                cut: false
+            })
+        );
+        let mut calls: Vec<String> = argv(&h).lines().map(String::from).collect();
+        calls.sort();
+        assert_eq!(
+            calls,
+            [
+                "-p xp204a skills list|COLUMNS=500",
+                "profile show xp204a|COLUMNS=500"
+            ]
+        );
+        // Another source than Hermes lists, a name it doesn't list, a project-tier row (its file
+        // under the profile is a shadowed copy): no text.
+        assert_eq!(
+            skill_text(&h, "xp204a", "claude-design", "local").unwrap(),
+            None
+        );
+        assert_eq!(skill_text(&h, "xp204a", "nosuch", "builtin").unwrap(), None);
+        assert_eq!(skill_text(&h, "xp204a", "shadow", "project").unwrap(), None);
+        // Refused before any call.
+        let quiet = fake("skill-text-bad");
+        for (p, n, s) in [
+            ("../x", "a", "builtin"),
+            ("xp204a", "a\n", "builtin"),
+            ("xp204a", "", "local"),
+            ("xp204a", "a", " local"),
+        ] {
+            assert!(
+                matches!(skill_text(&quiet, p, n, s), Err(HermesError::Spawn { .. })),
+                "{p} {n:?} {s:?}"
+            );
+        }
+        assert_eq!(argv(&quiet), "");
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn skill_inspect_sends_the_identifier_as_one_arg_after_a_double_dash_at_1000_columns() {
+        let printing = |name: &str, file: &str| {
+            fake_hermes_in(
+                name,
+                &format!(
+                    "for a in \"$@\"; do printf '[%s]' \"$a\" >> \"$0.argv\"; done; echo \"|COLUMNS=$COLUMNS\" >> \"$0.argv\"\ncat '{}'",
+                    fixture(file)
+                ),
+            )
+        };
+        let h = printing("inspect-ok", "skills-inspect-1.1.0-official.txt");
+        let text = skill_inspect(&h, "xp204a", "official/mlops/chroma")
+            .unwrap()
+            .unwrap();
+        assert!(text.text.starts_with("---\nname: chroma\n"));
+        assert!(text.text.ends_with("... (361 more lines)"));
+        assert!(!text.cut);
+        assert_eq!(
+            argv(&h),
+            "[-p][xp204a][skills][inspect][--][official/mlops/chroma]|COLUMNS=1000\n"
+        );
+        // Hermes's exit-0 failures: no text.
+        for file in [
+            "skills-inspect-1.1.0-could-not-find.txt",
+            "skills-inspect-1.1.0-no-skill-named.txt",
+            "skills-inspect-1.1.0-did-you-mean.txt",
+        ] {
+            let h = printing("inspect-none", file);
+            assert_eq!(
+                skill_inspect(&h, "xp204a", "o/r/x").unwrap(),
+                None,
+                "{file}"
+            );
+        }
+        // Refused before any call: a leading dash, a URL, spaces, a bad profile.
+        let quiet = fake("inspect-bad");
+        for (p, id) in [
+            ("xp204a", "-h"),
+            ("xp204a", "--force"),
+            ("xp204a", "https://x.test/SKILL.md"),
+            ("xp204a", "a b"),
+            ("../x", "o/r/x"),
+        ] {
+            assert!(
+                matches!(skill_inspect(&quiet, p, id), Err(HermesError::Spawn { .. })),
+                "{p} {id}"
+            );
+        }
+        assert_eq!(argv(&quiet), "");
+        // Hermes's own failure (exit != 0) comes back as is.
+        let failing = fake_hermes_in("inspect-exit", "echo 'boom'; exit 2");
+        assert!(matches!(
+            skill_inspect(&failing, "xp204a", "o/r/x"),
+            Err(HermesError::Exit { code: Some(2), .. })
+        ));
+    }
+
+    #[test]
+    fn skill_identifier_reads_hermes_snapshot_export_on_stdout() {
+        let h = fake_hermes_in(
+            "snapshot",
+            &format!(
+                "for a in \"$@\"; do printf '[%s]' \"$a\" >> \"$0.argv\"; done; echo >> \"$0.argv\"\ncat '{}'",
+                fixture("skills-snapshot-1.1.0.json")
+            ),
+        );
+        assert_eq!(
+            skill_identifier(&h, "xp204a", "openhue", "official").unwrap(),
+            Some("official/smart-home/openhue".into())
+        );
+        assert_eq!(argv(&h), "[-p][xp204a][skills][snapshot][export][-]\n");
+        assert_eq!(
+            skill_identifier(&h, "xp204a", "openhue", "local").unwrap(),
+            None
+        );
+        let quiet = fake("snapshot-bad");
+        assert!(matches!(
+            skill_identifier(&quiet, "-x", "openhue", "official"),
+            Err(HermesError::Spawn { .. })
+        ));
+        assert_eq!(argv(&quiet), "");
     }
 
     #[test]

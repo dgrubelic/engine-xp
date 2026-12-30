@@ -2,6 +2,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -20,6 +21,7 @@ import { iconUrl } from '../../icons';
 import { described } from '../../shell/described';
 import { agentRows, checkAgent } from './installModel';
 import { BlockedDialog, InstallSkillDialog } from './InstallSkillDialog';
+import { SkillProperties } from './SkillProperties';
 import type { SkillLists } from './skillLists';
 import {
   alsoOn,
@@ -60,6 +62,7 @@ export function AddSkills({
   lists,
   boxRef,
   buttonRef,
+  propertiesRef,
 }: {
   windowId: string;
   shown: boolean;
@@ -70,6 +73,8 @@ export function AddSkills({
    * Option+A) reach them from anywhere in the window. */
   boxRef: RefObject<HTMLInputElement | null>;
   buttonRef: RefObject<HTMLButtonElement | null>;
+  /** Set here to "Properties of the open result" for the window's Option+P / Option+Enter. */
+  propertiesRef?: RefObject<(() => void) | null>;
 }) {
   const showError = useShowError();
   const [text, setText] = useState('');
@@ -83,6 +88,9 @@ export function AddSkills({
     | null
   >(null);
   const [preparing, setPreparing] = useState(false);
+  /** Properties (#204) of a result while open: General only, the first 50 lines. */
+  const [properties, setProperties] = useState<HubSkill | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const boxId = useId();
   const rowId = (i: number) => `${windowId}-hub-${i}`;
   const busy = search.state === 'searching';
@@ -128,10 +136,34 @@ export function AddSkills({
     setOpen(i);
   }
 
+  /** Properties of result `i` (opens that row first). */
+  function showProperties(i: number) {
+    const hit = hits[i];
+    if (!hit || adding !== null) return;
+    openAt(i);
+    setProperties(hit);
+  }
+
+  // The window's Option+P / Option+Enter: Properties of the open result.
+  useEffect(() => {
+    if (!propertiesRef) return;
+    propertiesRef.current = () => {
+      if (open !== null) showProperties(open);
+    };
+    return () => {
+      propertiesRef.current = null;
+    };
+  });
+
   function onListKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      showProperties(Math.max(0, cursor));
+      return;
+    }
+    if (e.key === ' ') {
       e.preventDefault();
       openAt(Math.max(0, cursor));
       return;
@@ -145,6 +177,15 @@ export function AddSkills({
   function onListClick(e: MouseEvent<HTMLDivElement>) {
     const row = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-row]') : null;
     if (row) openAt(Number(row.dataset.row));
+  }
+
+  // Double-click on a result = Properties (not on the row's own buttons).
+  function onListDoubleClick(e: MouseEvent<HTMLDivElement>) {
+    if (!(e.target instanceof Element) || e.target.closest('button')) return;
+    const row = e.target.closest<HTMLElement>('[data-row]');
+    if (!row) return;
+    listRef.current?.focus();
+    showProperties(Number(row.dataset.row));
   }
 
   const focusRow = hits.length > 0 ? Math.max(0, cursor) : -1;
@@ -206,6 +247,7 @@ export function AddSkills({
         {searchStatus(search)}
       </p>
       <div
+        ref={listRef}
         className={`skills__list${busy ? ' skills__list--wait' : ''}`}
         role="listbox"
         aria-label="Skills found"
@@ -214,6 +256,7 @@ export function AddSkills({
         aria-activedescendant={focusRow >= 0 ? rowId(focusRow) : undefined}
         onKeyDown={onListKey}
         onClick={onListClick}
+        onDoubleClick={onListDoubleClick}
       >
         {busy && (
           <p className="skills__note">
@@ -239,9 +282,22 @@ export function AddSkills({
               installed={i === open ? alsoOn(hit.name, profiles, lists.get) : null}
               busy={adding !== null || preparing}
               onAdd={(h) => void add(h)}
+              onProperties={(button) => {
+                // WebKit doesn't focus a clicked button; Properties returns the focus here.
+                button.focus();
+                showProperties(i);
+              }}
             />
           ))}
       </div>
+      {properties && (
+        <SkillProperties
+          of={{ kind: 'registry', hit: properties }}
+          agents={profiles}
+          lists={lists}
+          onClose={() => setProperties(null)}
+        />
+      )}
       {adding?.state === 'check' && (
         <InstallSkillDialog
           hit={adding.hit}
@@ -289,6 +345,7 @@ function HubRow({
   installed,
   busy,
   onAdd,
+  onProperties,
 }: {
   id: string;
   index: number;
@@ -298,6 +355,7 @@ function HubRow({
   installed: AlsoOn | null;
   busy: boolean;
   onAdd: (hit: HubSkill) => void;
+  onProperties: (button: HTMLButtonElement) => void;
 }) {
   const detailsId = `${id}-details`;
   const factsId = `${id}-facts`;
@@ -346,6 +404,14 @@ function HubRow({
         // Add at the bottom right of the open row, where XP put Change/Remove. No sentence
         // beside it that only repeats the button (founder rule 2026-12-30).
         <div className="skills__act skills__act--end">
+          <button
+            type="button"
+            className="skills__button"
+            aria-keyshortcuts="Alt+P"
+            onClick={(e) => onProperties(e.currentTarget)}
+          >
+            <u>P</u>roperties
+          </button>
           <button
             type="button"
             className={`skills__button${busy ? ' skills__button--busy' : ''}`}

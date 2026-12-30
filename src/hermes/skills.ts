@@ -119,6 +119,54 @@ export function setSkillEnabled(
   return call<string[]>('skills_set_enabled', { connectionId, profile, name, enabled });
 }
 
+/** A skill's text for Properties (#204), Rust `skills::SkillText`: plain text (shown in a text
+ * node only, never as HTML or Markdown). `cut` = the file is longer than 256 KB and this is its
+ * first 256 KB. */
+export interface SkillText {
+  text: string;
+  cut: boolean;
+}
+
+/**
+ * Properties (#204), installed skill: its whole SKILL.md, read by the bridge only now (on
+ * demand, never cached), from the path of Hermes's own `skills list` row with this name and
+ * source (read again). null = Hermes doesn't show this skill's text.
+ */
+export function skillText(
+  connectionId: string,
+  profile: string,
+  name: string,
+  source: string,
+): Promise<SkillText | null> {
+  return call<SkillText | null>('skills_text', { connectionId, profile, name, source });
+}
+
+/**
+ * Properties (#204), Add New Skills result: `hermes -p <profile> skills inspect -- <identifier>`.
+ * Hermes prints the first 50 lines (with its own "... (N more lines)" line); null when it
+ * printed no text.
+ */
+export function skillInspect(
+  connectionId: string,
+  profile: string,
+  identifier: string,
+): Promise<SkillText | null> {
+  return call<SkillText | null>('skills_inspect', { connectionId, profile, identifier });
+}
+
+/**
+ * Properties (#204), Agents tab: an installed hub skill's identifier, from `hermes -p <profile>
+ * skills snapshot export -` (`skills list` doesn't print it). null = Hermes has no record.
+ */
+export function skillIdentifier(
+  connectionId: string,
+  profile: string,
+  name: string,
+  source: string,
+): Promise<string | null> {
+  return call<string | null>('skills_identifier', { connectionId, profile, name, source });
+}
+
 /**
  * Hermes keeps these on for every agent (`ESSENTIAL_SKILLS = {"hermes-agent"}` in Hermes
  * 1.1.0). The CLI does not mark them, so the name lives here; remove when `skills list --json`

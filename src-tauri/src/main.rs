@@ -12,7 +12,7 @@ use hermes_bridge::hermes::HermesError;
 use hermes_bridge::own_folder::{self, OwnFolder};
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
-use hermes_bridge::skills::{HubSkill, InstallCheck, InstallResult, Skill};
+use hermes_bridge::skills::{HubSkill, InstallCheck, InstallResult, Skill, SkillText};
 use hermes_bridge::watch::{BoardWatch, WatchEvent};
 use serde::Serialize;
 use serde_json::Value;
@@ -158,6 +158,55 @@ async fn skills_set_enabled(
 ) -> Result<Vec<String>, HermesError> {
     with_hermes(&connections, connection_id, move |_, _, h| {
         calls::skill_set_enabled(&h, &profile, &name, enabled)
+    })
+    .await
+}
+
+/// Properties (#204), General tab of an installed skill: its whole SKILL.md (within the
+/// project file's limits, `skills::read_skill_text`), read only when the dialog opens. The path
+/// comes from Hermes's `skills list` row with this name and source, read again here. `None` =
+/// "Hermes doesn't show this skill's text."
+#[tauri::command]
+async fn skills_text(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    name: String,
+    source: String,
+) -> Result<Option<SkillText>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_text(&h, &profile, &name, &source)
+    })
+    .await
+}
+
+/// Properties (#204), General tab of an Add New Skills result: `hermes -p <profile> skills
+/// inspect -- <identifier>` (Hermes shows the first 50 lines). `None` = no text panel.
+#[tauri::command]
+async fn skills_inspect(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    identifier: String,
+) -> Result<Option<SkillText>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_inspect(&h, &profile, &identifier)
+    })
+    .await
+}
+
+/// Properties (#204), Agents tab: an installed hub skill's identifier from `hermes -p
+/// <profile> skills snapshot export -`, for the install check of a newly ticked agent.
+#[tauri::command]
+async fn skills_identifier(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+    name: String,
+    source: String,
+) -> Result<Option<String>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skill_identifier(&h, &profile, &name, &source)
     })
     .await
 }
@@ -1042,6 +1091,9 @@ fn main() {
             skills_install_check,
             skills_install,
             skills_set_enabled,
+            skills_text,
+            skills_inspect,
+            skills_identifier,
             kanban_boards,
             kanban_list,
             kanban_runs,

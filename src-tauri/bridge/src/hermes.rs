@@ -137,7 +137,19 @@ pub fn spawn_hermes(
     args: &[&str],
     timeout: Duration,
 ) -> Result<Output, HermesError> {
-    let (status, out) = run_process(hermes, args, timeout)?;
+    spawn_hermes_columns(hermes, args, timeout, COLUMNS)
+}
+
+/// [`spawn_hermes`] with another table width than [`COLUMNS`]: `skills inspect` (#204) draws the
+/// skill text inside a rich panel, and a text line longer than the panel wraps into two lines
+/// that can't be told from a real line break, so that call asks for a wider panel.
+pub fn spawn_hermes_columns(
+    hermes: &Path,
+    args: &[&str],
+    timeout: Duration,
+    columns: u16,
+) -> Result<Output, HermesError> {
+    let (status, out) = run_process(hermes, args, timeout, columns)?;
     if status.success() {
         Ok(out)
     } else {
@@ -169,13 +181,16 @@ pub fn start_hermes(hermes: &Path, args: &[&str]) -> Result<LiveProcess, HermesE
     })
 }
 
-/// How a child runs: a one-shot call (stdin null, waited for) or a live process (stdin piped,
-/// e.g. `hermes acp`).
+/// How a child runs: a one-shot call (stdin null, waited for; its `COLUMNS`) or a live process
+/// (stdin piped, e.g. `hermes acp`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Run {
-    OneShot,
+    OneShot(u16),
     Live,
 }
+
+/// The table width of one-shot calls (see [`spawn_child`]).
+pub const COLUMNS: u16 = 500;
 
 /// The single process spawn of the crate: argv array, piped output, `HERMES_*` dropped,
 /// `NO_COLOR` set.
@@ -189,14 +204,14 @@ fn spawn_child(program: &Path, args: &[&str], run: Run) -> Result<Child, HermesE
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(match run {
-            Run::OneShot => Stdio::null(),
+            Run::OneShot(_) => Stdio::null(),
             Run::Live => Stdio::piped(),
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("NO_COLOR", "1");
-    if run == Run::OneShot {
-        cmd.env("COLUMNS", "500");
+    if let Run::OneShot(columns) = run {
+        cmd.env("COLUMNS", columns.to_string());
     }
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("HERMES_") {
@@ -249,7 +264,7 @@ pub fn stream_hermes<T: Send + 'static>(
     read: impl FnOnce(&mut dyn BufRead) -> Result<T, Unreadable> + Send + 'static,
 ) -> Result<T, HermesError> {
     let command = display_command(hermes, args);
-    let mut child = spawn_child(hermes, args, Run::OneShot)?;
+    let mut child = spawn_child(hermes, args, Run::OneShot(COLUMNS))?;
     let (tx, rx) = mpsc::channel();
     if let Some(pipe) = child.stdout.take() {
         thread::spawn(move || {
@@ -294,9 +309,10 @@ fn run_process(
     program: &Path,
     args: &[&str],
     timeout: Duration,
+    columns: u16,
 ) -> Result<(std::process::ExitStatus, Output), HermesError> {
     let command = display_command(program, args);
-    let mut child = spawn_child(program, args, Run::OneShot)?;
+    let mut child = spawn_child(program, args, Run::OneShot(columns))?;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
     let status = wait_for(&mut child, &command, timeout, &stderr)?;
@@ -428,6 +444,7 @@ fn login_shell_lookup() -> Option<PathBuf> {
         &shell,
         &["-i", "-l", "-c", "command -v hermes"],
         SHELL_LOOKUP_TIMEOUT,
+        COLUMNS,
     )
     .ok()?;
     pick_shell_answer(&out.stdout)
@@ -712,6 +729,10 @@ mod tests {
         use std::io::Read;
         let h = fake_hermes_in("columns", r#"printf '%s\n' "${COLUMNS-unset}""#);
         assert_eq!(spawn_hermes(&h, &["x"], T).unwrap().stdout, "500\n");
+        assert_eq!(
+            spawn_hermes_columns(&h, &["x"], T, 1000).unwrap().stdout,
+            "1000\n"
+        );
         let streamed = stream_hermes(&h, &["x"], T, |r| {
             let mut s = String::new();
             r.read_to_string(&mut s)

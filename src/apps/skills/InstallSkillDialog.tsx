@@ -43,6 +43,11 @@ interface Props {
   /** The agent the consent run is made for (the first that may get it, A to Z). */
   checkFor: string;
   lists: SkillLists;
+  /** Agents ticked at the start (#204: the agents ticked in Properties > Agents); Add New
+   * Skills starts with none. Only rows that can be ticked keep the tick. */
+  initialTicked?: readonly string[];
+  /** Install ran and installed for at least one agent (#204: Properties closes after OK). */
+  onInstalled?: () => void;
   /** Hermes blocked it: the window shows the XP error box instead. */
   onBlocked: (check: Blocked) => void;
   /** The consent run failed, or Hermes said `checkFor` has it already: shown by the window. */
@@ -66,6 +71,8 @@ export function InstallSkillDialog({
   agents,
   checkFor,
   lists,
+  initialTicked,
+  onInstalled,
   onBlocked,
   onFailed,
   onClose,
@@ -75,8 +82,9 @@ export function InstallSkillDialog({
   const boxRefs = useRef(new Map<string, HTMLInputElement | null>());
   const [phase, setPhase] = useState<Phase>({ state: 'checking' });
   const rows = agentRows(hit, agents, lists.get);
-  // Nothing ticked at the start: Install is the risky step, so the user picks the agents.
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  // From Add New Skills nothing is ticked at the start: Install is the risky step, so the user
+  // picks the agents. From Properties the agents the user ticked there come ticked.
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(initialTicked));
   const [listFocus, setListFocus] = useState<string | null>(null);
   const titleId = useId();
   const questionId = useId();
@@ -144,6 +152,7 @@ export function InstallSkillDialog({
       }
     }
     setPhase({ state: 'done', check, results: now });
+    if (now.some((r) => r.state === 'installed')) onInstalled?.();
     // Every agent Install ran for may have changed: read their lists again (background).
     for (const agent of chosen) lists.load(agent, { again: true }).catch(() => undefined);
   }
