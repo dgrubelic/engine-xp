@@ -585,6 +585,11 @@ describe('Left bar (#198)', () => {
       'false',
     ]);
     expect([change.tabIndex, add.tabIndex]).toEqual([0, -1]);
+    // The current page is named for screen readers too (#207: Luna's own cue is faint).
+    expect([change.getAttribute('aria-current'), add.getAttribute('aria-current')]).toEqual([
+      'page',
+      null,
+    ]);
     change.focus();
     fireEvent.keyDown(change, { key: 'ArrowDown' });
     // The focus moved; the page did not (XP: Enter or a click opens it).
@@ -593,6 +598,10 @@ describe('Left bar (#198)', () => {
     expect(add.getAttribute('aria-selected')).toBe('false');
     fireEvent.click(add); // Enter/Space on a button is a click
     expect(add.getAttribute('aria-selected')).toBe('true');
+    expect([change.getAttribute('aria-current'), add.getAttribute('aria-current')]).toEqual([
+      null,
+      'page',
+    ]);
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(add.id);
     expect(screen.queryByRole('textbox', { name: 'Find:' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Search for:' })).toBeTruthy();

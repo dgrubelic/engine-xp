@@ -13,18 +13,21 @@
   font: 11px var(--shell-font, Tahoma, sans-serif);
 }
 
-/* Left bar (#198): XP Add or Remove Programs' grey column, the open page a white sunken tile,
-   the other flat; 32 px icons over 2-3 line labels (designer frame a/b). */
+/* Left bar (#198, Luna look #207): XP Luna Add or Remove Programs' column is the flat window
+   face, no gradient, no edge line (its edge is the white page beside it). The open page is a
+   white tile with Luna's 1 px #7f9db9 control border and 3 px corners, no bevel; the other tile
+   has no frame and no fill, and neither changes on hover or press. Tile 76 px wide, 3 px in
+   from the column edge, 8 px apart; 32 px icons over 2-3 line labels, normal weight. */
 .skills__bar {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 6px;
-  width: 84px;
-  padding: 6px 4px;
+  gap: 8px;
+  width: 82px;
+  padding: 3px;
   box-sizing: border-box;
-  border-right: 1px solid #aca899;
-  background: linear-gradient(90deg, #dcd9d2, #cfcbc2);
+  border-right: 0;
+  background: #ece9d8;
 }
 
 .skills .skills__tab {
@@ -32,31 +35,32 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 2px;
+  padding: 5px 2px 2px;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: 3px;
   color: #000;
-  line-height: 1.2;
+  font-weight: normal;
+  line-height: 13px;
   text-align: center;
   cursor: default;
+  --btn-bg: transparent;
+  --btn-shadow: none;
   /* No shell focus ring on the tile: XP drew only the dotted rectangle on the label. */
   --btn-focus: transparent;
 }
 
-/* The other tile: a raised 1 px edge under the pointer, sunken while pressed (the transparent
-   border at rest keeps it from moving). */
-.skills .skills__tab:not(.skills__tab--current):hover {
-  border-color: #fff #aca899 #aca899 #fff;
-}
-
-.skills .skills__tab:not(.skills__tab--current):active {
-  border-color: #aca899 #fff #fff #aca899;
-}
-
 .skills .skills__tab--current {
-  border-color: #aca899 #fff #fff #aca899;
+  border-color: #7f9db9;
   --btn-bg: #fff;
-  --btn-shadow: inset 1px 1px 0 #716f64;
+  --btn-shadow: none;
+}
+
+/* Luna's own cue (#7f9db9 on #ece9d8) is 2.3:1; aria-current carries the state for screen
+   readers, and a darker edge (3.7:1) for users who ask for more contrast. */
+@media (prefers-contrast: more) {
+  .skills .skills__tab--current {
+    border-color: #5a7a96;
+  }
 }
 
 /* The focus rectangle sits on the label, as XP drew it. */
@@ -65,7 +69,8 @@
   outline-offset: 1px;
 }
 
-/* The page right of the bar (XP.css styles [role=tabpanel] as a tab sheet: undone here). */
+/* The page right of the bar (XP.css styles [role=tabpanel] as a tab sheet: undone here). White,
+   as in XP ARP; the flat bar's edge is this colour change. */
 .skills .skills__content {
   display: flex;
   flex: 1;
@@ -74,7 +79,7 @@
   margin: 0;
   padding: 8px;
   border: 0;
-  background: none;
+  background: #fff;
   box-shadow: none;
 }
 

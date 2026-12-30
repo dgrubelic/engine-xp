@@ -310,6 +310,7 @@ export function Skills({ windowId, lists: given }: AppProps & { lists?: SkillLis
             type="button"
             role="tab"
             aria-selected={page === p}
+            aria-current={page === p ? 'page' : undefined}
             aria-controls={panelId}
             tabIndex={barFocus === p ? 0 : -1}
             className={`xp-plain skills__tab${page === p ? ' skills__tab--current' : ''}`}
