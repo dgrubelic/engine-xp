@@ -54,6 +54,12 @@ export const LINE_ICONS = [
   // Wingy's Patience (#155): two of our own cards; own-folder slot patience.png (no mapped XP
   // file: the game is ours, not XP's card game).
   'patience',
+  // Skills window (#196): our own box with a gear, a skill page with a gear, and the page with a
+  // gold shield for a skill Hermes keeps on. Own-folder slots skills.png (marchmountain: Change
+  // or Remove Programs.png), skill.png, skill-essential.png.
+  'skills',
+  'skill',
+  'skill-essential',
   // Task pane slots (#64). Own-folder file names for #68 (slot names, no XP file exists):
   // new-chat.png, show-in-finder.png, system-info.png (closest XP: shell32 ICON16_1.ico),
   // desktop.png (XP: shell32 ICON35_1.ico).

@@ -152,22 +152,42 @@ pub struct LiveProcess {
 /// as [`spawn_hermes`] (argv array, `HERMES_*` dropped), same single spawn site; only the
 /// waiting differs: none here. Ending it is the caller's job (`acp` closes stdin, then kills).
 pub fn start_hermes(hermes: &Path, args: &[&str]) -> Result<LiveProcess, HermesError> {
-    let child = spawn_child(hermes, args, Stdio::piped())?;
+    let child = spawn_child(hermes, args, Run::Live)?;
     Ok(LiveProcess {
         child,
         command: display_command(hermes, args),
     })
 }
 
+/// How a child runs: a one-shot call (stdin null, waited for) or a live process (stdin piped,
+/// e.g. `hermes acp`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Run {
+    OneShot,
+    Live,
+}
+
 /// The single process spawn of the crate: argv array, piped output, `HERMES_*` dropped,
-/// `NO_COLOR` set. `stdin` is null for one-shot calls and a pipe for live ones.
-fn spawn_child(program: &Path, args: &[&str], stdin: Stdio) -> Result<Child, HermesError> {
+/// `NO_COLOR` set.
+///
+/// One-shot calls also get `COLUMNS=500`: without a terminal, Hermes's tables (rich) are drawn
+/// 80 columns wide and long cells are cut with `…` (`skills list` cut 2 of 38 bundled names,
+/// #196); 500 columns cut nothing, and a table only takes the width its cells need. Live
+/// processes do NOT get it: `hermes acp` runs the agents, and their terminal commands would
+/// inherit it.
+fn spawn_child(program: &Path, args: &[&str], run: Run) -> Result<Child, HermesError> {
     let mut cmd = Command::new(program);
     cmd.args(args)
-        .stdin(stdin)
+        .stdin(match run {
+            Run::OneShot => Stdio::null(),
+            Run::Live => Stdio::piped(),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("NO_COLOR", "1");
+    if run == Run::OneShot {
+        cmd.env("COLUMNS", "500");
+    }
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("HERMES_") {
             cmd.env_remove(&key);
@@ -219,7 +239,7 @@ pub fn stream_hermes<T: Send + 'static>(
     read: impl FnOnce(&mut dyn BufRead) -> Result<T, Unreadable> + Send + 'static,
 ) -> Result<T, HermesError> {
     let command = display_command(hermes, args);
-    let mut child = spawn_child(hermes, args, Stdio::null())?;
+    let mut child = spawn_child(hermes, args, Run::OneShot)?;
     let (tx, rx) = mpsc::channel();
     if let Some(pipe) = child.stdout.take() {
         thread::spawn(move || {
@@ -266,7 +286,7 @@ fn run_process(
     timeout: Duration,
 ) -> Result<(std::process::ExitStatus, Output), HermesError> {
     let command = display_command(program, args);
-    let mut child = spawn_child(program, args, Stdio::null())?;
+    let mut child = spawn_child(program, args, Run::OneShot)?;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
     let status = wait_for(&mut child, &command, timeout, &stderr)?;
@@ -675,6 +695,31 @@ mod tests {
             stream_hermes(&ok, &["x"], T, read).unwrap_err(),
             HermesError::Parse { output, .. } if output == "Something else"
         ));
+    }
+
+    #[test]
+    fn columns_500_only_for_one_shot_calls_never_for_live_processes() {
+        use std::io::Read;
+        let h = fake_hermes_in("columns", r#"printf '%s\n' "${COLUMNS-unset}""#);
+        assert_eq!(spawn_hermes(&h, &["x"], T).unwrap().stdout, "500\n");
+        let streamed = stream_hermes(&h, &["x"], T, |r| {
+            let mut s = String::new();
+            r.read_to_string(&mut s)
+                .map_err(|e| Unreadable::Shape(e.to_string()))?;
+            Ok(s)
+        });
+        assert_eq!(streamed.unwrap(), "500\n");
+        // `hermes acp` runs the agents: its children must not inherit our table width.
+        let mut live = start_hermes(&h, &["acp"]).unwrap();
+        let mut out = String::new();
+        live.child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        live.child.wait().unwrap();
+        assert_ne!(out, "500\n");
     }
 
     #[test]

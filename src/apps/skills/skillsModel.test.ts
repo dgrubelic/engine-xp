@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createSkillLists } from './skillLists';
+import { SKILLS } from './fixtures/skills';
+import {
+  agentsAtoZ,
+  categoryWord,
+  nextIndex,
+  rowName,
+  sortSkills,
+  sourceWord,
+  statusWord,
+  trustWord,
+} from './skillsModel';
+
+const skill = (name: string) => SKILLS.find((s) => s.name === name)!;
+
+describe('skillsModel', () => {
+  it('status words: On, Off, Always on for hermes-agent, Revoked', () => {
+    expect(statusWord(skill('claude-code'))).toBe('On');
+    expect(statusWord(skill('codex'))).toBe('Off');
+    expect(statusWord(skill('hermes-agent'))).toBe('Always on');
+    expect(statusWord({ ...skill('claude-code'), status: 'revoked' })).toBe('Revoked');
+  });
+
+  it("source, trust and category in words; Hermes's own value otherwise", () => {
+    expect(sourceWord('builtin')).toBe('Built-in');
+    expect(sourceWord('local')).toBe('Local');
+    expect(sourceWord('github')).toBe('GitHub');
+    expect(sourceWord('skills.sh')).toBe('skills.sh');
+    expect(trustWord('builtin')).toBe('Built-in');
+    expect(trustWord('local')).toBe('Local');
+    expect(trustWord('trusted')).toBe('Trusted');
+    expect(trustWord('community')).toBe('Community');
+    expect(trustWord('made-up')).toBe('made-up');
+    expect(categoryWord('')).toBe('(none)');
+    expect(categoryWord('creative')).toBe('creative');
+  });
+
+  it('sorts by name, category or source, ties by name', () => {
+    const names = (by: Parameters<typeof sortSkills>[1]) =>
+      sortSkills(SKILLS, by).map((s) => s.name);
+    expect(names('name')).toEqual([
+      'ascii-video',
+      'claude-code',
+      'codex',
+      'hermes-agent',
+      'model',
+      'skill-creator',
+    ]);
+    expect(names('category')).toEqual([
+      // "(none)" sorts first, then autonomous-ai-agents, creative
+      'model',
+      'skill-creator',
+      'claude-code',
+      'codex',
+      'hermes-agent',
+      'ascii-video',
+    ]);
+    expect(names('source')).toEqual([
+      'ascii-video',
+      'claude-code',
+      'codex',
+      'hermes-agent',
+      'skill-creator',
+      'model',
+    ]);
+    expect(SKILLS[0]!.name).toBe('model'); // the input is left alone
+  });
+
+  it('screen-reader names: name, status, then the description', () => {
+    expect(rowName(skill('claude-code'))).toBe(
+      'claude-code, On. Hand coding work to another agent and follow what it does.',
+    );
+    expect(rowName(skill('model'))).toBe('model, On');
+    expect(rowName(skill('hermes-agent'))).toBe(
+      'hermes-agent, always on. Set up, use and extend Hermes itself.',
+    );
+  });
+
+  it('agents A to Z', () => {
+    expect(agentsAtoZ(['writer', 'default', 'coder'])).toEqual(['coder', 'default', 'writer']);
+  });
+
+  it('list keys move one row, a page or to the ends', () => {
+    expect(nextIndex('ArrowDown', -1, 5, 3)).toBe(0);
+    expect(nextIndex('ArrowUp', -1, 5, 3)).toBe(0);
+    expect(nextIndex('ArrowDown', 4, 5, 3)).toBe(4);
+    expect(nextIndex('ArrowUp', 0, 5, 3)).toBe(0);
+    expect(nextIndex('End', 1, 5, 3)).toBe(4);
+    expect(nextIndex('Home', 3, 5, 3)).toBe(0);
+    expect(nextIndex('PageDown', 1, 5, 3)).toBe(4);
+    expect(nextIndex('PageUp', 4, 5, 3)).toBe(1);
+    expect(nextIndex('ArrowDown', 0, 0, 3)).toBeNull();
+    expect(nextIndex('a', 0, 5, 3)).toBeNull();
+  });
+});
+
+describe('skillLists', () => {
+  it('reads an agent once while the window is open; again on request; keeps a failure', async () => {
+    let fail = false;
+    const read = vi.fn((_c: string, profile: string) =>
+      fail ? Promise.reject(new Error(`no ${profile}`)) : Promise.resolve(SKILLS),
+    );
+    const lists = createSkillLists('this-mac', read);
+    const seen: number[] = [];
+    lists.subscribe(() => seen.push(lists.version()));
+    const a = lists.load('coder');
+    const b = lists.load('coder');
+    expect(lists.get('coder')).toEqual({ status: 'loading' });
+    await Promise.all([a, b]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(lists.get('coder')).toEqual({ status: 'ready', skills: SKILLS });
+    await lists.load('coder');
+    expect(read).toHaveBeenCalledTimes(1);
+    await lists.load('coder', { again: true });
+    expect(read).toHaveBeenCalledTimes(2);
+    fail = true;
+    await expect(lists.load('writer')).rejects.toThrow('no writer');
+    expect(lists.get('writer')?.status).toBe('error');
+    expect(lists.get('default')).toBeUndefined();
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});

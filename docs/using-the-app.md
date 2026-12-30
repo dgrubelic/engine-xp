@@ -20,6 +20,10 @@ Your Hermes projects are folders on the desktop. Open one to see its chats group
 
 A read-only view of your Hermes boards, in an Outlook-style task list with a reading pane. It shows the tasks from every board, done ones included, and you can open the chat of the agent working on a task. You can't change tasks from here; use Hermes for that.
 
+## Skills
+
+Control Panel > **Skills** shows which skills each agent has, laid out like XP's Add or Remove Programs. Pick an agent at the top; each skill shows whether it is on, off or always on, with the first lines of its description. Click a skill (or use the arrow keys) to see its whole description, category, source and trust. The list is what `hermes -p <agent> skills list` prints. Hermes's list has no descriptions, so for the descriptions Engine XP reads one line, `description:`, from the top of each listed skill's own `SKILL.md`; it is the only Hermes file the app ever reads, and it goes away once Hermes can print the list with descriptions.
+
 ## Wingy
 
 Wingy is the assistant on your desktop. When an agent needs you, Wingy says so in a balloon, with a button that takes you to that chat. Wingy also tells you when an agent has finished, keeps a log, and sends a macOS notification when Engine XP isn't in front. Click Wingy to see everything that's waiting. Wingy never answers anything for you.

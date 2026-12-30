@@ -14,6 +14,7 @@ import type { AppProps } from '../types';
 import { shellFont } from '../../shell/shellFont';
 import { wallpaper as appWallpaper, type Wallpaper } from '../../shell/wallpaper';
 import { DISPLAY_PROPERTIES_APP } from '../displayProperties/displayPropertiesApp';
+import { SKILLS_APP } from '../skills/Skills';
 import { FontSetting } from './FontSetting';
 import { IconsSetting } from './IconsSetting';
 import './controlPanel.css';
@@ -30,9 +31,10 @@ const TITLES: Record<Page, string> = {
 };
 
 /**
- * Control Panel (#68): XP's Category View with its task pane. One category so far,
- * Appearance and Themes, holding the own folder setting (icons and, since #69, the desktop
- * background) and the Font line. `store`/`paper` are for tests; the app uses the shared stores.
+ * Control Panel (#68): XP's Category View with its task pane. Two categories: Appearance and
+ * Themes, holding the own folder setting (icons and, since #69, the desktop background) and
+ * the Font line; and Skills (#196), which opens the Skills window straight away.
+ * `store`/`paper` are for tests; the app uses the shared stores.
  */
 export function ControlPanel({
   windowId,
@@ -259,6 +261,18 @@ export function ControlPanel({
                 >
                   <img src={iconUrl('control-panel', 32)} alt="" width={32} height={32} />
                   <span>Appearance and Themes</span>
+                </button>
+              </li>
+              <li>
+                {/* XP's Add or Remove Programs was a category that opened its window at once
+                    (#196); Skills does the same. */}
+                <button
+                  type="button"
+                  className="xp-plain cpanel__category"
+                  onClick={() => openApp(SKILLS_APP)}
+                >
+                  <img src={iconUrl('skills', 32)} alt="" width={32} height={32} />
+                  <span>Skills</span>
                 </button>
               </li>
             </ul>

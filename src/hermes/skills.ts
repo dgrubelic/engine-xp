@@ -1,0 +1,33 @@
+/**
+ * Installed skills of one agent (#196): `hermes -p <profile> skills list` read by the bridge
+ * (Rust `skills.rs`), with each skill's description line where it could be read (the one
+ * file-read exception in the project file; empty for a remote Hermes later).
+ */
+import { call } from './bridge';
+
+export interface Skill {
+  name: string;
+  /** Empty for hub installs (Hermes prints no category for them). */
+  category: string;
+  /** As Hermes prints it: `builtin`, `local`, or a hub source such as `github`. */
+  source: string;
+  trust: string;
+  /** The only values Hermes 1.1.0 prints; the bridge refuses anything else. */
+  status: 'enabled' | 'disabled' | 'revoked';
+  /** Hermes's extra line under the status (e.g. a slash-command clash), as is. */
+  note: string | null;
+  /** The `description:` line of the skill's SKILL.md, or null (nothing is shown then). */
+  description: string | null;
+}
+
+/** One agent's installed skills, in Hermes's order. */
+export function skillsList(connectionId: string, profile: string): Promise<Skill[]> {
+  return call<Skill[]>('skills_list', { connectionId, profile });
+}
+
+/**
+ * Hermes keeps these on for every agent (`ESSENTIAL_SKILLS = {"hermes-agent"}` in Hermes
+ * 1.1.0). The CLI does not mark them, so the name lives here; remove when `skills list --json`
+ * carries an essential flag (upstream ask).
+ */
+export const ESSENTIAL_SKILLS: readonly string[] = ['hermes-agent'];

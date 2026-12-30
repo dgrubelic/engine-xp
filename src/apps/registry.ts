@@ -18,6 +18,7 @@ import { Notepad } from './Notepad';
 import { Patience } from './patience/Patience';
 import { PATIENCE_APP } from './patience/patienceMenus';
 import { ProjectFolder } from './ProjectFolder';
+import { Skills, SKILLS_APP } from './skills/Skills';
 import { PROJECT_FOLDER_APP } from './projectFolderWindow';
 import type { AppDefinition } from './types';
 
@@ -137,6 +138,19 @@ export const apps: readonly AppDefinition[] = [
     minSize: { width: 520, height: 340 },
     singleInstance: true,
     launcher: false,
+  },
+  {
+    // Control Panel's "Skills" category (#196): XP's Add or Remove Programs, which XP also
+    // opened only from Control Panel (no Start menu entry).
+    id: SKILLS_APP,
+    name: 'Skills',
+    icon: 'skills',
+    component: Skills,
+    defaultSize: { width: 620, height: 480 },
+    minSize: { width: 460, height: 300 },
+    singleInstance: true,
+    launcher: false,
+    allPrograms: false,
   },
   {
     // Desktop right-click > Properties and Control Panel's "Change the desktop background"

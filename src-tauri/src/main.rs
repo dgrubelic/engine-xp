@@ -12,6 +12,7 @@ use hermes_bridge::hermes::HermesError;
 use hermes_bridge::own_folder::{self, OwnFolder};
 use hermes_bridge::profiles::Profile;
 use hermes_bridge::projects;
+use hermes_bridge::skills::Skill;
 use hermes_bridge::watch::{BoardWatch, WatchEvent};
 use serde::Serialize;
 use serde_json::Value;
@@ -79,6 +80,20 @@ async fn profile_list(
 ) -> Result<Vec<Profile>, HermesError> {
     with_hermes(&connections, connection_id, |_, _, h| {
         calls::profile_list(&h)
+    })
+    .await
+}
+
+/// One agent's installed skills (#196): `skills list` + `profile show`, with each listed
+/// skill's description line (the one file-read exception, `skills::read_description`).
+#[tauri::command]
+async fn skills_list(
+    connections: State<'_, Shared>,
+    connection_id: String,
+    profile: String,
+) -> Result<Vec<Skill>, HermesError> {
+    with_hermes(&connections, connection_id, move |_, _, h| {
+        calls::skills(&h, &profile)
     })
     .await
 }
@@ -958,6 +973,7 @@ fn main() {
             set_hermes_path,
             hermes_version,
             profile_list,
+            skills_list,
             kanban_boards,
             kanban_list,
             kanban_runs,

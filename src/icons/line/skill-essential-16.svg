@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none">
+  <!-- Engine XP icon, drawn for Engine XP (no Microsoft artwork): the skill page with a gold shield (a skill Hermes keeps on). -->
+  <defs>
+    <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe6f2"/></linearGradient>
+    <radialGradient id="gr" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#9cc8ff"/><stop offset=".6" stop-color="#2f74e0"/><stop offset="1" stop-color="#1a4bb0"/></radialGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#d39a12"/></linearGradient>
+  </defs>
+  <path d="M2.5 1.5h7l3 3v10h-10z" fill="url(#pg)" stroke="#6b7c99"/>
+  <path d="M9.5 1.5v3h3" fill="#c9d4e8" stroke="#6b7c99"/>
+  <path d="M4.5 5.5h4M4.5 7.5h3" stroke="#9aa8c2"/>
+  <path d="M10.5 6.8l3.6 1.3v2.9c0 2.4-1.5 4-3.6 4.8-2.1-.8-3.6-2.4-3.6-4.8V8.1z" fill="url(#sh)" stroke="#8a6a07" stroke-width=".7"/>
+  <path d="M8.9 10.6l1.2 1.2 2.2-2.4" stroke="#5a4300" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

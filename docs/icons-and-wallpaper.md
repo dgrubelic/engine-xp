@@ -63,6 +63,9 @@ The slot names are stable. New slots may be added; existing names are never rena
 - `assistant`: Wingy, the assistant: its window (title bar, taskbar, All Programs)
 - `board`: the Board app (desktop icon, title bar, taskbar, Start menu)
 - `patience`: Wingy's Patience, the card game (desktop icon, Start menu, title bar, taskbar, its About box)
+- `skills`: the Skills window (title bar, taskbar, its Control Panel category)
+- `skill`: one skill in the Skills window's list
+- `skill-essential`: a skill Hermes keeps on for every agent (hermes-agent) in the Skills list
 - `desktop`: the Desktop place (Address bar, Other Places) and the wallpaper row in Control Panel
 - `system-info`: View system information (My Computer task pane)
 - `new-chat`: New chat (task panes, agent window toolbar)

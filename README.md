@@ -32,12 +32,13 @@ Engine XP boots like XP did: a boot screen, then the Welcome screen. Click **Gue
 
 The tray icon next to the clock shows whether Engine XP found Hermes: green when it did, red when it didn't. A Mac app started from Finder doesn't see your Terminal's PATH, so Engine XP looks in the usual places (`~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and your login shell). If it still can't find `hermes`, Chats lets you enter the path.
 
-Opening Engine XP changes nothing in your Hermes. It reads your agents, chats, projects and boards through the `hermes` command. Something changes only when you click to do it: send a message, answer an approval, add an agent, create a project, change a model, delete a chat or pause Hermes.
+Opening Engine XP changes nothing in your Hermes. It reads your agents, chats, projects, boards and skills through the `hermes` command. Something changes only when you click to do it: send a message, answer an approval, add an agent, create a project, change a model, delete a chat or pause Hermes.
 
 ## What's inside
 
 - **Chats.** Every Hermes agent (profile) is a contact; every chat opens in its own Messenger-style window, with live replies and tool activity. [More](docs/using-the-app.md#chats)
 - **Board.** A read-only view of your Hermes boards, in an Outlook-style task list with a reading pane. [More](docs/using-the-app.md#board)
+- **Skills.** Which skills each agent has, in an Add or Remove Programs style window (Control Panel > Skills). [More](docs/using-the-app.md#skills)
 - **Wingy.** The assistant on your desktop. When an agent needs you, Wingy says so in a balloon. [More](docs/using-the-app.md#wingy)
 - **Wingy's Patience.** A card game for while your agents work: our own game on Klondike rules, with our own cards. [More](docs/using-the-app.md#wingys-patience)
 

@@ -5,6 +5,7 @@
 use crate::hermes::{spawn_hermes, stream_hermes, valid_profile_name, HermesError};
 use crate::profiles::{self, Profile};
 use crate::projects;
+use crate::skills;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
@@ -230,6 +231,43 @@ pub fn kanban_take_off(hermes: &Path, board: &str, task_id: &str) -> Result<Stri
 /// `hermes -p <profile> project list` (active projects; the text, parsed in `projects`).
 pub fn project_list(hermes: &Path, profile: &str) -> Result<String, HermesError> {
     Ok(spawn_hermes(hermes, &["-p", profile, "project", "list"], QUICK)?.stdout)
+}
+
+/// One agent's installed skills (#196): `hermes -p <profile> skills list` (the table, parsed in
+/// `skills`; `COLUMNS=500` comes from the one spawn function, one-shot calls only) and, at the
+/// same time, `hermes profile show <profile>` for the profile folder. Each listed skill then
+/// gets its description through `skills::read_description`, the one local file read
+/// (project-file exception); a remote connection (later) must skip that step and leave
+/// descriptions empty.
+pub fn skills(hermes: &Path, profile: &str) -> Result<Vec<skills::Skill>, HermesError> {
+    if !valid_profile_name(profile) {
+        return Err(HermesError::Spawn {
+            command: "hermes skills list".into(),
+            message: format!("not a profile name Hermes accepts: {profile:?}"),
+        });
+    }
+    let (list, show) = std::thread::scope(|s| {
+        let show = s.spawn(|| spawn_hermes(hermes, &["profile", "show", profile], QUICK));
+        let list = spawn_hermes(hermes, &["-p", profile, "skills", "list"], QUICK);
+        let show = show.join().unwrap_or_else(|_| {
+            Err(HermesError::Spawn {
+                command: "hermes profile show".into(),
+                message: "the call stopped unexpectedly".into(),
+            })
+        });
+        (list, show)
+    });
+    let mut rows = skills::parse_skills_list(&list?.stdout)?;
+    let show = show?.stdout;
+    let dir = skills::parse_profile_path(&show).ok_or_else(|| HermesError::Parse {
+        command: format!("hermes profile show {profile}"),
+        message: "could not find the profile's Path line".into(),
+        output: show.clone(),
+    })?;
+    for row in &mut rows {
+        row.description = skills::read_description(&dir, &row.category, &row.name);
+    }
+    Ok(rows)
 }
 
 /// `hermes -p <profile> project show <slug>` (the text, parsed in `projects`). Hermes prints
@@ -706,6 +744,103 @@ esac"#,
     /// printed for a kanban worker chat on the throwaway board (#94), text made up and most
     /// fields left out.
     const ONE_CHAT: &str = r#"{"id":"local-5e55a0d1","source":"kanban","title":"Draft the menu page","cwd":"/w/bakery-site","ended_at":null,"messages":[{"role":"user","content":"Work kanban task t_1","tool_calls":null,"tool_name":null,"tool_call_id":null,"timestamp":1798555272.5,"reasoning":"x"},{"role":"assistant","content":"","tool_calls":[{"call_id":"call_s0","function":{"arguments":"{\"command\": \"echo hi\"}","name":"terminal"},"id":"call_s0","type":"function"}],"tool_name":null,"tool_call_id":null,"timestamp":1798555273.1},{"role":"tool","content":"{\"output\": \"hi\"}","tool_calls":null,"tool_name":"terminal","tool_call_id":"call_s0","timestamp":1798555273.3},{"role":"assistant","content":[{"type":"text","text":"Part one."},{"type":"text","text":"Part two."}],"tool_calls":null,"tool_name":null,"tool_call_id":null,"timestamp":null}]}"#;
+
+    #[test]
+    fn skills_lists_with_columns_500_and_reads_descriptions_from_the_listed_paths() {
+        let home = tmp("skills-home");
+        let profile = home.join("profiles/xp196a");
+        let skill = |rel: &str, body: &str| {
+            let p = profile.join("skills").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        skill(
+            "creative/claude-design/SKILL.md",
+            "---\nname: claude-design\ndescription: Design one-off HTML artifacts.\n---\n",
+        );
+        skill(
+            "skill-creator/SKILL.md",
+            "---\nname: skill-creator\ndescription: \"Guide for creating skills.\"\n---\n",
+        );
+        skill("model/SKILL.md", "---\ndescription: >\n  block\n---\n");
+        let table = "┃ Name ┃ Category ┃ Source ┃ Trust ┃ Status ┃\n\
+            │ model         │          │ local   │ local   │ enabled │\n\
+            │ skill-creator │          │ github  │ trusted │ enabled │\n\
+            │ claude-design │ creative │ builtin │ builtin │ disabled │\n\
+            │ arxiv         │ research │ builtin │ builtin │ enabled │\n\
+            0 hub-installed, 4 builtin, 0 local — 3 enabled, 1 disabled\n";
+        std::fs::write(home.join("table"), table).unwrap();
+        let h = fake_hermes_in(
+            "skills-calls",
+            &format!(
+                "echo \"$*|COLUMNS=$COLUMNS\" >> \"$0.argv\"\n\
+                 case \"$1\" in\n  profile) printf '\\nProfile: xp196a\\nPath:    {}\\n' ;;\n  \
+                 -p) cat '{}' ;;\nesac",
+                profile.display(),
+                home.join("table").display()
+            ),
+        );
+        let rows = skills(&h, "xp196a").unwrap();
+        let mut calls: Vec<String> = argv(&h).lines().map(String::from).collect();
+        calls.sort();
+        assert_eq!(
+            calls,
+            [
+                "-p xp196a skills list|COLUMNS=500",
+                "profile show xp196a|COLUMNS=500"
+            ]
+        );
+        let got: Vec<_> = rows
+            .iter()
+            .map(|r| (r.name.as_str(), r.status.as_str(), r.description.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("model", "enabled", None),
+                (
+                    "skill-creator",
+                    "enabled",
+                    Some("Guide for creating skills.")
+                ),
+                (
+                    "claude-design",
+                    "disabled",
+                    Some("Design one-off HTML artifacts.")
+                ),
+                ("arxiv", "enabled", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn skills_refuses_a_bad_profile_name_and_fails_without_a_path_line() {
+        let h = fake("skills-bad");
+        assert!(matches!(skills(&h, "../x"), Err(HermesError::Spawn { .. })));
+        assert_eq!(argv(&h), "");
+        let h = fake_hermes_in(
+            "skills-nopath",
+            "case \"$1\" in\n  profile) echo 'Profile: x' ;;\n  -p) printf '┃ Name ┃ Category ┃ Source ┃ Trust ┃ Status ┃\\n0 hub-installed, 0 builtin, 0 local — 0 enabled, 0 disabled\\n' ;;\nesac",
+        );
+        match skills(&h, "xp196a") {
+            Err(HermesError::Parse {
+                command, output, ..
+            }) => {
+                assert_eq!(command, "hermes profile show xp196a");
+                assert_eq!(output, "Profile: x\n");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Hermes's own error (exit 1) comes back as is.
+        let h = fake_hermes_in(
+            "skills-exit",
+            "echo \"Error: Profile 'nosuch' does not exist.\"; exit 1",
+        );
+        assert!(matches!(
+            skills(&h, "nosuch"),
+            Err(HermesError::Exit { code: Some(1), .. })
+        ));
+    }
 
     #[test]
     fn session_export_asks_for_one_chat_with_its_id_as_one_arg() {
