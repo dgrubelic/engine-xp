@@ -2,9 +2,6 @@
 
 Engine XP is a Windows XP style desktop for your Mac that runs your real [Hermes Agent](https://hermes-agent.nousresearch.com): your agents are contacts you chat with, their approvals pop up as dialogs, and your Hermes boards open as a task list, all through the Hermes already installed on your machine. The XP recreations you may have seen are look-alikes in a browser tab; this one is a working desktop app for real agents, with no server in between.
 
-<!-- SCREENSHOTS: added by the founder from his Mac before launch.
-     Caption: "Shown with an icon pack and wallpaper loaded from your own folder." -->
-
 ## What you need
 
 - **A Mac.** Tried on Macs with an Apple chip. The build script makes the app for the Mac you run it on, so an Intel Mac should work too, but nobody has tried one yet.
